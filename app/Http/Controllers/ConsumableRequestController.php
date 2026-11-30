@@ -12,14 +12,14 @@ use Illuminate\Support\Facades\Storage;
 
 class ConsumableRequestController extends Controller
 {
-   public function index(Request $request)
+ public function index(Request $request)
     {
         $user = auth()->user();
 
         $query = ConsumableRequest::with(['items', 'user']);
 
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
-            // Semua request
+            // Super Admin & Admin Utama melihat semua request
         } elseif ($user->hasRole('Admin Departemen')) {
             $query->whereHas('user', function ($q) use ($user) {
                 $q->where('department_id', $user->department_id);
@@ -57,7 +57,7 @@ class ConsumableRequestController extends Controller
             $query->whereDate('date', '<=', $request->input('end_date'));
         }
 
-        $requests = $query->latest()->paginate(15);
+        $requests = $query->latest()->paginate(15)->withQueryString();
 
         return view('consumable-requests.index', compact('requests'));
     }
