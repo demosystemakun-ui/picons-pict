@@ -33,11 +33,11 @@
                         </h1>
                         @php
                             $statusMap = [
-                                'approved' => ['Approved', 'bg-emerald-100 text-emerald-700 border-emerald-200'],
-                                'rejected' => ['Rejected', 'bg-red-100 text-red-700 border-red-200'],
-                                'revision' => ['Revision', 'bg-amber-100 text-amber-700 border-amber-200'],
-                                'converted'=> ['Converted to PR', 'bg-blue-100 text-blue-700 border-blue-200'],
-                                'pending'  => ['Pending', 'bg-gray-100 text-gray-700 border-gray-200'],
+                                'approved'  => ['Approved', 'bg-emerald-100 text-emerald-700 border-emerald-200'],
+                                'rejected'  => ['Rejected', 'bg-red-100 text-red-700 border-red-200'],
+                                'revision'  => ['Revision', 'bg-amber-100 text-amber-700 border-amber-200'],
+                                'converted' => ['Converted to PR', 'bg-blue-100 text-blue-700 border-blue-200'],
+                                'pending'   => ['Pending', 'bg-gray-100 text-gray-700 border-gray-200'],
                             ];
                             [$statusLabel, $statusClass] = $statusMap[$consumableRequest->status] ?? [ucfirst($consumableRequest->status), 'bg-gray-100 text-gray-700 border-gray-200'];
                         @endphp
@@ -154,6 +154,15 @@
                         if (!empty($item->specs))     $detailLines[] = 'Spec: ' . $item->specs;
                         if (empty($detailLines) && !empty($item->item_details)) $detailLines[] = $item->item_details;
                         $summaryTitle = $item->item_name ?: ($detailLines[0] ?? 'Item tanpa nama');
+
+                        $imageUrl = null;
+                        if (!empty($item->picture)) {
+                            try {
+                                $imageUrl = Storage::disk('r2')->temporaryUrl($item->picture, now()->addMinutes(60));
+                            } catch (\Throwable $e) {
+                                $imageUrl = Storage::disk('r2')->url($item->picture);
+                            }
+                        }
                     @endphp
 
                     <div class="border-b border-gray-100 dark:border-gray-700 last:border-b-0"
@@ -172,10 +181,9 @@
                                 {{ intval($item->quantity) }} <span class="text-gray-400">{{ $item->unit }}</span>
                             </div>
                             <div class="col-span-1 sm:col-span-2">
-                                @if($item->picture)
-                                    @php $imageUrl = Storage::disk('supabase-consumable_request')->temporaryUrl($item->picture, now()->addMinutes(60)); @endphp
+                                @if($imageUrl)
                                     <button type="button"
-                                            @click.stop="modalOpen = true; modalImg = '{{ $imageUrl }}'"
+                                            @click.stop="modalOpen = true; modalImg = @js($imageUrl)"
                                             class="inline-flex items-center gap-1 text-[11px] text-primary-600 hover:text-primary-700 dark:text-primary-400">
                                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
