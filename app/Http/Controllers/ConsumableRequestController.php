@@ -12,24 +12,52 @@ use Illuminate\Support\Facades\Storage;
 
 class ConsumableRequestController extends Controller
 {
-    public function index()
+   public function index(Request $request)
     {
         $user = auth()->user();
 
-        // Super Admin & Admin Utama melihat semua request
+        $query = ConsumableRequest::with(['items', 'user']);
+
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
-            $requests = ConsumableRequest::with(['items', 'user'])->latest()->paginate(15);
-        }
-        // Admin Departemen hanya melihat request dari departemennya sendiri
-        elseif ($user->hasRole('Admin Departemen')) {
-            $requests = ConsumableRequest::with(['items', 'user'])
-                ->whereHas('user', function ($q) use ($user) {
-                    $q->where('department_id', $user->department_id);
-                })
-                ->latest()->paginate(15);
+            // Semua request
+        } elseif ($user->hasRole('Admin Departemen')) {
+            $query->whereHas('user', function ($q) use ($user) {
+                $q->where('department_id', $user->department_id);
+            });
         } else {
             abort(403, 'Unauthorized action.');
         }
+
+        if ($request->filled('search')) {
+            $search = trim($request->input('search'));
+            $numericId = (int) ltrim(ltrim($search, '#'), '0');
+
+            $query->where(function ($q) use ($search, $numericId) {
+                $q->where('subject', 'like', "%{$search}%")
+                    ->orWhere('request_by', 'like', "%{$search}%")
+                    ->orWhereHas('user', function ($uq) use ($search) {
+                        $uq->where('name', 'like', "%{$search}%");
+                    });
+
+                if ($numericId > 0) {
+                    $q->orWhere('id', $numericId);
+                }
+            });
+        }
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->input('status'));
+        }
+
+        if ($request->filled('start_date')) {
+            $query->whereDate('date', '>=', $request->input('start_date'));
+        }
+
+        if ($request->filled('end_date')) {
+            $query->whereDate('date', '<=', $request->input('end_date'));
+        }
+
+        $requests = $query->latest()->paginate(15);
 
         return view('consumable-requests.index', compact('requests'));
     }

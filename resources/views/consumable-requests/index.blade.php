@@ -47,7 +47,85 @@
 
     {{-- MAIN CARD --}}
     <div class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm overflow-hidden">
-        
+
+        {{-- FILTER BAR --}}
+        <form method="GET" action="{{ route('consumable-requests.index') }}"
+              class="p-4 border-b border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/40">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+                {{-- Pencarian --}}
+                <div class="lg:col-span-3">
+                    <label for="filterSearch" class="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
+                        Cari (ID / Requester / Subject)
+                    </label>
+                    <input type="text"
+                           id="filterSearch"
+                           name="search"
+                           value="{{ request('search') }}"
+                           placeholder="Contoh: Sabun, Joko, #0018..."
+                           class="w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white text-sm shadow-sm focus:border-slate-500 focus:ring-slate-500">
+                </div>
+
+                {{-- Status --}}
+                <div class="lg:col-span-2">
+                    <label for="filterStatus" class="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
+                        Status
+                    </label>
+                    <select id="filterStatus"
+                            name="status"
+                            class="w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white text-sm shadow-sm focus:border-slate-500 focus:ring-slate-500">
+                        <option value="">Semua Status</option>
+                        <option value="pending" {{ request('status') === 'pending' ? 'selected' : '' }}>Pending</option>
+                        <option value="approved" {{ request('status') === 'approved' ? 'selected' : '' }}>Approved</option>
+                        <option value="revision" {{ request('status') === 'revision' ? 'selected' : '' }}>Revision</option>
+                        <option value="rejected" {{ request('status') === 'rejected' ? 'selected' : '' }}>Rejected</option>
+                        <option value="pr_created" {{ request('status') === 'pr_created' ? 'selected' : '' }}>PR Created</option>
+                    </select>
+                </div>
+
+                {{-- Tanggal Pengajuan Dari --}}
+                <div class="lg:col-span-2">
+                    <label for="startDate" class="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
+                        Dari Tanggal
+                    </label>
+                    <input type="date"
+                           id="startDate"
+                           name="start_date"
+                           value="{{ request('start_date') }}"
+                           class="w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white text-sm shadow-sm focus:border-slate-500 focus:ring-slate-500">
+                </div>
+
+                {{-- Tanggal Pengajuan Sampai --}}
+                <div class="lg:col-span-2">
+                    <label for="endDate" class="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
+                        Sampai Tanggal
+                    </label>
+                    <input type="date"
+                           id="endDate"
+                           name="end_date"
+                           value="{{ request('end_date') }}"
+                           class="w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white text-sm shadow-sm focus:border-slate-500 focus:ring-slate-500">
+                </div>
+
+                {{-- Tombol Aksi Filter --}}
+                <div class="lg:col-span-3 flex items-center gap-2">
+                    <button type="submit"
+                            class="flex-1 inline-flex items-center justify-center gap-1.5 rounded-md bg-slate-900 dark:bg-white px-3.5 py-2 text-sm font-medium text-white dark:text-slate-900 shadow-sm hover:bg-slate-800 dark:hover:bg-gray-100 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/>
+                        </svg>
+                        Filter
+                    </button>
+
+                    @if(request()->hasAny(['search', 'status', 'start_date', 'end_date']) && collect(request()->only(['search', 'status', 'start_date', 'end_date']))->filter()->isNotEmpty())
+                        <a href="{{ route('consumable-requests.index') }}"
+                           class="inline-flex items-center justify-center rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                            Reset
+                        </a>
+                    @endif
+                </div>
+            </div>
+        </form>
+
         {{-- Table --}}
         <div class="overflow-x-auto">
             <table class="w-full text-left text-sm whitespace-nowrap">
@@ -57,6 +135,7 @@
                             <input type="checkbox" id="selectAll" class="rounded border-gray-300 text-slate-600 focus:ring-slate-500 dark:bg-gray-700 dark:border-gray-600">
                         </th>
                         <th class="px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">ID</th>
+                        <th class="px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Tanggal Pengajuan</th>
                         <th class="px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Requester</th>
                         <th class="px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Subject</th>
                         <th class="px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Status</th>
@@ -65,6 +144,11 @@
                 </thead>
                 <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                     @forelse($requests as $req)
+                        @php
+                            $submissionDate = $req->date
+                                ? \Carbon\Carbon::parse($req->date)
+                                : $req->created_at;
+                        @endphp
                         <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
                             <td class="px-4 py-3 text-center">
                                 @if($req->status == 'approved')
@@ -81,6 +165,17 @@
                                 #{{ str_pad($req->id, 4, '0', STR_PAD_LEFT) }}
                             </td>
 
+                            <td class="px-4 py-3 text-xs text-gray-700 dark:text-gray-300">
+                                <div class="font-medium text-gray-900 dark:text-gray-100">
+                                    {{ $submissionDate ? $submissionDate->format('d M Y') : '-' }}
+                                </div>
+                                @if($req->created_at)
+                                    <div class="text-[11px] text-gray-400">
+                                        {{ $req->created_at->format('H:i') }} WIB
+                                    </div>
+                                @endif
+                            </td>
+
                             <td class="px-4 py-3 font-medium text-gray-900 dark:text-white">
                                 {{ $req->request_by ?? $req->user->name ?? '-' }}
                             </td>
@@ -92,11 +187,12 @@
                             <td class="px-4 py-3">
                                 @php
                                     $statusMap = [
-                                        'approved'  => ['bg-emerald-100 text-emerald-800 border-emerald-200', 'Approved'],
-                                        'rejected'  => ['bg-red-100 text-red-800 border-red-200', 'Rejected'],
-                                        'revision'  => ['bg-amber-100 text-amber-800 border-amber-200', 'Revision'],
-                                        'converted' => ['bg-indigo-100 text-indigo-800 border-indigo-200', 'Converted to PR'],
-                                        'pending'   => ['bg-gray-100 text-gray-800 border-gray-200', 'Pending'],
+                                        'approved'   => ['bg-emerald-100 text-emerald-800 border-emerald-200', 'Approved'],
+                                        'rejected'   => ['bg-red-100 text-red-800 border-red-200', 'Rejected'],
+                                        'revision'   => ['bg-amber-100 text-amber-800 border-amber-200', 'Revision'],
+                                        'converted'  => ['bg-indigo-100 text-indigo-800 border-indigo-200', 'Converted to PR'],
+                                        'pr_created' => ['bg-indigo-100 text-indigo-800 border-indigo-200', 'PR Created'],
+                                        'pending'    => ['bg-gray-100 text-gray-800 border-gray-200', 'Pending'],
                                     ];
                                     $currStatus = $req->status ?? 'pending';
                                     $statusClass = $statusMap[$currStatus][0] ?? $statusMap['pending'][0];
@@ -119,53 +215,53 @@
                                         </svg>
                                     </a>
 
-                                   {{-- Quick Action for Super Admin (Pending Only) --}}
-@if(auth()->user()->hasRole('Super Admin') && $req->status == 'pending')
-    <div class="w-px h-4 bg-gray-300 dark:bg-gray-600 mx-1"></div>
+                                    {{-- Quick Action for Super Admin (Pending Only) --}}
+                                    @if(auth()->user()->hasRole('Super Admin') && $req->status == 'pending')
+                                        <div class="w-px h-4 bg-gray-300 dark:bg-gray-600 mx-1"></div>
 
-    {{-- Approve --}}
-    <form action="{{ route('consumable-requests.update-status', $req->id) }}" method="POST" class="inline">
-        @csrf
-        @method('PATCH')
-        <input type="hidden" name="status" value="approved">
-        <button type="submit" title="Approve"
-                class="p-1.5 text-gray-400 hover:text-emerald-600 rounded transition">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
-            </svg>
-        </button>
-    </form>
+                                        {{-- Approve --}}
+                                        <form action="{{ route('consumable-requests.update-status', $req->id) }}" method="POST" class="inline">
+                                            @csrf
+                                            @method('PATCH')
+                                            <input type="hidden" name="status" value="approved">
+                                            <button type="submit" title="Approve"
+                                                    class="p-1.5 text-gray-400 hover:text-emerald-600 rounded transition">
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+                                                </svg>
+                                            </button>
+                                        </form>
 
-    {{-- Revision --}}
-    <button type="button"
-            title="Revision"
-            onclick="openRevisionModal('{{ route('consumable-requests.update-status', $req->id) }}')"
-            class="p-1.5 text-gray-400 hover:text-amber-600 rounded transition">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
-        </svg>
-    </button>
+                                        {{-- Revision --}}
+                                        <button type="button"
+                                                title="Revision"
+                                                onclick="openRevisionModal('{{ route('consumable-requests.update-status', $req->id) }}')"
+                                                class="p-1.5 text-gray-400 hover:text-amber-600 rounded transition">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                                            </svg>
+                                        </button>
 
-    {{-- Reject --}}
-    <form action="{{ route('consumable-requests.update-status', $req->id) }}" method="POST" class="inline">
-        @csrf
-        @method('PATCH')
-        <input type="hidden" name="status" value="rejected">
-        <button type="submit" title="Reject"
-                class="p-1.5 text-gray-400 hover:text-red-600 rounded transition">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
-            </svg>
-        </button>
-    </form>
-@endif
+                                        {{-- Reject --}}
+                                        <form action="{{ route('consumable-requests.update-status', $req->id) }}" method="POST" class="inline">
+                                            @csrf
+                                            @method('PATCH')
+                                            <input type="hidden" name="status" value="rejected">
+                                            <button type="submit" title="Reject"
+                                                    class="p-1.5 text-gray-400 hover:text-red-600 rounded transition">
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                                                </svg>
+                                            </button>
+                                        </form>
+                                    @endif
                                 </div>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="px-4 py-12 text-center text-gray-500 text-sm">
-                                No consumable request data yet.
+                            <td colspan="7" class="px-4 py-12 text-center text-gray-500 text-sm">
+                                No consumable request data found for the selected filter.
                             </td>
                         </tr>
                     @endforelse
@@ -175,7 +271,7 @@
 
         @if($requests->hasPages())
             <div class="px-4 py-3 border-t border-gray-200 dark:border-gray-700">
-                {{ $requests->links() }}
+                {{ $requests->withQueryString()->links() }}
             </div>
         @endif
     </div>
@@ -184,8 +280,6 @@
 {{-- Modal Create --}}
 @include('consumable-requests._modal')
 @include('consumable-requests._revision-modal')
-
-{{-- TAMBAHKAN BARIS INI AGAR MODAL MERGE MUNCUL --}}
 @include('consumable-requests._merge-modal')
 @endsection
 
