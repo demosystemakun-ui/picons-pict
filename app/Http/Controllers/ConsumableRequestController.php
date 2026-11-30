@@ -3,53 +3,54 @@
 namespace App\Http\Controllers;
 
 use App\Models\ConsumableRequest;
-use App\Models\ProcurementRequest;
+use App\Models\Department;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use App\Models\Department;
+use Illuminate\Support\Facades\Storage;
 
 class ConsumableRequestController extends Controller
 {
     public function index()
     {
         $user = auth()->user();
-        
+
         // Admin Pusat & Super Admin bisa lihat semua
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
             $requests = ConsumableRequest::with(['items'])->latest()->paginate(15);
-        } 
+        }
         // Admin Departemen hanya bisa lihat request dari departemennya sendiri
         elseif ($user->hasRole('Admin Departemen')) {
             $requests = ConsumableRequest::with(['items'])
-                ->whereHas('user', function($q) use ($user) {
+                ->whereHas('user', function ($q) use ($user) {
                     $q->where('department_id', $user->department_id);
                 })
                 ->latest()->paginate(15);
-        } 
-        else {
+        } else {
             abort(403, 'Unauthorized action.');
         }
 
         return view('consumable-requests.index', compact('requests'));
     }
 
-  public function create()
-{
-    return view('consumable-requests.create', $this->formData());
-}
-  public function createForm()
-{
-    return view('consumable-requests._form', $this->formData());
-}
-private function formData(): array
-{
-    return [
-        'departments' => Department::orderBy('name')->pluck('name'),
-    ];
-}
+    public function create()
+    {
+        return view('consumable-requests.create', $this->formData());
+    }
+
+    public function createForm()
+    {
+        return view('consumable-requests._form', $this->formData());
+    }
+
+    private function formData(): array
+    {
+        return [
+            'departments' => Department::orderBy('name')->pluck('name'),
+        ];
+    }
+
     public function store(Request $request)
     {
         $validated = $request->validate([
@@ -75,68 +76,89 @@ private function formData(): array
             'items.*.picture'       => 'nullable|image|max:2048',
         ]);
 
-        $consumableRequest = ConsumableRequest::create([
-            'user_id'      => auth()->id(),
-            'date'         => $validated['date'],
-            'subject'      => $validated['subject'],
-            'general_note' => $validated['general_note'] ?? null,
-            'request_by'   => $validated['request_by'] ?? null,
-            'approved_by'  => $validated['approved_by'] ?? null,
-            'verified_by'  => $validated['verified_by'] ?? null,
-            'status'       => 'pending',
-        ]);
+        try {
+            $consumableRequest = DB::transaction(function () use ($request, $validated) {
+                $createdRequest = ConsumableRequest::create([
+                    'user_id'      => auth()->id(),
+                    'date'         => $validated['date'],
+                    'subject'      => $validated['subject'],
+                    'general_note' => $validated['general_note'] ?? null,
+                    'request_by'   => $validated['request_by'] ?? null,
+                    'approved_by'  => $validated['approved_by'] ?? null,
+                    'verified_by'  => $validated['verified_by'] ?? null,
+                    'status'       => 'pending',
+                ]);
 
-        foreach ($request->items as $index => $itemData) {
-            $picturePath = null;
-            if ($request->hasFile("items.{$index}.picture")) {
-                $pic = $request->file("items.{$index}.picture");
-                $picName = time() . '_' . $index . '_' . preg_replace('/\s+/', '_', $pic->getClientOriginalName());
-                $picturePath = $pic->storeAs('attachments/consumable-items', $picName, 'supabase-consumable_request');
+                foreach ($request->items as $index => $itemData) {
+                    $picturePath = null;
+                    if ($request->hasFile("items.{$index}.picture")) {
+                        $pic = $request->file("items.{$index}.picture");
+                        $picName = time() . '_' . $index . '_' . preg_replace('/\s+/', '_', $pic->getClientOriginalName());
+                        $picturePath = $pic->storeAs('attachments/consumable-items', $picName, 'r2');
+                    }
+
+                    $createdRequest->items()->create([
+                        'item_name' => $itemData['item_name'],
+                        'brand'     => $itemData['brand'] ?? null,
+                        'type'      => $itemData['type'] ?? null,
+                        'model'     => $itemData['model'] ?? null,
+                        'capacity'  => $itemData['capacity'] ?? null,
+                        'specs'     => $itemData['specs'] ?? null,
+                        'purpose_1' => $itemData['purpose_1'],
+                        'purpose_2' => $itemData['purpose_2'],
+                        'purpose_3' => $itemData['purpose_3'],
+                        'quantity'  => $itemData['quantity'],
+                        'unit'      => $itemData['unit'],
+                        'picture'   => $picturePath,
+                    ]);
+                }
+
+                return $createdRequest;
+            });
+
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json([
+                    'success'  => true,
+                    'message'  => 'Consumable Request berhasil dibuat.',
+                    'redirect' => route('consumable-requests.show', $consumableRequest),
+                ]);
             }
 
-            $consumableRequest->items()->create([
-                'item_name' => $itemData['item_name'],
-                'brand'     => $itemData['brand'] ?? null,
-                'type'      => $itemData['type'] ?? null,
-                'model'     => $itemData['model'] ?? null,
-                'capacity'  => $itemData['capacity'] ?? null,
-                'specs'     => $itemData['specs'] ?? null,
-                'purpose_1' => $itemData['purpose_1'],
-                'purpose_2' => $itemData['purpose_2'],
-                'purpose_3' => $itemData['purpose_3'],
-                'quantity'  => $itemData['quantity'],
-                'unit'      => $itemData['unit'],
-                'picture'   => $picturePath,
+            return redirect()
+                ->route('consumable-requests.show', $consumableRequest)
+                ->with('success', 'Consumable Request berhasil dibuat.');
+        } catch (\Throwable $e) {
+            Log::error('Gagal menyimpan Consumable Request ke R2/DB: ' . $e->getMessage(), [
+                'exception' => $e,
             ]);
-        }
 
-        if ($request->expectsJson() || $request->ajax()) {
-            return response()->json([
-                'success'  => true,
-                'message'  => 'Consumable Request berhasil dibuat.',
-                'redirect' => route('consumable-requests.show', $consumableRequest),
-            ]);
-        }
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Terjadi kesalahan saat menyimpan data atau mengunggah file ke R2.',
+                ], 500);
+            }
 
-        return redirect()
-            ->route('consumable-requests.show', $consumableRequest)
-            ->with('success', 'Consumable Request berhasil dibuat.');
+            return back()
+                ->withInput()
+                ->with('error', 'Terjadi kesalahan saat menyimpan data atau mengunggah file ke R2.');
+        }
     }
 
     public function show(ConsumableRequest $consumableRequest)
     {
         $user = auth()->user();
-        
+
         // Super Admin / Admin Utama bisa lihat semua
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
             // Izinkan
-        } 
+        }
         // Admin Departemen hanya bisa lihat request dari departemennya
         elseif ($user->hasRole('Admin Departemen')) {
             if ($consumableRequest->user->department_id !== $user->department_id) {
                 abort(403, 'Unauthorized action.');
             }
-        } 
+        }
         // PIC/User hanya bisa lihat miliknya sendiri
         elseif ($consumableRequest->user_id !== auth()->id()) {
             abort(403, 'Unauthorized action.');
@@ -155,7 +177,7 @@ private function formData(): array
                 abort(403, 'Hanya pengajuan dengan status revisi yang dapat diedit.');
             }
         }
-        
+
         $consumableRequest->load('items');
         return view('consumable-requests.edit', compact('consumableRequest'));
     }
@@ -193,52 +215,64 @@ private function formData(): array
             'items.*.picture'       => 'nullable|image|max:2048',
         ]);
 
-        $consumableRequest->update([
-            'date'                  => $validated['date'],
-            'subject'               => $validated['subject'],
-            'general_note'          => $validated['general_note'] ?? null,
-            'request_by'            => $validated['request_by'] ?? null,
-            'approved_by'           => $validated['approved_by'] ?? null,
-            'verified_by'           => $validated['verified_by'] ?? null,
-            'status'                => 'pending',
-            'revision_note'         => null,
-            'revision_requested_at' => null,
-        ]);
+        try {
+            DB::transaction(function () use ($request, $validated, $consumableRequest) {
+                $consumableRequest->update([
+                    'date'                  => $validated['date'],
+                    'subject'               => $validated['subject'],
+                    'general_note'          => $validated['general_note'] ?? null,
+                    'request_by'            => $validated['request_by'] ?? null,
+                    'approved_by'           => $validated['approved_by'] ?? null,
+                    'verified_by'           => $validated['verified_by'] ?? null,
+                    'status'                => 'pending',
+                    'revision_note'         => null,
+                    'revision_requested_at' => null,
+                ]);
 
-        foreach ($consumableRequest->items as $oldItem) {
-            if ($oldItem->picture && Storage::disk('supabase-consumable_request')->exists($oldItem->picture)) {
-                Storage::disk('supabase-consumable_request')->delete($oldItem->picture);
-            }
-        }
-        $consumableRequest->items()->delete();
+                foreach ($consumableRequest->items as $oldItem) {
+                    if ($oldItem->picture && Storage::disk('r2')->exists($oldItem->picture)) {
+                        Storage::disk('r2')->delete($oldItem->picture);
+                    }
+                }
+                $consumableRequest->items()->delete();
 
-        foreach ($request->items as $index => $itemData) {
-            $picturePath = null;
-            if ($request->hasFile("items.{$index}.picture")) {
-                $pic = $request->file("items.{$index}.picture");
-                $picName = time() . '_' . $index . '_' . preg_replace('/\s+/', '_', $pic->getClientOriginalName());
-                $picturePath = $pic->storeAs('attachments/consumable-items', $picName, 'supabase-consumable_request');
-            }
+                foreach ($request->items as $index => $itemData) {
+                    $picturePath = null;
+                    if ($request->hasFile("items.{$index}.picture")) {
+                        $pic = $request->file("items.{$index}.picture");
+                        $picName = time() . '_' . $index . '_' . preg_replace('/\s+/', '_', $pic->getClientOriginalName());
+                        $picturePath = $pic->storeAs('attachments/consumable-items', $picName, 'r2');
+                    }
 
-            $consumableRequest->items()->create([
-                'item_name' => $itemData['item_name'],
-                'brand'     => $itemData['brand'] ?? null,
-                'type'      => $itemData['type'] ?? null,
-                'model'     => $itemData['model'] ?? null,
-                'capacity'  => $itemData['capacity'] ?? null,
-                'specs'     => $itemData['specs'] ?? null,
-                'purpose_1' => $itemData['purpose_1'],
-                'purpose_2' => $itemData['purpose_2'],
-                'purpose_3' => $itemData['purpose_3'],
-                'quantity'  => $itemData['quantity'],
-                'unit'      => $itemData['unit'],
-                'picture'   => $picturePath,
+                    $consumableRequest->items()->create([
+                        'item_name' => $itemData['item_name'],
+                        'brand'     => $itemData['brand'] ?? null,
+                        'type'      => $itemData['type'] ?? null,
+                        'model'     => $itemData['model'] ?? null,
+                        'capacity'  => $itemData['capacity'] ?? null,
+                        'specs'     => $itemData['specs'] ?? null,
+                        'purpose_1' => $itemData['purpose_1'],
+                        'purpose_2' => $itemData['purpose_2'],
+                        'purpose_3' => $itemData['purpose_3'],
+                        'quantity'  => $itemData['quantity'],
+                        'unit'      => $itemData['unit'],
+                        'picture'   => $picturePath,
+                    ]);
+                }
+            });
+
+            return redirect()
+                ->route('consumable-requests.show', $consumableRequest)
+                ->with('success', 'Consumable Request berhasil diperbarui dan diajukan kembali.');
+        } catch (\Throwable $e) {
+            Log::error('Gagal memperbarui Consumable Request ke R2/DB: ' . $e->getMessage(), [
+                'exception' => $e,
             ]);
-        }
 
-        return redirect()
-            ->route('consumable-requests.show', $consumableRequest)
-            ->with('success', 'Consumable Request berhasil diperbarui dan diajukan kembali.');
+            return back()
+                ->withInput()
+                ->with('error', 'Terjadi kesalahan saat memperbarui data atau mengunggah file ke R2.');
+        }
     }
 
     public function destroy(ConsumableRequest $consumableRequest)
@@ -248,8 +282,8 @@ private function formData(): array
         }
 
         foreach ($consumableRequest->items as $item) {
-            if ($item->picture && Storage::disk('supabase-consumable_request')->exists($item->picture)) {
-                Storage::disk('supabase-consumable_request')->delete($item->picture);
+            if ($item->picture && Storage::disk('r2')->exists($item->picture)) {
+                Storage::disk('r2')->delete($item->picture);
             }
         }
 
@@ -262,7 +296,7 @@ private function formData(): array
     public function print(ConsumableRequest $consumableRequest)
     {
         $user = auth()->user();
-        
+
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
             // Izinkan
         } elseif ($user->hasRole('Admin Departemen')) {
@@ -280,7 +314,7 @@ private function formData(): array
     public function pdf(ConsumableRequest $consumableRequest)
     {
         $user = auth()->user();
-        
+
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
             // Izinkan
         } elseif ($user->hasRole('Admin Departemen')) {
@@ -299,9 +333,9 @@ private function formData(): array
         $folder   = 'consumable_documents/' . date('Y/m');
         $filePath = $folder . '/' . $filename;
 
-        Storage::disk('supabase-consumable_request')->put($filePath, $pdf->output());
+        Storage::disk('r2')->put($filePath, $pdf->output());
 
-        return back()->with('success', 'File PDF berhasil disimpan ke Supabase');
+        return back()->with('success', 'File PDF berhasil disimpan ke R2');
     }
 
     public function updateStatus(Request $request, ConsumableRequest $consumableRequest)
@@ -321,7 +355,7 @@ private function formData(): array
             'status'        => 'required|in:approved,rejected,revision,pending',
             'revision_note' => 'required_if:status,revision|nullable|string|max:2000',
         ], [
-          'revision_note.required_if' => 'Revision note is required when selecting the Revision status.',
+            'revision_note.required_if' => 'Revision note is required when selecting the Revision status.',
             'revision_note.max'         => 'Revision note maximum 2000 characters.',
         ]);
 
@@ -338,8 +372,8 @@ private function formData(): array
         $consumableRequest->update($payload);
 
         $messages = [
-           'approved' => 'Request has been approved.',
-           'rejected' => 'Request has been rejected.',
+            'approved' => 'Request has been approved.',
+            'rejected' => 'Request has been rejected.',
             'revision' => 'Request has been returned for revision. Note has been sent to the applicant.',
             'pending'  => 'Request status has been returned to pending.',
         ];
@@ -350,9 +384,9 @@ private function formData(): array
     public function myRequests()
     {
         $requests = ConsumableRequest::where('user_id', auth()->id())
-                        ->with(['items'])
-                        ->latest()
-                        ->paginate(15);
+            ->with(['items'])
+            ->latest()
+            ->paginate(15);
         return view('consumable-requests.my-index', compact('requests'));
     }
 
@@ -373,17 +407,17 @@ private function formData(): array
                 ])->implode("\n\n");
 
                 return [
-                    'item_name' => $item->item_name,
-                    'brand'     => $item->brand,
-                    'type'      => $item->type,
-                    'model'     => $item->model,
-                    'capacity'  => $item->capacity,
-                    'specs'     => $item->specs,
+                    'item_name'    => $item->item_name,
+                    'brand'        => $item->brand,
+                    'type'         => $item->type,
+                    'model'        => $item->model,
+                    'capacity'     => $item->capacity,
+                    'specs'        => $item->specs,
                     'item_details' => $item->item_details,
-                    'requirement' => $requirement,
-                    'quantity'    => $item->quantity,
-                    'unit'        => $item->unit,
-                    'picture'     => $item->picture,
+                    'requirement'  => $requirement,
+                    'quantity'     => $item->quantity,
+                    'unit'         => $item->unit,
+                    'picture'      => $item->picture,
                 ];
             })->toArray(),
 
@@ -396,25 +430,24 @@ private function formData(): array
     public function consolidationIndex()
     {
         $user = auth()->user();
-        
+
         // Super Admin & Admin Utama bisa lihat semua approved requests
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
             $approvedRequests = ConsumableRequest::where('status', 'approved')
-                                    ->whereNull('pr_generated_at')
-                                    ->with('items')
-                                    ->get();
-        } 
+                ->whereNull('pr_generated_at')
+                ->with('items')
+                ->get();
+        }
         // Admin Departemen hanya bisa lihat approved requests dari departemennya
         elseif ($user->hasRole('Admin Departemen')) {
             $approvedRequests = ConsumableRequest::where('status', 'approved')
-                                    ->whereNull('pr_generated_at')
-                                    ->whereHas('user', function($q) use ($user) {
-                                        $q->where('department_id', $user->department_id);
-                                    })
-                                    ->with('items')
-                                    ->get();
-        } 
-        else {
+                ->whereNull('pr_generated_at')
+                ->whereHas('user', function ($q) use ($user) {
+                    $q->where('department_id', $user->department_id);
+                })
+                ->with('items')
+                ->get();
+        } else {
             abort(403, 'Unauthorized action.');
         }
 
@@ -424,12 +457,12 @@ private function formData(): array
     public function generatePR(Request $request)
     {
         $request->validate([
-            'request_ids' => 'required|array',
+            'request_ids'   => 'required|array',
             'request_ids.*' => 'exists:consumable_requests,id',
         ]);
 
         ConsumableRequest::whereIn('id', $request->request_ids)->update([
-            'status' => 'pr_created',
+            'status'          => 'pr_created',
             'pr_generated_at' => now(),
         ]);
 
@@ -440,18 +473,18 @@ private function formData(): array
     public function processConsolidation(Request $request)
     {
         $user = auth()->user();
-        
+
         if (!$user->hasRole('Super Admin') && !$user->hasRole('Admin Utama')) {
             abort(403, 'Only Super Admin and Main Admin can perform cross-departmental consolidation.');
         }
 
         $validated = $request->validate([
-            'no'                 => 'required|string|max:100',
-            'background'         => 'nullable|string',
-            'purpose'            => 'nullable|string',
-            'required_spec'      => 'nullable|string',
-            'request_ids'        => 'required|array|min:1',
-            'request_ids.*'      => 'exists:consumable_requests,id',
+            'no'            => 'required|string|max:100',
+            'background'    => 'nullable|string',
+            'purpose'       => 'nullable|string',
+            'required_spec' => 'nullable|string',
+            'request_ids'   => 'required|array|min:1',
+            'request_ids.*' => 'exists:consumable_requests,id',
         ]);
 
         $consumableRequests = ConsumableRequest::with('items', 'user')
@@ -469,7 +502,7 @@ private function formData(): array
         foreach ($consumableRequests as $cr) {
             foreach ($cr->items as $item) {
                 $totalQuantity += $item->quantity;
-                
+
                 $requirement = collect([
                     $item->purpose_1,
                     $item->purpose_2,
@@ -487,8 +520,8 @@ private function formData(): array
                     'quantity'                   => $item->quantity,
                     'unit'                       => $item->unit,
                     'picture'                    => $item->picture,
-                    'consumable_request_item_id' => $item->id, 
-                    'department_id'              => $cr->user->department_id, 
+                    'consumable_request_item_id' => $item->id,
+                    'department_id'              => $cr->user->department_id,
                 ];
             }
         }
@@ -500,7 +533,7 @@ private function formData(): array
             'purpose'       => $validated['purpose'] ?: 'Meeting operational consumable needs.',
             'required_spec' => $validated['required_spec'] ?? null,
             'items'         => $itemsPayload,
-            'request_ids'   => $validated['request_ids']
+            'request_ids'   => $validated['request_ids'],
         ];
 
         // Simpan sementara ke session
