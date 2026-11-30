@@ -177,7 +177,7 @@
                             if (!empty($item['type']))       $details[] = 'Type: ' . $item['type'];
                             if (!empty($item['model']))      $details[] = 'Model: ' . $item['model'];
                             if (!empty($item['capacity']))   $details[] = 'Capacity: ' . $item['capacity'];
-                            if (!empty($item['specs']))      $details[] = $item['specs'];
+                            if (!empty($item['specs']))      $details[] = 'Spec: ' . $item['specs'];
 
                             // Fallback: data lama (item_details)
                             if (empty($details) && !empty($item['item_details'])) {
@@ -207,7 +207,12 @@
                     <td style="text-align: center;">
                         @if(!empty($item['picture']))
                             @php
-                                $imageUrl = Storage::disk('supabase-consumable_request')->temporaryUrl($item['picture'], now()->addMinutes(60));
+                                $imageUrl = null;
+                                try {
+                                    $imageUrl = \Illuminate\Support\Facades\Storage::disk('r2')->temporaryUrl($item['picture'], now()->addMinutes(60));
+                                } catch (\Throwable $e) {
+                                    $imageUrl = \Illuminate\Support\Facades\Storage::disk('r2')->url($item['picture']);
+                                }
                             @endphp
                             <img src="{{ $imageUrl }}"
                                  alt="Picture"
