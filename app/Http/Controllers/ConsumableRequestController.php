@@ -16,13 +16,13 @@ class ConsumableRequestController extends Controller
     {
         $user = auth()->user();
 
-        // Admin Pusat & Super Admin bisa lihat semua
+        // Super Admin & Admin Utama melihat semua request
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
-            $requests = ConsumableRequest::with(['items'])->latest()->paginate(15);
+            $requests = ConsumableRequest::with(['items', 'user'])->latest()->paginate(15);
         }
-        // Admin Departemen hanya bisa lihat request dari departemennya sendiri
+        // Admin Departemen hanya melihat request dari departemennya sendiri
         elseif ($user->hasRole('Admin Departemen')) {
-            $requests = ConsumableRequest::with(['items'])
+            $requests = ConsumableRequest::with(['items', 'user'])
                 ->whereHas('user', function ($q) use ($user) {
                     $q->where('department_id', $user->department_id);
                 })
@@ -149,22 +149,17 @@ class ConsumableRequestController extends Controller
     {
         $user = auth()->user();
 
-        // Super Admin / Admin Utama bisa lihat semua
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
             // Izinkan
-        }
-        // Admin Departemen hanya bisa lihat request dari departemennya
-        elseif ($user->hasRole('Admin Departemen')) {
-            if ($consumableRequest->user->department_id !== $user->department_id) {
+        } elseif ($user->hasRole('Admin Departemen')) {
+            if (optional($consumableRequest->user)->department_id !== $user->department_id) {
                 abort(403, 'Unauthorized action.');
             }
-        }
-        // PIC/User hanya bisa lihat miliknya sendiri
-        elseif ($consumableRequest->user_id !== auth()->id()) {
+        } elseif ($consumableRequest->user_id !== auth()->id()) {
             abort(403, 'Unauthorized action.');
         }
 
-        $consumableRequest->load(['items']);
+        $consumableRequest->load(['items', 'user']);
         return view('consumable-requests.show', compact('consumableRequest'));
     }
 
@@ -300,7 +295,7 @@ class ConsumableRequestController extends Controller
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
             // Izinkan
         } elseif ($user->hasRole('Admin Departemen')) {
-            if ($consumableRequest->user->department_id !== $user->department_id) {
+            if (optional($consumableRequest->user)->department_id !== $user->department_id) {
                 abort(403, 'Unauthorized action.');
             }
         } elseif ($consumableRequest->user_id !== auth()->id()) {
@@ -318,7 +313,7 @@ class ConsumableRequestController extends Controller
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
             // Izinkan
         } elseif ($user->hasRole('Admin Departemen')) {
-            if ($consumableRequest->user->department_id !== $user->department_id) {
+            if (optional($consumableRequest->user)->department_id !== $user->department_id) {
                 abort(403, 'Unauthorized action.');
             }
         } elseif ($consumableRequest->user_id !== auth()->id()) {
@@ -340,14 +335,12 @@ class ConsumableRequestController extends Controller
 
     public function updateStatus(Request $request, ConsumableRequest $consumableRequest)
     {
-        // Admin Utama & Admin Departemen bisa menyetujui
         $user = auth()->user();
         if (!$user->hasRole('Super Admin') && !$user->hasRole('Admin Utama') && !$user->hasRole('Admin Departemen')) {
             abort(403, 'Unauthorized action.');
         }
 
-        // Admin Departemen hanya bisa update status request dari departemennya
-        if ($user->hasRole('Admin Departemen') && $consumableRequest->user->department_id !== $user->department_id) {
+        if ($user->hasRole('Admin Departemen') && optional($consumableRequest->user)->department_id !== $user->department_id) {
             abort(403, 'You are not authorized to process requests from other departments.');
         }
 
@@ -383,10 +376,22 @@ class ConsumableRequestController extends Controller
 
     public function myRequests()
     {
-        $requests = ConsumableRequest::where('user_id', auth()->id())
+        $user = auth()->user();
+
+        // Jika Super Admin atau Admin Utama membuka halaman ini, tampilkan semua request (index)
+        if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
+            $requests = ConsumableRequest::with(['items', 'user'])
+                ->latest()
+                ->paginate(15);
+
+            return view('consumable-requests.index', compact('requests'));
+        }
+
+        $requests = ConsumableRequest::where('user_id', $user->id)
             ->with(['items'])
             ->latest()
             ->paginate(15);
+
         return view('consumable-requests.my-index', compact('requests'));
     }
 
@@ -431,15 +436,12 @@ class ConsumableRequestController extends Controller
     {
         $user = auth()->user();
 
-        // Super Admin & Admin Utama bisa lihat semua approved requests
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
             $approvedRequests = ConsumableRequest::where('status', 'approved')
                 ->whereNull('pr_generated_at')
                 ->with('items')
                 ->get();
-        }
-        // Admin Departemen hanya bisa lihat approved requests dari departemennya
-        elseif ($user->hasRole('Admin Departemen')) {
+        } elseif ($user->hasRole('Admin Departemen')) {
             $approvedRequests = ConsumableRequest::where('status', 'approved')
                 ->whereNull('pr_generated_at')
                 ->whereHas('user', function ($q) use ($user) {
@@ -521,12 +523,11 @@ class ConsumableRequestController extends Controller
                     'unit'                       => $item->unit,
                     'picture'                    => $item->picture,
                     'consumable_request_item_id' => $item->id,
-                    'department_id'              => $cr->user->department_id,
+                    'department_id'              => optional($cr->user)->department_id,
                 ];
             }
         }
 
-        // Siapkan data untuk mengisi form Create PR
         $prefillData = [
             'no'            => $validated['no'],
             'background'    => $validated['background'] ?: 'Consolidation automatically from ' . $consumableRequests->count() . ' Approved Consumable Requests.',
@@ -536,10 +537,8 @@ class ConsumableRequestController extends Controller
             'request_ids'   => $validated['request_ids'],
         ];
 
-        // Simpan sementara ke session
         session()->flash('prefill_pr_data', $prefillData);
 
-        // Arahkan ke halaman Create Procurement Request
         return redirect()->route('procurement.create')
             ->with('info', 'Data dari Consumable Request berhasil dimuat. Silakan periksa dan lengkapi form PR di bawah ini sebelum menyimpan.');
     }
