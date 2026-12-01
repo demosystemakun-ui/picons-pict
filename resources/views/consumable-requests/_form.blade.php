@@ -322,10 +322,11 @@
 
     {{-- Action Buttons --}}
     <div class="flex items-center justify-end gap-3 pt-1">
-        <a href="{{ $isEdit ? route('consumable-requests.show', $consumableRequest) : route('consumable-requests.index') }}"
-           class="inline-flex items-center justify-center rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+        <button type="button"
+                onclick="closeEditRequestModal()"
+                class="inline-flex items-center justify-center rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
             Cancel
-        </a>
+        </button>
         <button type="submit"
                 class="inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-700 px-5 py-2 text-xs sm:text-sm font-medium text-white shadow-sm transition-colors">
             {{ $isEdit ? 'Save Changes' : 'Save Request' }}

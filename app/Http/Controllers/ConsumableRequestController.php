@@ -225,23 +225,27 @@ class ConsumableRequestController extends Controller
         }
     }
 
-    public function show(ConsumableRequest $consumableRequest)
-    {
-        $user = auth()->user();
+   public function show(ConsumableRequest $consumableRequest)
+{
+    $user = auth()->user();
 
-        if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
-            // Izinkan
-        } elseif ($user->hasRole('Admin Departemen')) {
-            if (optional($consumableRequest->user)->department_id !== $user->department_id) {
-                abort(403, 'Unauthorized action.');
-            }
-        } elseif ($consumableRequest->user_id !== auth()->id()) {
+    if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
+        // Izinkan
+    } elseif ($user->hasRole('Admin Departemen')) {
+        if (optional($consumableRequest->user)->department_id !== $user->department_id) {
             abort(403, 'Unauthorized action.');
         }
-
-        $consumableRequest->load(['items', 'user']);
-        return view('consumable-requests.show', compact('consumableRequest'));
+    } elseif ($consumableRequest->user_id !== auth()->id()) {
+        abort(403, 'Unauthorized action.');
     }
+
+    $consumableRequest->load(['items', 'user']);
+
+    return view('consumable-requests.show', array_merge(
+        ['consumableRequest' => $consumableRequest],
+        $this->formData()
+    ));
+}
 
     public function edit(ConsumableRequest $consumableRequest)
     {
