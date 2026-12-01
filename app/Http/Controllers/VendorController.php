@@ -48,7 +48,12 @@ class VendorComparisonController extends Controller
             }
         }
 
-        $procurement->load('vendors.items', 'winnerVendor', 'finalComparison', 'attachments.vendor');
+        $relations = ['vendors.items', 'winnerVendor', 'finalComparison'];
+        if (method_exists($procurement, 'attachments')) {
+            $relations[] = 'attachments';
+        }
+
+        $procurement->load($relations);
 
         return view('procurement.comparison.index', compact('procurement'));
     }
@@ -69,7 +74,12 @@ class VendorComparisonController extends Controller
             }
         }
 
-        $procurement->load('vendors', 'winnerVendor', 'finalComparison', 'attachments.vendor');
+        $relations = ['vendors', 'winnerVendor', 'finalComparison'];
+        if (method_exists($procurement, 'attachments')) {
+            $relations[] = 'attachments';
+        }
+
+        $procurement->load($relations);
 
         return view('procurement.comparison.print-evidence', compact('procurement'));
     }
@@ -376,9 +386,9 @@ class VendorComparisonController extends Controller
         return back()->with('success', 'Nomor Final PR berhasil diperbarui menjadi ' . $fullNumber);
     }
 
-    public function approveFinalFormat(ProcurementRequest $procurementRequest)
+    public function approveFinalFormat(ProcurementRequest $procurement)
     {
-        $comparison = $procurementRequest->finalComparison;
+        $comparison = $procurement->finalComparison;
 
         if (!$comparison || !$comparison->final_number) {
             return back()->with('error', 'Nomor Final PR belum diisi. Silakan input nomor terlebih dahulu.');
@@ -389,7 +399,7 @@ class VendorComparisonController extends Controller
                 'status' => 'pending_final_sign',
             ]);
 
-            $this->notifyUserFormatApproved($procurementRequest, $comparison);
+            $this->notifyUserFormatApproved($procurement, $comparison);
 
             return back()->with('success', 'Format PR Final disetujui. Silakan cetak dan minta TTD Manajer.');
         }
@@ -425,9 +435,9 @@ class VendorComparisonController extends Controller
         }
     }
 
-    public function validateFinalSignature(ProcurementRequest $procurementRequest)
+    public function validateFinalSignature(ProcurementRequest $procurement)
     {
-        $comparison = $procurementRequest->finalComparison;
+        $comparison = $procurement->finalComparison;
 
         if (!$comparison || $comparison->status !== 'pending_final_sign') {
             return back()->with('error', 'Status tidak valid untuk validasi TTD Final.');
@@ -437,7 +447,7 @@ class VendorComparisonController extends Controller
             'status' => 'final_approved',
         ]);
 
-        $this->notifyUserFinalApproved($procurementRequest, $comparison);
+        $this->notifyUserFinalApproved($procurement, $comparison);
 
         return back()->with('success', 'TTD Final berhasil divalidasi. Anda sekarang bisa membuat PO.');
     }
@@ -495,11 +505,11 @@ class VendorComparisonController extends Controller
         }
 
         $request->validate([
-            'screenshots'       => 'required|array|min:1',
-            'screenshots.*'     => 'image|mimes:jpg,jpeg,png,webp|max:5120',
-            'attachment_types'  => 'nullable|array',
-            'attachment_types.*'=> 'nullable|in:invoice,product',
-            'default_type'      => 'nullable|in:invoice,product',
+            'screenshots'        => 'required|array|min:1',
+            'screenshots.*'      => 'image|mimes:jpg,jpeg,png,webp|max:5120',
+            'attachment_types'   => 'nullable|array',
+            'attachment_types.*' => 'nullable|in:invoice,product',
+            'default_type'       => 'nullable|in:invoice,product',
         ]);
 
         $attachmentTypes = $request->input('attachment_types', []);
@@ -577,10 +587,11 @@ class VendorComparisonController extends Controller
                         : ucfirst($mode);
                 }
 
-                $ratingStar  = $this->parseRatingValue($item['rating_star'] ?? $item['rating'] ?? null);
-                $soldCount   = $this->parseCompactCount($item['sold_count'] ?? $item['sold'] ?? $item['terjual'] ?? null);
-                $reviewCount = $this->parseCompactCount($item['review_count'] ?? $item['reviews'] ?? $item['penilaian'] ?? null);
-                $estDelivery = trim((string) ($item['estimated_delivery'] ?? $item['delivery_estimate'] ?? $item['pengiriman'] ?? ''));
+                $aiCriteria  = $this->extractCriteriaFromAiEntry($item);
+                $ratingStar  = $aiCriteria['rating_star'];
+                $soldCount   = $aiCriteria['sold_count'];
+                $reviewCount = $aiCriteria['review_count'];
+                $estDelivery = $aiCriteria['estimated_delivery'];
 
                 if (!isset($groupedVendors[$vendorKey])) {
                     $groupedVendors[$vendorKey] = [
@@ -618,18 +629,18 @@ class VendorComparisonController extends Controller
                             ? (float) $it['subtotal']
                             : ($qty * $unitPrice);
 
-                        $itemRating = $this->parseRatingValue($it['rating_star'] ?? $it['rating'] ?? null);
-                        $itemSold   = $this->parseCompactCount($it['sold_count'] ?? $it['sold'] ?? $it['terjual'] ?? null);
-                        $itemReview = $this->parseCompactCount($it['review_count'] ?? $it['reviews'] ?? $it['penilaian'] ?? null);
-
-                        if ($itemRating > $groupedVendors[$vendorKey]['rating_star']) {
-                            $groupedVendors[$vendorKey]['rating_star'] = $itemRating;
+                        $itemCriteria = $this->extractCriteriaFromAiEntry($it);
+                        if ($itemCriteria['rating_star'] > $groupedVendors[$vendorKey]['rating_star']) {
+                            $groupedVendors[$vendorKey]['rating_star'] = $itemCriteria['rating_star'];
                         }
-                        if ($itemSold > $groupedVendors[$vendorKey]['sold_count']) {
-                            $groupedVendors[$vendorKey]['sold_count'] = $itemSold;
+                        if ($itemCriteria['sold_count'] > $groupedVendors[$vendorKey]['sold_count']) {
+                            $groupedVendors[$vendorKey]['sold_count'] = $itemCriteria['sold_count'];
                         }
-                        if ($itemReview > $groupedVendors[$vendorKey]['review_count']) {
-                            $groupedVendors[$vendorKey]['review_count'] = $itemReview;
+                        if ($itemCriteria['review_count'] > $groupedVendors[$vendorKey]['review_count']) {
+                            $groupedVendors[$vendorKey]['review_count'] = $itemCriteria['review_count'];
+                        }
+                        if (empty($groupedVendors[$vendorKey]['estimated_delivery']) && $itemCriteria['estimated_delivery'] !== '') {
+                            $groupedVendors[$vendorKey]['estimated_delivery'] = $itemCriteria['estimated_delivery'];
                         }
 
                         $normalizedItem = [
@@ -641,7 +652,7 @@ class VendorComparisonController extends Controller
                             'unit_price'   => $unitPrice,
                             'subtotal'     => $subtotal,
                             'stock_status' => $it['stock_status'] ?? null,
-                            'weight'       => $it['weight']       ?? null,
+                            'weight'       => $this->parseWeightValue($it['weight'] ?? null),
                         ];
 
                         $exists = false;
@@ -687,6 +698,7 @@ class VendorComparisonController extends Controller
 
                 if ($existingVendor) {
                     foreach ($data['items'] as $newItem) {
+                        $itemWeight = $this->parseWeightValue($newItem['weight'] ?? null);
                         $existingItem = $existingVendor->items()
                             ->where(function ($q) use ($newItem) {
                                 if (!empty($newItem['sku'])) {
@@ -697,10 +709,14 @@ class VendorComparisonController extends Controller
                             })->first();
 
                         if ($existingItem) {
-                            $existingItem->update([
+                            $updateItemPayload = [
                                 'quantity' => $existingItem->quantity + $newItem['quantity'],
                                 'subtotal' => $existingItem->subtotal + $newItem['subtotal'],
-                            ]);
+                            ];
+                            if ($itemWeight !== null) {
+                                $updateItemPayload['weight'] = $itemWeight;
+                            }
+                            $existingItem->update($updateItemPayload);
                         } else {
                             $existingVendor->items()->create([
                                 'product_name' => $newItem['product_name'],
@@ -711,7 +727,7 @@ class VendorComparisonController extends Controller
                                 'unit_price'   => $newItem['unit_price'],
                                 'subtotal'     => $newItem['subtotal'],
                                 'stock_status' => $newItem['stock_status'],
-                                'weight'       => $newItem['weight'],
+                                'weight'       => $itemWeight,
                                 'sort_order'   => $existingVendor->items()->count() + 1,
                             ]);
                         }
@@ -760,7 +776,7 @@ class VendorComparisonController extends Controller
                             'unit_price'   => $item['unit_price'],
                             'subtotal'     => $item['subtotal'],
                             'stock_status' => $item['stock_status'],
-                            'weight'       => $item['weight'],
+                            'weight'       => $this->parseWeightValue($item['weight'] ?? null),
                             'sort_order'   => $j + 1,
                         ]);
                     }
@@ -844,7 +860,7 @@ class VendorComparisonController extends Controller
             'vendors.*.items.*.unit_price'   => 'required_with:vendors.*.items|numeric|min:0',
             'vendors.*.items.*.subtotal'     => 'nullable|numeric|min:0',
             'vendors.*.items.*.stock_status' => 'nullable|string|max:50',
-            'vendors.*.items.*.weight'       => 'nullable|numeric|min:0',
+            'vendors.*.items.*.weight'       => 'nullable',
 
             'invoice_screenshots'   => 'nullable|array',
             'invoice_screenshots.*' => 'image|mimes:jpg,jpeg,png,webp|max:5120',
@@ -914,7 +930,7 @@ class VendorComparisonController extends Controller
                             ? (float) $item['subtotal']
                             : ($qty * $unitPrice),
                         'stock_status' => $item['stock_status'] ?? null,
-                        'weight'       => $item['weight'] ?? null,
+                        'weight'       => $this->parseWeightValue($item['weight'] ?? null),
                         'sort_order'   => $j + 1,
                     ]);
                 }
@@ -944,7 +960,9 @@ class VendorComparisonController extends Controller
             'product' => $request->file('product_screenshots', []),
         ];
 
-        $sort = $procurement->attachments()->max('sort_order') ?? 0;
+        $sort = method_exists($procurement, 'attachments')
+            ? ($procurement->attachments()->max('sort_order') ?? 0)
+            : 0;
 
         foreach ($groups as $type => $files) {
             if (!is_array($files)) {
@@ -1028,12 +1046,29 @@ class VendorComparisonController extends Controller
         return back()->with('success', 'Winning vendor selected: ' . $vendor->vendor_name . '. PR is now in Tahap 2.');
     }
 
-    public function destroy(ProcurementVendor $vendor)
+    public function destroy(Request $request, $firstParam, $secondParam = null)
     {
-        $user = auth()->user();
-        $procurement = $vendor->procurementRequest;
+        $target = $secondParam ?? $firstParam;
 
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
+        if ($target instanceof ProcurementVendor) {
+            $vendor = $target->loadMissing('procurementRequest');
+        } elseif ($target instanceof ProcurementComparison) {
+            $vendor = ProcurementVendor::with('procurementRequest')
+                ->where('procurement_request_id', $target->procurement_request_id)
+                ->where('vendor_name', $target->vendor_name)
+                ->first() ?? ProcurementVendor::with('procurementRequest')->findOrFail($target->id);
+        } else {
+            $vendor = ProcurementVendor::with('procurementRequest')->findOrFail((int) $target);
+        }
+
+        $procurement = $vendor->procurementRequest;
+        if (!$procurement && $firstParam instanceof ProcurementRequest) {
+            $procurement = $firstParam;
+        }
+
+        $user = auth()->user();
+
+        if ($procurement && !$user->hasAnyRole(['Super Admin', 'Admin'])) {
             if ($user->hasRole('Admin Departemen')) {
                 if ($procurement->department_id !== $user->department_id) {
                     abort(403, 'You do not have access to this PR.');
@@ -1046,15 +1081,23 @@ class VendorComparisonController extends Controller
         }
 
         DB::transaction(function () use ($vendor, $procurement) {
+            if (class_exists(ProcurementComparisonAttachment::class) && Schema::hasTable('procurement_comparison_attachments')) {
+                ProcurementComparisonAttachment::where('procurement_vendor_id', $vendor->id)
+                    ->update(['procurement_vendor_id' => null]);
+            }
+
             $vendor->delete();
-            $this->autoPickWinner($procurement);
+
+            if ($procurement) {
+                $this->autoPickWinner($procurement);
+            }
         });
 
         return back()->with('success', 'Vendor deleted successfully.');
     }
 
     /**
-     * Perhitungan pemenang berbasis metode Simple Additive Weighting (SAW) dengan parameter ketat:
+     * Perhitungan pemenang berbasis metode Simple Additive Weighting (SAW):
      * - C1 Total Harga (Cost)          = 0.25
      * - C2 Ongkos kirim (Cost)       = 0.10
      * - C3 Diskon/Voucher (Benefit)  = 0.10
@@ -1083,13 +1126,13 @@ class VendorComparisonController extends Controller
         }
 
         $weights = [
-            'c1' => 0.25, // Total Harga (Cost)
-            'c2' => 0.10, // Ongkos kirim (Cost)
-            'c3' => 0.10, // Diskon/Voucher (Benefit)
-            'c4' => 0.15, // Estimasi hari pengiriman (Cost)
-            'c5' => 0.15, // Rating bintang (Benefit)
-            'c6' => 0.15, // Jumlah terjual (Benefit)
-            'c7' => 0.10, // Jumlah penilaian (Benefit)
+            'c1' => 0.25,
+            'c2' => 0.10,
+            'c3' => 0.10,
+            'c4' => 0.15,
+            'c5' => 0.15,
+            'c6' => 0.15,
+            'c7' => 0.10,
         ];
 
         $matrix = [];
@@ -1151,6 +1194,80 @@ class VendorComparisonController extends Controller
         }
     }
 
+    private function extractCriteriaFromAiEntry(array $entry): array
+    {
+        $candidates = [$entry];
+
+        foreach (['product', 'store', 'shop', 'vendor', 'meta', 'details'] as $nestedKey) {
+            if (!empty($entry[$nestedKey]) && is_array($entry[$nestedKey])) {
+                $candidates[] = $entry[$nestedKey];
+            }
+        }
+
+        if (!empty($entry['items']) && is_array($entry['items'])) {
+            foreach ($entry['items'] as $it) {
+                if (is_array($it)) {
+                    $candidates[] = $it;
+                }
+            }
+        }
+
+        $ratingStar  = 0.0;
+        $soldCount   = 0;
+        $reviewCount = 0;
+        $estDelivery = '';
+
+        $ratingKeys   = ['rating_star', 'star_rating', 'rating', 'stars', 'bintang', 'product_rating'];
+        $soldKeys     = ['sold_count', 'sold', 'total_sold', 'items_sold', 'terjual', 'jumlah_terjual'];
+        $reviewKeys   = ['review_count', 'reviews', 'total_reviews', 'rating_count', 'penilaian', 'ulasan', 'jumlah_penilaian'];
+        $deliveryKeys = ['estimated_delivery', 'delivery_estimate', 'shipping_estimate', 'pengiriman', 'estimasi_pengiriman', 'eta'];
+
+        foreach ($candidates as $src) {
+            foreach ($ratingKeys as $k) {
+                if (array_key_exists($k, $src) && $src[$k] !== null && $src[$k] !== '') {
+                    $val = $this->parseRatingValue($src[$k]);
+                    if ($val > $ratingStar) {
+                        $ratingStar = $val;
+                    }
+                }
+            }
+
+            foreach ($soldKeys as $k) {
+                if (array_key_exists($k, $src) && $src[$k] !== null && $src[$k] !== '') {
+                    $val = $this->parseCompactCount($src[$k]);
+                    if ($val > $soldCount) {
+                        $soldCount = $val;
+                    }
+                }
+            }
+
+            foreach ($reviewKeys as $k) {
+                if (array_key_exists($k, $src) && $src[$k] !== null && $src[$k] !== '') {
+                    $val = $this->parseCompactCount($src[$k]);
+                    if ($val > $reviewCount) {
+                        $reviewCount = $val;
+                    }
+                }
+            }
+
+            if ($estDelivery === '') {
+                foreach ($deliveryKeys as $k) {
+                    if (!empty($src[$k]) && is_string($src[$k])) {
+                        $estDelivery = trim($src[$k]);
+                        break;
+                    }
+                }
+            }
+        }
+
+        return [
+            'rating_star'        => $ratingStar,
+            'sold_count'         => $soldCount,
+            'review_count'       => $reviewCount,
+            'estimated_delivery' => $estDelivery,
+        ];
+    }
+
     private function appendCriteriaToPayload(array &$payload, ?ProcurementVendor $existingVendor, array $incoming): void
     {
         $rating  = (float) ($incoming['rating_star'] ?? 0);
@@ -1171,6 +1288,21 @@ class VendorComparisonController extends Controller
             $prev = (int) ($existingVendor?->review_count ?? 0);
             $payload['review_count'] = max($prev, $reviews);
         }
+    }
+
+    private function parseWeightValue(mixed $raw): ?float
+    {
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+        if (is_numeric($raw)) {
+            return max((float) $raw, 0.0);
+        }
+        $normalized = str_replace(',', '.', (string) $raw);
+        if (preg_match('/(\d+(?:\.\d+)?)/', $normalized, $m)) {
+            return max((float) $m[1], 0.0);
+        }
+        return null;
     }
 
     private function parseRatingValue(mixed $raw): float

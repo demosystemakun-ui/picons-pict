@@ -4,7 +4,10 @@
 @section('page-title', 'Vendor Price Comparison')
 
 @php
-    $hasVendors = $procurement->vendors->count() > 0;
+    $vendorsCollection = $procurement->vendors ?? collect();
+    $attachmentsCollection = $procurement->attachments ?? collect();
+
+    $hasVendors = $vendorsCollection->count() > 0;
 
     $statusPR1 = $procurement->status;
     $statusPR2 = $procurement->finalComparison?->status;
@@ -15,10 +18,10 @@
     $isProcessed          = $statusPR1 === 'processed';
 
     $canShowInputForms = $statusPR1 === 'approved';
-    $isAdmin = auth()->user()->hasAnyRole(['Super Admin', 'Admin']);
+    $isAdmin = auth()->user()?->hasAnyRole(['Super Admin', 'Admin']) ?? false;
 
-    $invoiceAttachments = $procurement->attachments->filter(fn ($a) => ($a->attachment_type ?? 'invoice') === 'invoice');
-    $productAttachments = $procurement->attachments->filter(fn ($a) => ($a->attachment_type ?? 'invoice') === 'product');
+    $invoiceAttachments = $attachmentsCollection->filter(fn ($a) => ($a->attachment_type ?? 'invoice') === 'invoice');
+    $productAttachments = $attachmentsCollection->filter(fn ($a) => ($a->attachment_type ?? 'invoice') === 'product');
 @endphp
 
 @section('content')
@@ -170,8 +173,8 @@
 
                 <div id="vendorRowsContainer" class="space-y-3">
                     @php
-                        $initialVendors = $procurement->vendors->count() > 0
-                            ? $procurement->vendors->map(fn ($v) => [
+                        $initialVendors = $vendorsCollection->count() > 0
+                            ? $vendorsCollection->map(fn ($v) => [
                                 'vendor_name'        => $v->vendor_name,
                                 'marketplace'        => $v->marketplace,
                                 'subtotal'           => (float) $v->subtotal,
@@ -301,7 +304,7 @@
             <div>
                 <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Comparison Recap</h2>
                 <p class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ $procurement->vendors->count() }} vendors — SAW Weights: Price (0.25), Delivery (0.15), Star Rating (0.15), Sold Count (0.15), Shipping (0.10), Discount (0.10), Reviews (0.10)
+                    {{ $vendorsCollection->count() }} vendors — SAW Weights: Price (0.25), Delivery (0.15), Star Rating (0.15), Sold Count (0.15), Shipping (0.10), Discount (0.10), Reviews (0.10)
                 </p>
             </div>
 
@@ -310,7 +313,7 @@
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                 </svg>
-                Cetak Bukti Gambar ({{ $procurement->attachments->count() }})
+                Cetak Bukti Gambar ({{ $attachmentsCollection->count() }})
             </a>
         </header>
 
@@ -331,7 +334,7 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
-                    @forelse($procurement->vendors as $vendor)
+                    @forelse($vendorsCollection as $vendor)
                         @php
                             $isSelected = (bool) $vendor->is_winner;
                             $starVal = (float) ($vendor->rating_star ?? $vendor->saw_rating ?? 0);
@@ -348,11 +351,11 @@
                                     <span class="inline-block mt-1 text-[11px] font-mono text-indigo-600 dark:text-indigo-400">SAW: {{ number_format((float) $vendor->saw_score, 4) }}</span>
                                 @endif
                             </td>
-                            <td class="px-4 py-4 text-right text-gray-600 dark:text-gray-300">Rp {{ number_format($vendor->subtotal, 0, ',', '.') }}</td>
-                            <td class="px-4 py-4 text-right text-gray-600 dark:text-gray-300">Rp {{ number_format($vendor->shipping_cost, 0, ',', '.') }}</td>
-                            <td class="px-4 py-4 text-right text-rose-600 dark:text-rose-400">- Rp {{ number_format($vendor->discount_voucher, 0, ',', '.') }}</td>
-                            <td class="px-4 py-4 text-right text-gray-600 dark:text-gray-300">Rp {{ number_format($vendor->tax_ppn, 0, ',', '.') }}</td>
-                            <td class="px-4 py-4 text-right font-bold text-teal-600 dark:text-teal-400">Rp {{ number_format($vendor->total_price, 0, ',', '.') }}</td>
+                            <td class="px-4 py-4 text-right text-gray-600 dark:text-gray-300">Rp {{ number_format((float) $vendor->subtotal, 0, ',', '.') }}</td>
+                            <td class="px-4 py-4 text-right text-gray-600 dark:text-gray-300">Rp {{ number_format((float) $vendor->shipping_cost, 0, ',', '.') }}</td>
+                            <td class="px-4 py-4 text-right text-rose-600 dark:text-rose-400">- Rp {{ number_format((float) $vendor->discount_voucher, 0, ',', '.') }}</td>
+                            <td class="px-4 py-4 text-right text-gray-600 dark:text-gray-300">Rp {{ number_format((float) $vendor->tax_ppn, 0, ',', '.') }}</td>
+                            <td class="px-4 py-4 text-right font-bold text-teal-600 dark:text-teal-400">Rp {{ number_format((float) $vendor->total_price, 0, ',', '.') }}</td>
                             <td class="px-4 py-4 text-center text-xs text-gray-600 dark:text-gray-300">
                                 <div>{{ $vendor->estimated_delivery ?: '-' }}</div>
                                 <div class="font-semibold text-amber-600 dark:text-amber-400">★ {{ number_format($starVal, 1) }}</div>
@@ -408,8 +411,8 @@
                                                         <td class="px-3 py-2 font-medium text-gray-800 dark:text-gray-200">{{ $item->product_name }}</td>
                                                         <td class="px-3 py-2 text-gray-500 dark:text-gray-400">{{ $item->variant ?: '-' }}</td>
                                                         <td class="px-3 py-2 text-center text-gray-700 dark:text-gray-300">{{ $item->quantity }}</td>
-                                                        <td class="px-3 py-2 text-right text-gray-700 dark:text-gray-300">Rp {{ number_format($item->unit_price, 0, ',', '.') }}</td>
-                                                        <td class="px-3 py-2 text-right font-semibold text-gray-900 dark:text-white">Rp {{ number_format($item->subtotal, 0, ',', '.') }}</td>
+                                                        <td class="px-3 py-2 text-right text-gray-700 dark:text-gray-300">Rp {{ number_format((float) $item->unit_price, 0, ',', '.') }}</td>
+                                                        <td class="px-3 py-2 text-right font-semibold text-gray-900 dark:text-white">Rp {{ number_format((float) $item->subtotal, 0, ',', '.') }}</td>
                                                     </tr>
                                                 @endforeach
                                             </tbody>
@@ -426,7 +429,7 @@
         </div>
 
         {{-- Ringkasan Lampiran Nota & Barang --}}
-        @if($procurement->attachments->count() > 0)
+        @if($attachmentsCollection->count() > 0)
             <div class="px-6 py-4 border-t border-gray-100 dark:border-gray-700 bg-gray-50/40 dark:bg-gray-900/20">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600 dark:text-gray-300">
                     <div class="flex flex-wrap items-center gap-3">
