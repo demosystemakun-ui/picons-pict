@@ -1034,12 +1034,15 @@ class VendorComparisonController extends Controller
         return back()->with('success', 'Winning vendor selected: ' . $vendor->vendor_name . '. PR is now in Tahap 2.');
     }
 
-    public function destroy(ProcurementVendor $vendor)
+    public function destroy(Request $request, $firstParam, $secondParam = null)
     {
-        $user = auth()->user();
+        $vendorId = $secondParam ?? $firstParam;
+        $vendor = ProcurementVendor::with('procurementRequest')->findOrFail($vendorId);
         $procurement = $vendor->procurementRequest;
 
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
+        $user = auth()->user();
+
+        if ($procurement && !$user->hasAnyRole(['Super Admin', 'Admin'])) {
             if ($user->hasRole('Admin Departemen')) {
                 if ($procurement->department_id !== $user->department_id) {
                     abort(403, 'You do not have access to this PR.');
@@ -1052,8 +1055,16 @@ class VendorComparisonController extends Controller
         }
 
         DB::transaction(function () use ($vendor, $procurement) {
+            if (class_exists(ProcurementComparisonAttachment::class)) {
+                ProcurementComparisonAttachment::where('procurement_vendor_id', $vendor->id)
+                    ->update(['procurement_vendor_id' => null]);
+            }
+
             $vendor->delete();
-            $this->autoPickWinner($procurement);
+
+            if ($procurement) {
+                $this->autoPickWinner($procurement);
+            }
         });
 
         return back()->with('success', 'Vendor deleted successfully.');
