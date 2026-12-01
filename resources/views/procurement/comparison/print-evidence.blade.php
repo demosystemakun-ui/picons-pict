@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>Lampiran Bukti Gambar Harga - {{ $procurement->no }}</title>
     <style>
-        * { box-sizing: border-box; }
+        *, *::before, *::after { box-sizing: border-box; }
         body {
             font-family: Arial, Helvetica, sans-serif;
             margin: 24px;
@@ -52,10 +52,31 @@
             color: #374151;
             line-height: 1.55;
         }
-        .evidence-grid {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 16px;
+        .vendor-pair-stack {
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+        }
+        .pair-group {
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 14px;
+            background: #ffffff;
+            page-break-inside: avoid;
+            break-inside: avoid;
+        }
+        .pair-group-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: #111827;
+            margin-bottom: 12px;
+            padding-bottom: 6px;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        .pair-vertical {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
         }
         .evidence-card {
             border: 1px solid #d1d5db;
@@ -65,11 +86,29 @@
             page-break-inside: avoid;
             break-inside: avoid;
         }
+        .evidence-slot-badge {
+            display: inline-block;
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            padding: 2px 8px;
+            border-radius: 999px;
+            margin-bottom: 8px;
+        }
+        .badge-product {
+            background: #e0e7ff;
+            color: #3730a3;
+        }
+        .badge-invoice {
+            background: #ccfbf1;
+            color: #115e59;
+        }
         .evidence-image-box {
             display: flex;
             align-items: center;
             justify-content: center;
-            min-height: 240px;
+            min-height: 220px;
             max-height: 360px;
             background: #f9fafb;
             border: 1px solid #f3f4f6;
@@ -104,14 +143,26 @@
         @media print {
             .toolbar { display: none; }
             body { margin: 0; }
-            .evidence-grid { gap: 12px; }
+            .vendor-pair-stack { gap: 18px; }
         }
     </style>
 </head>
 <body>
+    @php
+        $attachments = $procurement->attachments ?? collect();
+
+        // Kelompokkan per vendor/set agar tiap vendor menampilkan: Foto Produk (atas) lalu Nota (bawah)
+        $groupedByVendor = $attachments->groupBy(function ($att) {
+            return $att->procurement_vendor_id
+                ?? ($att->vendor?->vendor_name ?? ($att->mode ?? 'default'));
+        });
+
+        $runningNumber = 0;
+    @endphp
+
     <div class="toolbar">
         <div class="doc-meta">
-            <strong>Dokumen Lampiran:</strong> Bukti Screenshot Harga Vendor
+            <strong>Dokumen Lampiran:</strong> Bukti Screenshot Harga Vendor (Produk di Atas, Nota di Bawah)
         </div>
         <button type="button" onclick="window.print()" class="btn-print">
             Cetak Lampiran Bukti Gambar
@@ -135,27 +186,76 @@
             </div>
         </div>
         <div class="doc-meta" style="text-align: right;">
-            <div><strong>Jumlah Lampiran:</strong> {{ $procurement->attachments->count() }} gambar</div>
+            <div><strong>Jumlah Lampiran:</strong> {{ $attachments->count() }} gambar</div>
             <div><strong>Tanggal Cetak:</strong> {{ now()->format('d/m/Y H:i') }}</div>
         </div>
     </div>
 
-    @if($procurement->attachments->count() > 0)
-        <div class="evidence-grid">
-            @foreach($procurement->attachments as $index => $att)
-                <div class="evidence-card">
-                    <div class="evidence-image-box">
-                        <img src="{{ $att->url }}" alt="{{ $att->original_name ?? 'Bukti Harga #' . ($index + 1) }}">
-                    </div>
-                    <div class="evidence-caption">
-                        <div>
-                            <strong>Lampiran #{{ $index + 1 }}</strong>
-                            — Vendor: <strong>{{ $att->vendor?->vendor_name ?? strtoupper($att->mode ?? 'Vendor') }}</strong>
+    @if($attachments->count() > 0)
+        <div class="vendor-pair-stack">
+            @foreach($groupedByVendor as $groupKey => $groupItems)
+                @php
+                    $products = $groupItems->filter(fn ($a) => ($a->attachment_type ?? 'invoice') === 'product')->values();
+                    $invoices = $groupItems->filter(fn ($a) => ($a->attachment_type ?? 'invoice') !== 'product')->values();
+
+                    // Pasangkan produk (atas) dengan nota (bawah); jika jumlah tidak sama, tetap tampilkan sisanya
+                    $pairCount = max($products->count(), $invoices->count());
+                    $firstAtt = $groupItems->first();
+                    $groupLabel = $firstAtt?->vendor?->vendor_name ?? (is_string($groupKey) && !is_numeric($groupKey) ? strtoupper($groupKey) : 'Vendor');
+                @endphp
+
+                @for($p = 0; $p < $pairCount; $p++)
+                    @php
+                        $prodAtt = $products->get($p);
+                        $invAtt  = $invoices->get($p);
+                    @endphp
+
+                    <div class="pair-group">
+                        <div class="pair-group-title">
+                            {{ $groupLabel }} — Set #{{ $p + 1 }} (Foto Produk di Atas &amp; Nota di Bawah)
                         </div>
-                        <div>Nama File: {{ $att->original_name ?? basename($att->file_path) }}</div>
-                        <div>Diunggah: {{ optional($att->created_at)->format('d/m/Y H:i') ?: '-' }}</div>
+
+                        <div class="pair-vertical">
+                            {{-- ATAS: FOTO PRODUK --}}
+                            @if($prodAtt)
+                                @php $runningNumber++; @endphp
+                                <div class="evidence-card">
+                                    <span class="evidence-slot-badge badge-product">Atas • Screenshot Barang / Produk</span>
+                                    <div class="evidence-image-box">
+                                        <img src="{{ $prodAtt->url }}" alt="{{ $prodAtt->original_name ?? 'Produk #' . $runningNumber }}">
+                                    </div>
+                                    <div class="evidence-caption">
+                                        <div>
+                                            <strong>Lampiran #{{ $runningNumber }}</strong>
+                                            — Vendor: <strong>{{ $prodAtt->vendor?->vendor_name ?? $groupLabel }}</strong>
+                                        </div>
+                                        <div>Nama File: {{ $prodAtt->original_name ?? basename($prodAtt->file_path) }}</div>
+                                        <div>Diunggah: {{ optional($prodAtt->created_at)->format('d/m/Y H:i') ?: '-' }}</div>
+                                    </div>
+                                </div>
+                            @endif
+
+                            {{-- BAWAH: FOTO NOTA / CHECKOUT --}}
+                            @if($invAtt)
+                                @php $runningNumber++; @endphp
+                                <div class="evidence-card">
+                                    <span class="evidence-slot-badge badge-invoice">Bawah • Screenshot Nota / Checkout</span>
+                                    <div class="evidence-image-box">
+                                        <img src="{{ $invAtt->url }}" alt="{{ $invAtt->original_name ?? 'Nota #' . $runningNumber }}">
+                                    </div>
+                                    <div class="evidence-caption">
+                                        <div>
+                                            <strong>Lampiran #{{ $runningNumber }}</strong>
+                                            — Vendor: <strong>{{ $invAtt->vendor?->vendor_name ?? $groupLabel }}</strong>
+                                        </div>
+                                        <div>Nama File: {{ $invAtt->original_name ?? basename($invAtt->file_path) }}</div>
+                                        <div>Diunggah: {{ optional($invAtt->created_at)->format('d/m/Y H:i') ?: '-' }}</div>
+                                    </div>
+                                </div>
+                            @endif
+                        </div>
                     </div>
-                </div>
+                @endfor
             @endforeach
         </div>
     @else
