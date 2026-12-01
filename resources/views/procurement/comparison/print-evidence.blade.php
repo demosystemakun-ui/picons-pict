@@ -15,9 +15,29 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 10px;
             margin-bottom: 10px;
             padding-bottom: 6px;
             border-bottom: 1px solid #e5e7eb;
+            flex-wrap: wrap;
+        }
+        .toolbar-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .btn-secondary {
+            padding: 6px 10px;
+            background: #f3f4f6;
+            color: #111827;
+            border: 1px solid #d1d5db;
+            border-radius: 6px;
+            font-size: 11.5px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .btn-secondary:hover {
+            background: #e5e7eb;
         }
         .btn-print {
             padding: 6px 14px;
@@ -73,6 +93,7 @@
             display: flex;
             flex-direction: column;
             justify-content: space-between;
+            transition: border-color 0.15s ease, background-color 0.15s ease;
         }
         .evidence-box.is-saw-selected {
             border: 1.5px solid #059669;
@@ -98,13 +119,35 @@
             display: inline-flex;
             align-items: center;
             gap: 3px;
-            padding: 2px 6px;
+            padding: 2px 7px;
             border-radius: 9999px;
             background: #059669;
             color: #ffffff;
             font-size: 9.5px;
             font-weight: 700;
             line-height: 1.1;
+        }
+        .saw-toggle-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 7px;
+            border-radius: 9999px;
+            border: 1px solid #d1d5db;
+            background: #ffffff;
+            color: #374151;
+            font-size: 9.5px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .saw-toggle-btn:hover {
+            border-color: #059669;
+            color: #059669;
+        }
+        .evidence-box.is-saw-selected .saw-toggle-btn {
+            border-color: #059669;
+            background: #dcfce7;
+            color: #065f46;
         }
         .shot-cell {
             display: flex;
@@ -134,7 +177,8 @@
                 size: A4 portrait;
                 margin: 8mm 10mm;
             }
-            .toolbar { display: none; }
+            .toolbar,
+            .saw-toggle-btn { display: none !important; }
             body { margin: 0; }
             .doc-header { margin-bottom: 10px; padding-bottom: 5px; }
             .pair-rows { gap: 12px; }
@@ -196,102 +240,6 @@
             return !empty($att->url) ? (string) $att->url : ($path !== '' ? asset('storage/' . $path) : '');
         };
 
-        // Ambil kandidat SAW dari notes vendor pemenang
-        $vendorsForSaw = ($procurement->vendors ?? collect());
-        $winnerVendor = $procurement->winnerVendor ?? $vendorsForSaw->firstWhere('is_winner', true);
-
-        $recommendedEntries = collect();
-        $rejectedEntries = collect();
-
-        foreach ($vendorsForSaw as $v) {
-            if ($winnerVendor && (int) $v->id !== (int) $winnerVendor->id) {
-                continue;
-            }
-
-            if (!empty($v->notes) && preg_match('/<!--SAW_CANDIDATES:(.*?)-->/s', (string) $v->notes, $m)) {
-                $decoded = json_decode($m[1], true);
-                if (is_array($decoded)) {
-                    foreach ($decoded as $entry) {
-                        $itemRow = [
-                            'product_name'   => strtolower((string) ($entry['product_name'] ?? '')),
-                            'category_label' => strtolower((string) ($entry['category_label'] ?? '')),
-                            'saw_score'      => (float) ($entry['saw_score'] ?? 0),
-                        ];
-                        if (!empty($entry['is_recommended'])) {
-                            $recommendedEntries->push($itemRow);
-                        } else {
-                            $rejectedEntries->push($itemRow);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Nama produk yang masuk di item vendor pemenang (sudah lolos seleksi SAW)
-        $winnerItemNames = collect();
-        if ($winnerVendor && method_exists($winnerVendor, 'items')) {
-            $winnerItemNames = ($winnerVendor->items ?? collect())
-                ->pluck('product_name')
-                ->filter()
-                ->map(fn ($n) => strtolower((string) $n))
-                ->values();
-        }
-
-        $extractKeywords = function (string $text): array {
-            $tokens = preg_split('/[^a-z0-9]+/', strtolower($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-            $stop = ['meja', 'laptop', 'monitor', 'keyboard', 'pr', 'final', 'vendor', 'shopee', 'nota', 'bukti', 'pasted', 'png', 'jpg', 'jpeg', 'webp'];
-            return array_values(array_unique(array_filter($tokens, fn ($t) => strlen($t) >= 3 && !in_array($t, $stop, true))));
-        };
-
-        $isSawSelectedAttachment = function ($att) use (
-            $recommendedEntries,
-            $rejectedEntries,
-            $winnerVendor,
-            $winnerItemNames,
-            $extractKeywords
-        ): ?string {
-            if (!$att || !$winnerVendor) {
-                return null;
-            }
-
-            if ((int) ($att->procurement_vendor_id ?? 0) !== (int) $winnerVendor->id) {
-                return null;
-            }
-
-            $fileLabel = strtolower(trim((string) ($att->original_name ?? basename((string) ($att->file_path ?? '')))));
-
-            // Jika ada log kandidat SAW (recommended & rejected), cek apakah label/nama cocok dengan item yang ditolak
-            if ($recommendedEntries->isNotEmpty() || $rejectedEntries->isNotEmpty()) {
-                foreach ($rejectedEntries as $rej) {
-                    foreach ($extractKeywords($rej['product_name']) as $kw) {
-                        if ($fileLabel !== '' && str_contains($fileLabel, $kw)) {
-                            return null;
-                        }
-                    }
-                }
-
-                foreach ($recommendedEntries as $rec) {
-                    foreach ($extractKeywords($rec['product_name']) as $kw) {
-                        if ($fileLabel !== '' && str_contains($fileLabel, $kw)) {
-                            return 'Terpilih SAW (' . number_format($rec['saw_score'], 4) . ')';
-                        }
-                    }
-                }
-            }
-
-            // Jika nama file tidak mengandung nama spesifik produk (misal pasted_...png),
-            // tandai hanya bila cocok dengan nama spesifik produk pemenang (bukan kata umum seperti "meja")
-            foreach ($winnerItemNames as $itemName) {
-                foreach ($extractKeywords($itemName) as $kw) {
-                    if ($fileLabel !== '' && str_contains($fileLabel, $kw)) {
-                        return 'Terpilih SAW';
-                    }
-                }
-            }
-
-            return null;
-        };
-
         $sorted = $attachments->sortBy(function ($a) {
             return [$a->created_at?->getTimestamp() ?? 0, $a->sort_order ?? 0, $a->id ?? 0];
         })->values();
@@ -343,11 +291,14 @@
 
     <div class="toolbar">
         <div class="doc-meta">
-            <strong>Dokumen Lampiran:</strong> Bukti Screenshot Harga Vendor
+            <strong>Dokumen Lampiran:</strong> Bukti Screenshot Harga Vendor — Klik <em>Centang SAW</em> pada bukti yang lolos seleksi SAW sebelum cetak
         </div>
-        <button type="button" onclick="window.print()" class="btn-print">
-            Cetak Lampiran Bukti Gambar
-        </button>
+        <div class="toolbar-actions">
+            <button type="button" onclick="clearSawMarks()" class="btn-secondary">Reset Centang</button>
+            <button type="button" onclick="window.print()" class="btn-print">
+                Cetak Lampiran Bukti Gambar
+            </button>
+        </div>
     </div>
 
     <div class="doc-header">
@@ -379,16 +330,17 @@
                     @foreach(['left', 'right'] as $side)
                         @php
                             $cell = $row[$side] ?? null;
-                            $sawBadgeText = $cell ? $isSawSelectedAttachment($cell['item']) : null;
+                            $attId = $cell ? ($cell['item']->id ?? md5(($cell['item']->file_path ?? '') . $cell['label'])) : null;
                         @endphp
                         @if($cell)
-                            <div class="evidence-box {{ $sawBadgeText ? 'is-saw-selected' : '' }}">
+                            <div class="evidence-box" data-att-key="{{ $attId }}">
                                 <div class="evidence-caption">
                                     <span class="caption-left">
                                         <span>{{ $cell['label'] }}</span>
-                                        @if($sawBadgeText)
-                                            <span class="saw-check-badge">&#10003; {{ $sawBadgeText }}</span>
-                                        @endif
+                                        <span class="saw-check-badge" data-saw-badge style="display: none;">&#10003; Terpilih SAW</span>
+                                        <button type="button" class="saw-toggle-btn" onclick="toggleSawMark('{{ $attId }}')">
+                                            &#10003; Centang SAW
+                                        </button>
                                     </span>
                                     <span>{{ \Illuminate\Support\Str::limit($cell['item']->original_name ?? basename($cell['item']->file_path ?? ''), 32) }}</span>
                                 </div>
@@ -406,5 +358,65 @@
             Belum ada lampiran gambar bukti harga yang tersimpan untuk pengajuan ini.
         </div>
     @endif
+
+    <script>
+        (function () {
+            const storageKey = 'saw_selected_evidence_{{ $procurement->id ?? 'default' }}';
+
+            function loadMarks() {
+                try {
+                    const raw = localStorage.getItem(storageKey);
+                    const parsed = raw ? JSON.parse(raw) : [];
+                    return new Set(Array.isArray(parsed) ? parsed : []);
+                } catch (e) {
+                    return new Set();
+                }
+            }
+
+            function saveMarks(setObj) {
+                try {
+                    localStorage.setItem(storageKey, JSON.stringify(Array.from(setObj)));
+                } catch (e) {}
+            }
+
+            function renderMarks() {
+                const selected = loadMarks();
+                document.querySelectorAll('.evidence-box[data-att-key]').forEach((box) => {
+                    const key = box.getAttribute('data-att-key');
+                    const isChecked = selected.has(key);
+                    box.classList.toggle('is-saw-selected', isChecked);
+
+                    const badge = box.querySelector('[data-saw-badge]');
+                    if (badge) {
+                        badge.style.display = isChecked ? 'inline-flex' : 'none';
+                    }
+
+                    const btn = box.querySelector('.saw-toggle-btn');
+                    if (btn) {
+                        btn.innerHTML = isChecked ? '&#10003; Terpilih SAW (Hapus)' : '&#10003; Centang SAW';
+                    }
+                });
+            }
+
+            window.toggleSawMark = function (key) {
+                const selected = loadMarks();
+                if (selected.has(key)) {
+                    selected.delete(key);
+                } else {
+                    selected.add(key);
+                }
+                saveMarks(selected);
+                renderMarks();
+            };
+
+            window.clearSawMarks = function () {
+                saveMarks(new Set());
+                renderMarks();
+            };
+
+            document.addEventListener('DOMContentLoaded', renderMarks);
+            renderMarks();
+        })();
+    </script>
 </body>
 </html>
