@@ -2,18 +2,18 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\ProcurementRequest;
-use App\Models\ProcurementVendor;
+use App\Models\CashAdvance;
 use App\Models\ProcurementComparison;
 use App\Models\ProcurementComparisonAttachment;
-use App\Models\CashAdvance;
+use App\Models\ProcurementRequest;
+use App\Models\ProcurementVendor;
 use App\Services\GeminiVisionService;
 use App\Services\WhatsAppService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 class VendorComparisonController extends Controller
@@ -30,23 +30,13 @@ class VendorComparisonController extends Controller
 
         $currentStatus = $procurement->finalComparison?->status ?? $procurement->status;
 
-        if (!in_array($currentStatus, ['approved', 'processed', 'pending_review_final', 'pending_final_sign', 'final_approved'])) {
+        if (!in_array($currentStatus, ['approved', 'processed', 'pending_review_final', 'pending_final_sign', 'final_approved'], true)) {
             return redirect()
                 ->route('procurement.show', ['procurementRequest' => $procurement->id])
                 ->with('error', 'Vendor Comparison can only be accessed after the PR is approved.');
         }
 
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurement->department_id !== $user->department_id) {
-                    abort(403, 'You do not have access to vendor comparisons from other departments.');
-                }
-            } else {
-                if ($procurement->user_id !== $user->id) {
-                    abort(403, 'You do not have access to this vendor comparison.');
-                }
-            }
-        }
+        $this->authorizeProcurementAccess($procurement, 'You do not have access to this vendor comparison.');
 
         $relations = ['vendors.items', 'winnerVendor', 'finalComparison'];
         if (method_exists($procurement, 'attachments')) {
@@ -60,19 +50,7 @@ class VendorComparisonController extends Controller
 
     public function printEvidence(ProcurementRequest $procurement)
     {
-        $user = auth()->user();
-
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurement->department_id !== $user->department_id) {
-                    abort(403, 'You do not have access to this evidence.');
-                }
-            } else {
-                if ($procurement->user_id !== $user->id) {
-                    abort(403, 'You do not have access to this evidence.');
-                }
-            }
-        }
+        $this->authorizeProcurementAccess($procurement, 'You do not have access to this evidence.');
 
         $relations = ['vendors', 'winnerVendor', 'finalComparison'];
         if (method_exists($procurement, 'attachments')) {
@@ -105,19 +83,7 @@ class VendorComparisonController extends Controller
 
     public function createFinalPr(ProcurementRequest $procurement)
     {
-        $user = auth()->user();
-
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurement->department_id !== $user->department_id) {
-                    abort(403, 'You do not have access to this PR.');
-                }
-            } else {
-                if ($procurement->user_id !== $user->id) {
-                    abort(403, 'You do not have access to this PR.');
-                }
-            }
-        }
+        $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
 
         if (!$procurement->winnerVendor) {
             return redirect()
@@ -156,7 +122,7 @@ class VendorComparisonController extends Controller
             $nextNumber = 1;
         }
 
-        $formattedNumber = str_pad($nextNumber, 2, '0', STR_PAD_LEFT);
+        $formattedNumber = str_pad((string) $nextNumber, 2, '0', STR_PAD_LEFT);
 
         return $formattedNumber . '/PR/' . $prCode . '-' . $bulanRomawi . '-' . $tahun;
     }
@@ -166,17 +132,7 @@ class VendorComparisonController extends Controller
         $user = auth()->user();
         $isAdmin = $user->hasAnyRole(['Super Admin', 'Admin']);
 
-        if (!$isAdmin) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurement->department_id !== $user->department_id) {
-                    abort(403, 'You do not have access to this PR.');
-                }
-            } else {
-                if ($procurement->user_id !== $user->id) {
-                    abort(403, 'You do not have access to this PR.');
-                }
-            }
-        }
+        $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
 
         if (!$procurement->winnerVendor) {
             return back()->with('error', 'Winning vendor is missing. Please select winner again.');
@@ -286,7 +242,6 @@ class VendorComparisonController extends Controller
             return redirect()
                 ->route('procurement.comparisons.index', ['procurement' => $procurement->id])
                 ->with('success', 'Final PR saved. Waiting for Admin format review.');
-
         } catch (Throwable $e) {
             DB::rollBack();
             Log::error('Store Final PR Error: ' . $e->getMessage());
@@ -364,7 +319,7 @@ class VendorComparisonController extends Controller
                 },
             ],
         ], [
-            'no_prefix.required' => 'Nomor urut PR wajib diisi.'
+            'no_prefix.required' => 'Nomor urut PR wajib diisi.',
         ]);
 
         $comparison = ProcurementComparison::where('procurement_request_id', $procurement->id)
@@ -523,30 +478,15 @@ class VendorComparisonController extends Controller
             $folder   = 'comparison_evidence/' . $procurement->id . '/' . date('Y/m');
             $fullPath = $folder . '/' . $filename;
 
-            $targetDisk = 'public';
-            try {
-                if (config('filesystems.disks.supabase-procurement_request')) {
-                    Storage::disk('supabase-procurement_request')->put($fullPath, file_get_contents($file->getRealPath()));
-                    $targetDisk = 'supabase-procurement_request';
-                } else {
-                    Storage::disk('public')->putFileAs($folder, $file, $filename);
-                }
-            } catch (Throwable $e) {
-                Log::warning('Fallback simpan bukti scan ke disk public: ' . $e->getMessage(), [
-                    'procurement_id' => $procurement->id,
-                    'file'           => $fullPath,
-                ]);
-                Storage::disk('public')->putFileAs($folder, $file, $filename);
-                $targetDisk = 'public';
-            }
+            $stored = $this->storeEvidenceFile($file, $folder, $filename, $fullPath, $procurement->id);
 
             $detectedType = $attachmentTypes[$order]
                 ?? $defaultType
                 ?? (preg_match('/(produk|product|item|barang|etalase|pdp)/i', $file->getClientOriginalName()) ? 'product' : 'invoice');
 
             $savedAttachments[] = [
-                'file_path'       => $fullPath,
-                'disk'            => $targetDisk,
+                'file_path'       => $stored['path'],
+                'disk'            => $stored['disk'],
                 'original_name'   => $file->getClientOriginalName(),
                 'attachment_type' => $detectedType,
                 'mode'            => $mode,
@@ -680,6 +620,9 @@ class VendorComparisonController extends Controller
                 $groupedVendors[$vendorKey]['tax_ppn']          += (float) ($item['tax_ppn'] ?? 0);
             }
 
+            $hasAttachmentTypeCol = Schema::hasTable('procurement_comparison_attachments')
+                && Schema::hasColumn('procurement_comparison_attachments', 'attachment_type');
+
             foreach ($groupedVendors as $data) {
                 $itemsSubtotal  = collect($data['items'])->sum('subtotal');
                 $totalBeforeTax = $itemsSubtotal + $data['shipping_cost'] - $data['discount_voucher'];
@@ -695,6 +638,8 @@ class VendorComparisonController extends Controller
                     : $procurement->vendors()
                         ->whereRaw('LOWER(TRIM(vendor_name)) = ?', [strtolower(trim($data['vendor_name']))])
                         ->first();
+
+                $vendor = null;
 
                 if ($existingVendor) {
                     foreach ($data['items'] as $newItem) {
@@ -795,7 +740,7 @@ class VendorComparisonController extends Controller
                         'sort_order'             => $att['sort_order'],
                     ];
 
-                    if (Schema::hasColumn('procurement_comparison_attachments', 'attachment_type')) {
+                    if ($hasAttachmentTypeCol) {
                         $attPayload['attachment_type'] = $att['attachment_type'];
                     }
 
@@ -817,7 +762,6 @@ class VendorComparisonController extends Controller
             return redirect()
                 ->route('procurement.comparisons.index', ['procurement' => $procurement->id])
                 ->with('success', $message);
-
         } catch (Throwable $e) {
             DB::rollBack();
             Log::error('AI Scan Error: ' . $e->getMessage(), [
@@ -831,6 +775,8 @@ class VendorComparisonController extends Controller
 
     public function store(Request $request, ProcurementRequest $procurement)
     {
+        $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
+
         $validated = $request->validate([
             'budget_type'                  => 'nullable|in:Budgeted,Non Budgeted',
             'vendors'                      => 'required|array|min:1',
@@ -874,7 +820,10 @@ class VendorComparisonController extends Controller
                 'budget_type' => $validated['budget_type'] ?? null,
             ]);
 
-            $procurement->vendors()->delete();
+            foreach ($procurement->vendors()->with('items')->get() as $oldVendor) {
+                $oldVendor->items()->delete();
+                $oldVendor->delete();
+            }
 
             $createdVendors = [];
 
@@ -964,6 +913,9 @@ class VendorComparisonController extends Controller
             ? ($procurement->attachments()->max('sort_order') ?? 0)
             : 0;
 
+        $hasAttachmentTypeCol = Schema::hasTable('procurement_comparison_attachments')
+            && Schema::hasColumn('procurement_comparison_attachments', 'attachment_type');
+
         foreach ($groups as $type => $files) {
             if (!is_array($files)) {
                 continue;
@@ -980,30 +932,19 @@ class VendorComparisonController extends Controller
                 $folder   = 'comparison_evidence/' . $procurement->id . '/' . date('Y/m');
                 $fullPath = $folder . '/' . $filename;
 
-                $targetDisk = 'public';
-                try {
-                    if (config('filesystems.disks.supabase-procurement_request')) {
-                        Storage::disk('supabase-procurement_request')->put($fullPath, file_get_contents($file->getRealPath()));
-                        $targetDisk = 'supabase-procurement_request';
-                    } else {
-                        Storage::disk('public')->putFileAs($folder, $file, $filename);
-                    }
-                } catch (Throwable $e) {
-                    Storage::disk('public')->putFileAs($folder, $file, $filename);
-                    $targetDisk = 'public';
-                }
+                $stored = $this->storeEvidenceFile($file, $folder, $filename, $fullPath, $procurement->id);
 
                 $payload = [
                     'procurement_request_id' => $procurement->id,
                     'procurement_vendor_id'  => $vendorId,
                     'mode'                   => 'manual',
-                    'file_path'              => $fullPath,
-                    'disk'                   => $targetDisk,
+                    'file_path'              => $stored['path'],
+                    'disk'                   => $stored['disk'],
                     'original_name'          => $file->getClientOriginalName(),
                     'sort_order'             => $sort,
                 ];
 
-                if (Schema::hasColumn('procurement_comparison_attachments', 'attachment_type')) {
+                if ($hasAttachmentTypeCol) {
                     $payload['attachment_type'] = $type;
                 }
 
@@ -1012,21 +953,27 @@ class VendorComparisonController extends Controller
         }
     }
 
+    private function storeEvidenceFile($file, string $folder, string $filename, string $fullPath, int $procurementId): array
+    {
+        try {
+            if (config('filesystems.disks.supabase-procurement_request')) {
+                Storage::disk('supabase-procurement_request')->put($fullPath, file_get_contents($file->getRealPath()));
+                return ['path' => $fullPath, 'disk' => 'supabase-procurement_request'];
+            }
+        } catch (Throwable $e) {
+            Log::warning('Fallback simpan bukti scan ke disk public: ' . $e->getMessage(), [
+                'procurement_id' => $procurementId,
+                'file'           => $fullPath,
+            ]);
+        }
+
+        Storage::disk('public')->putFileAs($folder, $file, $filename);
+        return ['path' => $fullPath, 'disk' => 'public'];
+    }
+
     public function selectVendor(ProcurementRequest $procurement, ProcurementVendor $vendor)
     {
-        $user = auth()->user();
-
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurement->department_id !== $user->department_id) {
-                    abort(403, 'You do not have access to this PR.');
-                }
-            } else {
-                if ($procurement->user_id !== $user->id) {
-                    abort(403, 'You do not have access to this PR.');
-                }
-            }
-        }
+        $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
 
         if ($vendor->procurement_request_id !== $procurement->id) {
             abort(404);
@@ -1066,24 +1013,18 @@ class VendorComparisonController extends Controller
             $procurement = $firstParam;
         }
 
-        $user = auth()->user();
-
-        if ($procurement && !$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurement->department_id !== $user->department_id) {
-                    abort(403, 'You do not have access to this PR.');
-                }
-            } else {
-                if ($procurement->user_id !== $user->id) {
-                    abort(403, 'You do not have access to this PR.');
-                }
-            }
+        if ($procurement) {
+            $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
         }
 
         DB::transaction(function () use ($vendor, $procurement) {
             if (class_exists(ProcurementComparisonAttachment::class) && Schema::hasTable('procurement_comparison_attachments')) {
                 ProcurementComparisonAttachment::where('procurement_vendor_id', $vendor->id)
                     ->update(['procurement_vendor_id' => null]);
+            }
+
+            if (method_exists($vendor, 'items')) {
+                $vendor->items()->delete();
             }
 
             $vendor->delete();
@@ -1094,6 +1035,26 @@ class VendorComparisonController extends Controller
         });
 
         return back()->with('success', 'Vendor deleted successfully.');
+    }
+
+    private function authorizeProcurementAccess(ProcurementRequest $procurement, string $message): void
+    {
+        $user = auth()->user();
+
+        if (!$user || $user->hasAnyRole(['Super Admin', 'Admin'])) {
+            return;
+        }
+
+        if ($user->hasRole('Admin Departemen')) {
+            if ($procurement->department_id !== $user->department_id) {
+                abort(403, $message);
+            }
+            return;
+        }
+
+        if ($procurement->user_id !== $user->id) {
+            abort(403, $message);
+        }
     }
 
     /**
@@ -1116,12 +1077,18 @@ class VendorComparisonController extends Controller
             return;
         }
 
+        $hasSawScoreCol = Schema::hasTable('procurement_vendors') && Schema::hasColumn('procurement_vendors', 'saw_score');
+        $hasRatingStarCol = Schema::hasColumn('procurement_vendors', 'rating_star');
+        $hasSoldCountCol = Schema::hasColumn('procurement_vendors', 'sold_count');
+        $hasReviewCountCol = Schema::hasColumn('procurement_vendors', 'review_count');
+
         if ($vendors->count() === 1) {
             $single = $vendors->first();
-            $single->update(['is_winner' => true]);
-            if (Schema::hasColumn('procurement_vendors', 'saw_score')) {
-                $single->update(['saw_score' => 1.0]);
+            $payload = ['is_winner' => true];
+            if ($hasSawScoreCol) {
+                $payload['saw_score'] = 1.0;
             }
+            $single->update($payload);
             return;
         }
 
@@ -1142,9 +1109,11 @@ class VendorComparisonController extends Controller
                 'c2' => max((float) $vendor->shipping_cost, 0.0),
                 'c3' => max((float) $vendor->discount_voucher, 0.0),
                 'c4' => $this->extractDeliveryDays($vendor->estimated_delivery),
-                'c5' => $this->extractVendorRating($vendor),
-                'c6' => $this->extractVendorSoldCount($vendor),
-                'c7' => $this->extractVendorReviewCount($vendor),
+                'c5' => $hasRatingStarCol
+                    ? ((float) ($vendor->rating_star ?? 0) > 0 ? (float) $vendor->rating_star : (float) ($vendor->saw_rating ?? 0))
+                    : (float) ($vendor->saw_rating ?? 0),
+                'c6' => $hasSoldCountCol ? max((float) ($vendor->sold_count ?? 0), 0.0) : 0.0,
+                'c7' => $hasReviewCountCol ? max((float) ($vendor->review_count ?? 0), 0.0) : 0.0,
             ];
         }
 
@@ -1158,7 +1127,6 @@ class VendorComparisonController extends Controller
 
         $bestVendorId = null;
         $bestScore = -1.0;
-        $hasSawScoreCol = Schema::hasColumn('procurement_vendors', 'saw_score');
 
         foreach ($vendors as $vendor) {
             $row = $matrix[$vendor->id];
@@ -1359,35 +1327,11 @@ class VendorComparisonController extends Controller
         return 7.0;
     }
 
-    private function extractVendorRating(ProcurementVendor $vendor): float
-    {
-        if (Schema::hasColumn('procurement_vendors', 'rating_star') && (float) ($vendor->rating_star ?? 0) > 0) {
-            return (float) $vendor->rating_star;
-        }
-        return (float) ($vendor->saw_rating ?? 0);
-    }
-
-    private function extractVendorSoldCount(ProcurementVendor $vendor): float
-    {
-        if (Schema::hasColumn('procurement_vendors', 'sold_count')) {
-            return max((float) ($vendor->sold_count ?? 0), 0.0);
-        }
-        return 0.0;
-    }
-
-    private function extractVendorReviewCount(ProcurementVendor $vendor): float
-    {
-        if (Schema::hasColumn('procurement_vendors', 'review_count')) {
-            return max((float) ($vendor->review_count ?? 0), 0.0);
-        }
-        return 0.0;
-    }
-
-    private function getRomawi($number)
+    private function getRomawi(int $number): string
     {
         $map = [
             1 => 'I', 2 => 'II', 3 => 'III', 4 => 'IV', 5 => 'V', 6 => 'VI',
-            7 => 'VII', 8 => 'VIII', 9 => 'IX', 10 => 'X', 11 => 'XI', 12 => 'XII'
+            7 => 'VII', 8 => 'VIII', 9 => 'IX', 10 => 'X', 11 => 'XI', 12 => 'XII',
         ];
         return $map[$number] ?? '';
     }
