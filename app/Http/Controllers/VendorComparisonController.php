@@ -1116,7 +1116,7 @@ class VendorComparisonController extends Controller
     }
 
     /**
-     * Perhitungan pemenang berbasis metode Simple Additive Weighting (SAW):
+     * Perhitungan skor SAW berbasis kriteria & bobot:
      * - C1 Total Harga (Cost)          = 0.25
      * - C2 Ongkos kirim (Cost)       = 0.10
      * - C3 Diskon/Voucher (Benefit)  = 0.10
@@ -1124,30 +1124,85 @@ class VendorComparisonController extends Controller
      * - C5 Rating bintang (Benefit)  = 0.15
      * - C6 Jumlah terjual (Benefit)  = 0.15
      * - C7 Jumlah penilaian (Benefit)= 0.10
+     *
+     * Penentuan pemenang akhir antarvendor (is_winner):
+     * 1. total_price ASC (harga total akhir termurah)
+     * 2. saw_score DESC (tie-breaker jika total_price sama)
+     * 3. id ASC (tie-breaker deterministik jika harga & SAW sama)
      */
     private function autoPickWinner(ProcurementRequest $procurement): void
     {
-        $vendors = $procurement->vendors()->where('total_price', '>', 0)->get();
+        $allVendors = $procurement->vendors()->withCount('items')->get();
 
         $procurement->vendors()->update(['is_winner' => false]);
 
-        if ($vendors->isEmpty()) {
+        if ($allVendors->isEmpty()) {
             return;
         }
 
-        $hasSawScoreCol = Schema::hasTable('procurement_vendors') && Schema::hasColumn('procurement_vendors', 'saw_score');
-        $hasRatingStarCol = Schema::hasColumn('procurement_vendors', 'rating_star');
-        $hasSoldCountCol = Schema::hasColumn('procurement_vendors', 'sold_count');
+        $validVendors = $allVendors->filter(function ($vendor) {
+            return (float) $vendor->total_price > 0 && (int) ($vendor->items_count ?? 0) > 0;
+        })->values();
+
+        if ($validVendors->isEmpty()) {
+            return;
+        }
+
+        $hasSawScoreCol    = Schema::hasTable('procurement_vendors') && Schema::hasColumn('procurement_vendors', 'saw_score');
+        $hasRatingStarCol  = Schema::hasColumn('procurement_vendors', 'rating_star');
+        $hasSoldCountCol   = Schema::hasColumn('procurement_vendors', 'sold_count');
         $hasReviewCountCol = Schema::hasColumn('procurement_vendors', 'review_count');
 
+        $scoresByVendorId = $this->calculateSawScores(
+            $validVendors,
+            $hasRatingStarCol,
+            $hasSoldCountCol,
+            $hasReviewCountCol
+        );
+
+        foreach ($validVendors as $vendor) {
+            $computedScore = round((float) ($scoresByVendorId[$vendor->id] ?? 0.0), 4);
+            $vendor->setAttribute('saw_score', $computedScore);
+
+            if ($hasSawScoreCol) {
+                $vendor->update(['saw_score' => $computedScore]);
+            }
+        }
+
+        $winner = $validVendors
+            ->sort(function ($a, $b) {
+                $priceA = (float) $a->total_price;
+                $priceB = (float) $b->total_price;
+
+                if ($priceA !== $priceB) {
+                    return $priceA <=> $priceB;
+                }
+
+                $sawA = (float) ($a->saw_score ?? 0.0);
+                $sawB = (float) ($b->saw_score ?? 0.0);
+
+                if ($sawA !== $sawB) {
+                    return $sawB <=> $sawA;
+                }
+
+                return (int) $a->id <=> (int) $b->id;
+            })
+            ->first();
+
+        if ($winner) {
+            $procurement->vendors()->where('id', $winner->id)->update(['is_winner' => true]);
+        }
+    }
+
+    private function calculateSawScores(
+        $vendors,
+        bool $hasRatingStarCol,
+        bool $hasSoldCountCol,
+        bool $hasReviewCountCol
+    ): array {
         if ($vendors->count() === 1) {
             $single = $vendors->first();
-            $payload = ['is_winner' => true];
-            if ($hasSawScoreCol) {
-                $payload['saw_score'] = 1.0;
-            }
-            $single->update($payload);
-            return;
+            return [$single->id => 1.0];
         }
 
         $weights = [
@@ -1183,9 +1238,7 @@ class VendorComparisonController extends Controller
         $maxC6 = (float) collect($matrix)->pluck('c6')->max();
         $maxC7 = (float) collect($matrix)->pluck('c7')->max();
 
-        $bestVendorId = null;
-        $bestScore = -1.0;
-
+        $scores = [];
         foreach ($vendors as $vendor) {
             $row = $matrix[$vendor->id];
 
@@ -1197,27 +1250,16 @@ class VendorComparisonController extends Controller
             $r6 = $maxC6 > 0 ? ($row['c6'] / $maxC6) : 1.0;
             $r7 = $maxC7 > 0 ? ($row['c7'] / $maxC7) : 1.0;
 
-            $score = ($weights['c1'] * $r1)
-                   + ($weights['c2'] * $r2)
-                   + ($weights['c3'] * $r3)
-                   + ($weights['c4'] * $r4)
-                   + ($weights['c5'] * $r5)
-                   + ($weights['c6'] * $r6)
-                   + ($weights['c7'] * $r7);
-
-            if ($hasSawScoreCol) {
-                $vendor->update(['saw_score' => round($score, 4)]);
-            }
-
-            if ($score > $bestScore) {
-                $bestScore = $score;
-                $bestVendorId = $vendor->id;
-            }
+            $scores[$vendor->id] = ($weights['c1'] * $r1)
+                + ($weights['c2'] * $r2)
+                + ($weights['c3'] * $r3)
+                + ($weights['c4'] * $r4)
+                + ($weights['c5'] * $r5)
+                + ($weights['c6'] * $r6)
+                + ($weights['c7'] * $r7);
         }
 
-        if ($bestVendorId) {
-            $procurement->vendors()->where('id', $bestVendorId)->update(['is_winner' => true]);
-        }
+        return $scores;
     }
 
     private function extractCriteriaFromAiEntry(array $entry): array
