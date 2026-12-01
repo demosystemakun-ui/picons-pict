@@ -655,26 +655,26 @@ class VendorComparisonController extends Controller
             }
             unset($vData);
 
-            // Evaluasi status SAW pada batch scan ini agar lampiran tersimpan membawa tag [SAW:OK] atau [SAW:NO]
-            $batchHasRecommended = false;
-            $batchHasRejected    = false;
+            // Evaluasi status SAW per kandidat agar yang tidak lolos tidak ikut tercentang
+            $recommendedNames = [];
+            $rejectedNames    = [];
 
             foreach ($groupedVendors as $gData) {
                 foreach ($gData['scan_candidates_log'] ?? [] as $logEntry) {
+                    $prodName = strtolower(trim((string) ($logEntry['product_name'] ?? '')));
+                    if ($prodName === '') {
+                        continue;
+                    }
                     if (!empty($logEntry['is_recommended'])) {
-                        $batchHasRecommended = true;
+                        $recommendedNames[] = $prodName;
                     } else {
-                        $batchHasRejected = true;
+                        $rejectedNames[] = $prodName;
                     }
                 }
             }
 
-            $sawTag = '';
-            if (!$batchHasRecommended && $batchHasRejected) {
-                $sawTag = ' [SAW:NO]';
-            } elseif ($batchHasRecommended) {
-                $sawTag = ' [SAW:OK]';
-            }
+            $hasAnyRecommended = !empty($recommendedNames);
+            $hasAnyRejected    = !empty($rejectedNames);
 
             $hasAttachmentTypeCol = Schema::hasTable('procurement_comparison_attachments')
                 && Schema::hasColumn('procurement_comparison_attachments', 'attachment_type');
@@ -792,13 +792,47 @@ class VendorComparisonController extends Controller
 
                 foreach ($savedAttachments as $att) {
                     $baseName = str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', (string) $att['original_name']);
+                    $rawCheck = strtolower($baseName);
+
+                    $matchedRejected = false;
+                    foreach ($rejectedNames as $rejName) {
+                        $tokens = array_filter(preg_split('/[^a-z0-9]+/', $rejName), fn ($t) => strlen($t) >= 4);
+                        foreach ($tokens as $tok) {
+                            if (str_contains($rawCheck, $tok)) {
+                                $matchedRejected = true;
+                                break 2;
+                            }
+                        }
+                    }
+
+                    $matchedRecommended = false;
+                    foreach ($recommendedNames as $recName) {
+                        $tokens = array_filter(preg_split('/[^a-z0-9]+/', $recName), fn ($t) => strlen($t) >= 4);
+                        foreach ($tokens as $tok) {
+                            if (str_contains($rawCheck, $tok)) {
+                                $matchedRecommended = true;
+                                break 2;
+                            }
+                        }
+                    }
+
+                    if ($matchedRejected && !$matchedRecommended) {
+                        $attSawTag = ' [SAW:NO]';
+                    } elseif ($matchedRecommended) {
+                        $attSawTag = ' [SAW:OK]';
+                    } elseif ($hasAnyRecommended && !$hasAnyRejected) {
+                        $attSawTag = ' [SAW:OK]';
+                    } else {
+                        $attSawTag = ' [SAW:NO]';
+                    }
+
                     $attPayload = [
                         'procurement_request_id' => $procurement->id,
                         'procurement_vendor_id'  => $targetVendorId,
                         'mode'                   => $att['mode'],
                         'file_path'              => $att['file_path'],
                         'disk'                   => $att['disk'],
-                        'original_name'          => $baseName . $sawTag,
+                        'original_name'          => $baseName . $attSawTag,
                         'sort_order'             => $att['sort_order'],
                     ];
 
