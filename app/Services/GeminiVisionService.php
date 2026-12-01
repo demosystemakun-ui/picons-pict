@@ -2,11 +2,22 @@
 
 namespace App\Services;
 
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class GeminiVisionService
 {
+    /** Maksimal gambar per request ke Gemini. */
+    private const MAX_IMAGES_PER_REQUEST = 4;
+
+    /** Maksimal ukuran file mentah per request (base64 menambah ±33%, batas Gemini 20 MB). */
+    private const MAX_BYTES_PER_REQUEST = 10 * 1024 * 1024;
+
+    /** Jumlah request yang dikirim paralel sekaligus. */
+    private const POOL_SIZE = 5;
+
     private string $apiKey;
     private string $baseUrl;
     private string $model;
@@ -19,23 +30,154 @@ class GeminiVisionService
     }
 
     /**
-     * @param  string  $mode  'monotaro' | 'shopee' | 'others' | 'auto'
+     * @param  array        $screenshots  UploadedFile[] (indeks = urutan upload)
+     * @param  string       $mode         'monotaro' | 'shopee' | 'others' | 'auto'
+     * @param  array|null   $groupKeys    [indeks gambar => group_key] dari EvidenceClassifier.
+     *                                    Gambar dengan group_key sama (foto produk + nota)
+     *                                    selalu dikirim dalam satu request agar tidak terhitung ganda.
      */
-    public function extractVendors(array $screenshots, string $mode = 'auto'): array
+    public function extractVendors(array $screenshots, string $mode = 'auto', ?array $groupKeys = null): array
     {
         if (empty($this->apiKey)) {
             throw new \RuntimeException('GEMINI_API_KEY belum di-set di .env');
         }
 
-        $prompt = match ($mode) {
+        $prompt = $this->promptFor($mode);
+        $chunks = $this->buildChunks($screenshots, $groupKeys);
+
+        if (count($chunks) === 0) {
+            return [];
+        }
+
+        // Gambar sedikit: satu request saja (perilaku lama)
+        if (count($chunks) === 1) {
+            return $this->requestWithRetry($this->filesOf($screenshots, $chunks[0]), $prompt, $mode);
+        }
+
+        // Gambar banyak: kirim paralel per kelompok
+        $all = [];
+
+        foreach (array_chunk($chunks, self::POOL_SIZE, true) as $batch) {
+            $payloads = [];
+            foreach ($batch as $n => $indices) {
+                $payloads[$n] = $this->buildPayload($prompt, $this->filesOf($screenshots, $indices));
+            }
+
+            $url = $this->url($this->model);
+
+            $responses = Http::pool(function (Pool $pool) use ($payloads, $url) {
+                $requests = [];
+                foreach ($payloads as $n => $payload) {
+                    $requests[] = $pool->as((string) $n)
+                        ->timeout(100)
+                        ->withHeaders(['x-goog-api-key' => $this->apiKey])
+                        ->post($url, $payload);
+                }
+                return $requests;
+            });
+
+            foreach ($batch as $n => $indices) {
+                $res     = $responses[(string) $n] ?? null;
+                $vendors = ($res instanceof Response && $res->successful()) ? $this->parseVendors($res) : null;
+
+                if ($vendors === null) {
+                    // Jalur paralel gagal: ulangi berurutan (dengan retry + model fallback)
+                    Log::warning("Gemini chunk #{$n} gagal di jalur paralel, mencoba ulang berurutan.");
+                    $vendors = $this->requestWithRetry($this->filesOf($screenshots, $indices), $prompt, $mode);
+                }
+
+                $all = array_merge($all, $vendors);
+            }
+        }
+
+        return $all;
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       PEMECAHAN REQUEST
+    ═══════════════════════════════════════════════════════════════ */
+
+    /**
+     * Bagi gambar menjadi beberapa request. Gambar satu kelompok tidak dipisah.
+     *
+     * @return array<int, int[]>  daftar chunk, tiap chunk berisi indeks gambar
+     */
+    private function buildChunks(array $screenshots, ?array $groupKeys): array
+    {
+        $units = [];
+
+        foreach ($screenshots as $i => $file) {
+            $key = $groupKeys[$i] ?? null;
+
+            if ($key === null || $key === '') {
+                $units[] = [$i];
+            } else {
+                $units['g_' . $key][] = $i;
+            }
+        }
+
+        $chunks  = [];
+        $current = [];
+        $count   = 0;
+        $bytes   = 0;
+
+        foreach ($units as $indices) {
+            $unitCount = count($indices);
+            $unitBytes = 0;
+            foreach ($indices as $i) {
+                $unitBytes += (int) $screenshots[$i]->getSize();
+            }
+
+            $overflow = ($count + $unitCount > self::MAX_IMAGES_PER_REQUEST)
+                || ($bytes + $unitBytes > self::MAX_BYTES_PER_REQUEST);
+
+            if ($current !== [] && $overflow) {
+                $chunks[] = $current;
+                $current  = [];
+                $count    = 0;
+                $bytes    = 0;
+            }
+
+            $current = array_merge($current, $indices);
+            $count  += $unitCount;
+            $bytes  += $unitBytes;
+        }
+
+        if ($current !== []) {
+            $chunks[] = $current;
+        }
+
+        return $chunks;
+    }
+
+    private function filesOf(array $screenshots, array $indices): array
+    {
+        return array_values(array_map(fn ($i) => $screenshots[$i], $indices));
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       REQUEST KE GEMINI
+    ═══════════════════════════════════════════════════════════════ */
+
+    private function promptFor(string $mode): string
+    {
+        return match ($mode) {
             'monotaro'          => $this->buildMonotaroPrompt(),
             'others', 'shopee'  => $this->buildOthersPrompt(),
             default             => $this->buildGenericPrompt(),
         };
+    }
 
+    private function url(string $model): string
+    {
+        return "{$this->baseUrl}/{$model}:generateContent";
+    }
+
+    private function buildPayload(string $prompt, array $files): array
+    {
         $parts = [['text' => $prompt]];
 
-        foreach ($screenshots as $file) {
+        foreach ($files as $file) {
             $parts[] = [
                 'inline_data' => [
                     'mime_type' => $file->getMimeType(),
@@ -44,10 +186,41 @@ class GeminiVisionService
             ];
         }
 
-        $payload = [
+        return [
             'contents'         => [['parts' => $parts]],
-            'generationConfig' => ['temperature' => 0.1],
+            'generationConfig' => [
+                'temperature'      => 0.1,
+                'responseMimeType' => 'application/json',
+            ],
         ];
+    }
+
+    /**
+     * Ambil daftar vendor dari respons Gemini. Null jika isinya bukan JSON.
+     */
+    private function parseVendors(Response $response): ?array
+    {
+        $text = (string) data_get($response->json(), 'candidates.0.content.parts.0.text', '');
+        $text = trim(str_replace(['```json', '```'], '', $text));
+
+        $decoded = json_decode($text, true);
+
+        if (! is_array($decoded)) {
+            Log::warning('Gemini response bukan JSON', ['raw' => $text]);
+            return null;
+        }
+
+        $vendors = $decoded['vendors'] ?? $decoded;
+
+        return array_values(array_filter($vendors, fn ($v) => is_array($v)));
+    }
+
+    /**
+     * Satu request berurutan dengan retry dan model fallback.
+     */
+    private function requestWithRetry(array $files, string $prompt, string $mode): array
+    {
+        $payload = $this->buildPayload($prompt, $files);
 
         $modelsToTry = [$this->model];
         if ($this->model !== 'gemini-1.5-flash') {
@@ -61,14 +234,12 @@ class GeminiVisionService
             $retryDelay = 2;
 
             for ($attempt = 1; $attempt <= $maxRetries; $attempt++) {
-                $url = "{$this->baseUrl}/{$currentModel}:generateContent";
-
-                $response = Http::timeout(120)
+                $response = Http::timeout(100)
                     ->withHeaders([
                         'Content-Type'   => 'application/json',
                         'x-goog-api-key' => $this->apiKey,
                     ])
-                    ->post($url, $payload);
+                    ->post($this->url($currentModel), $payload);
 
                 if ($response->failed()) {
                     $body    = $response->json() ?: $response->body();
@@ -101,17 +272,7 @@ class GeminiVisionService
                     throw new \RuntimeException($message);
                 }
 
-                $text = data_get($response->json(), 'candidates.0.content.parts.0.text', '');
-                $text = trim(str_replace(['```json', '```'], '', $text));
-
-                $decoded = json_decode($text, true);
-                if (! is_array($decoded)) {
-                    Log::warning('Gemini response bukan JSON', ['raw' => $text]);
-                    return [];
-                }
-
-                $vendors = $decoded['vendors'] ?? $decoded;
-                return array_values(array_filter($vendors, fn ($v) => is_array($v)));
+                return $this->parseVendors($response) ?? [];
             }
 
             Log::warning("Model {$currentModel} gagal setelah {$maxRetries} percobaan. Beralih ke model fallback...");
