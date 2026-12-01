@@ -2,78 +2,1264 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Vendor;
+use App\Models\ProcurementRequest;
+use App\Models\ProcurementVendor;
+use App\Models\ProcurementComparison;
+use App\Models\ProcurementComparisonAttachment;
+use App\Models\CashAdvance;
+use App\Services\GeminiVisionService;
+use App\Services\WhatsAppService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Schema;
+use Throwable;
 
-class VendorController extends Controller
+class VendorComparisonController extends Controller
 {
-    /**
-     * Menampilkan daftar vendor.
-     */
-    public function index(Request $request)
+    public function __construct(
+        private ?GeminiVisionService $ai = null
+    ) {
+        $this->ai = $this->ai ?? new GeminiVisionService();
+    }
+
+    public function index(ProcurementRequest $procurement)
     {
-        $vendors = Vendor::when($request->vendor_type, fn ($q) => $q->where('vendor_type', $request->vendor_type))
+        $user = auth()->user();
+
+        $currentStatus = $procurement->finalComparison?->status ?? $procurement->status;
+
+        if (!in_array($currentStatus, ['approved', 'processed', 'pending_review_final', 'pending_final_sign', 'final_approved'])) {
+            return redirect()
+                ->route('procurement.show', ['procurementRequest' => $procurement->id])
+                ->with('error', 'Vendor Comparison can only be accessed after the PR is approved.');
+        }
+
+        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
+            if ($user->hasRole('Admin Departemen')) {
+                if ($procurement->department_id !== $user->department_id) {
+                    abort(403, 'You do not have access to vendor comparisons from other departments.');
+                }
+            } else {
+                if ($procurement->user_id !== $user->id) {
+                    abort(403, 'You do not have access to this vendor comparison.');
+                }
+            }
+        }
+
+        $procurement->load('vendors.items', 'winnerVendor', 'finalComparison', 'attachments.vendor');
+
+        return view('procurement.comparison.index', compact('procurement'));
+    }
+
+    public function printEvidence(ProcurementRequest $procurement)
+    {
+        $user = auth()->user();
+
+        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
+            if ($user->hasRole('Admin Departemen')) {
+                if ($procurement->department_id !== $user->department_id) {
+                    abort(403, 'You do not have access to this evidence.');
+                }
+            } else {
+                if ($procurement->user_id !== $user->id) {
+                    abort(403, 'You do not have access to this evidence.');
+                }
+            }
+        }
+
+        $procurement->load('vendors', 'winnerVendor', 'finalComparison', 'attachments.vendor');
+
+        return view('procurement.comparison.print-evidence', compact('procurement'));
+    }
+
+    public function globalIndex()
+    {
+        $user = auth()->user();
+
+        $procurements = ProcurementRequest::whereHas('vendors')
+            ->with(['vendors', 'winnerVendor', 'department', 'finalComparison'])
+            ->when(!$user->hasAnyRole(['Super Admin', 'Admin']), function ($q) use ($user) {
+                if ($user->hasRole('Admin Departemen')) {
+                    $q->where('department_id', $user->department_id);
+                } else {
+                    $q->where('user_id', $user->id);
+                }
+            })
             ->latest()
-            ->paginate(15)
-            ->withQueryString();
+            ->paginate(15);
 
-        return view('master.vendors.index', compact('vendors'));
+        return view('procurement.comparison.global-index', compact('procurements'));
     }
 
-    /**
-     * Menyimpan vendor baru.
-     */
-    public function store(Request $request)
+    public function createFinalPr(ProcurementRequest $procurement)
     {
-        $validated = $request->validate([
-            'code'        => 'required|string|max:20|unique:vendors,code',
-            'name'        => 'required|string|max:255',
-            'vendor_type' => 'required|in:monotaro,shopee,tokopedia,local,other',
-            'address'     => 'nullable|string',
-            'phone'       => 'nullable|string|max:30',
-            'email'       => 'nullable|email|max:255',
-            'rating'      => 'nullable|numeric|min:0|max:5',
-            'is_active'   => 'boolean',
+        $user = auth()->user();
+
+        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
+            if ($user->hasRole('Admin Departemen')) {
+                if ($procurement->department_id !== $user->department_id) {
+                    abort(403, 'You do not have access to this PR.');
+                }
+            } else {
+                if ($procurement->user_id !== $user->id) {
+                    abort(403, 'You do not have access to this PR.');
+                }
+            }
+        }
+
+        if (!$procurement->winnerVendor) {
+            return redirect()
+                ->route('procurement.comparisons.index', ['procurement' => $procurement->id])
+                ->with('error', 'Please select a winning vendor first.');
+        }
+
+        if ($procurement->finalComparison?->status === 'final_approved' && $procurement->finalComparison?->final_number) {
+            return redirect()
+                ->route('procurement.pdf.final', ['procurementRequest' => $procurement->id])
+                ->with('info', 'Final PR already exists and validated.');
+        }
+
+        $procurement->load('winnerVendor.items', 'department');
+
+        $suggestedFinalNumber = $this->generateFinalNumber($procurement);
+
+        return view('procurement.comparison.create-final-pr', compact('procurement', 'suggestedFinalNumber'));
+    }
+
+    private function generateFinalNumber(ProcurementRequest $procurement): string
+    {
+        $bulanRomawi = $this->getRomawi((int) date('n'));
+        $tahun       = date('Y');
+        $prCode      = $procurement->no ? preg_replace('/^[0-9]+\/PR\//', '', $procurement->no) : 'OPS/PICT';
+
+        $lastFinal = ProcurementComparison::whereNotNull('final_number')
+            ->where('final_number', 'like', "%/PR/{$prCode}-%")
+            ->orderBy('id', 'desc')
+            ->first();
+
+        if ($lastFinal && $lastFinal->final_number) {
+            $lastNumber = (int) substr($lastFinal->final_number, 0, 2);
+            $nextNumber = $lastNumber + 1;
+        } else {
+            $nextNumber = 1;
+        }
+
+        $formattedNumber = str_pad($nextNumber, 2, '0', STR_PAD_LEFT);
+
+        return $formattedNumber . '/PR/' . $prCode . '-' . $bulanRomawi . '-' . $tahun;
+    }
+
+    public function storeFinalPr(Request $request, ProcurementRequest $procurement)
+    {
+        $user = auth()->user();
+        $isAdmin = $user->hasAnyRole(['Super Admin', 'Admin']);
+
+        if (!$isAdmin) {
+            if ($user->hasRole('Admin Departemen')) {
+                if ($procurement->department_id !== $user->department_id) {
+                    abort(403, 'You do not have access to this PR.');
+                }
+            } else {
+                if ($procurement->user_id !== $user->id) {
+                    abort(403, 'You do not have access to this PR.');
+                }
+            }
+        }
+
+        if (!$procurement->winnerVendor) {
+            return back()->with('error', 'Winning vendor is missing. Please select winner again.');
+        }
+
+        $rules = [
+            'budget_type'          => 'required|in:Budgeted,Non Budgeted',
+            'final_description'    => 'required|string|max:255',
+            'reason_choose_vendor' => 'nullable|string|max:2000',
+            'request_date'         => 'required|date',
+            'request_by'           => 'required|string|max:255',
+            'division'             => 'required|string|max:255',
+            'prepared_by'          => 'required|string|max:255',
+            'accounting_mgr_name'  => 'nullable|string|max:255',
+            'cfo_name'             => 'nullable|string|max:255',
+            'ceo_name'             => 'nullable|string|max:255',
+        ];
+
+        if ($isAdmin) {
+            $rules['final_number'] = [
+                'required',
+                'string',
+                'max:100',
+                function ($attribute, $value, $fail) use ($procurement) {
+                    $existsInFinal = ProcurementComparison::where('final_number', $value)
+                        ->where('procurement_request_id', '!=', $procurement->id)
+                        ->exists();
+
+                    $existsInNo = ProcurementRequest::where('no', $value)->exists();
+
+                    if ($existsInFinal || $existsInNo) {
+                        $fail('Nomor Final PR ini sudah digunakan.');
+                    }
+                },
+            ];
+        }
+
+        $validated = $request->validate($rules);
+
+        DB::beginTransaction();
+        try {
+            $procurement->update([
+                'description' => $validated['final_description'],
+                'request_by'  => $validated['request_by'],
+                'division'    => $validated['division'],
+                'prepared_by' => $validated['prepared_by'],
+                'status'      => 'processed',
+            ]);
+
+            $finalData = ProcurementComparison::firstOrNew([
+                'procurement_request_id' => $procurement->id,
+                'vendor_name'            => $procurement->winnerVendor->vendor_name,
+            ]);
+
+            $finalData->fill([
+                'request_date'         => $validated['request_date'],
+                'total_price'          => $procurement->winnerVendor->total_price,
+                'budget_type'          => $validated['budget_type'],
+                'reason_choose_vendor' => $validated['reason_choose_vendor'],
+                'accounting_mgr_name'  => $validated['accounting_mgr_name'] ?? null,
+                'cfo_name'             => $validated['cfo_name'] ?? null,
+                'ceo_name'             => $validated['ceo_name'] ?? null,
+                'is_selected'          => 1,
+                'status'               => 'pending_review_final',
+            ]);
+
+            if ($isAdmin && !empty($validated['final_number'])) {
+                $finalData->final_number = $validated['final_number'];
+            }
+
+            $finalData->save();
+
+            if ($procurement->procurement_method === 'cash_advance') {
+                $existingCa = CashAdvance::where('procurement_request_id', $procurement->id)->first();
+
+                if (!$existingCa) {
+                    $ca = CashAdvance::create([
+                        'procurement_request_id' => $procurement->id,
+                        'number'                 => 'DRAFT-CA-' . date('Ymd') . '-' . $procurement->id,
+                        'request_date'           => now(),
+                        'requested_by'           => $validated['request_by'],
+                        'department'             => $procurement->department->name ?? '-',
+                        'cost_department'        => $procurement->department->name ?? '-',
+                        'status'                 => 'pending',
+                        'notes'                  => 'Otomatis dibuat dari PR: ' . ($finalData->final_number ?? 'DRAFT'),
+                    ]);
+
+                    if ($procurement->winnerVendor) {
+                        foreach ($procurement->winnerVendor->items as $item) {
+                            $ca->items()->create([
+                                'item_description' => $item->product_name,
+                                'qty'              => $item->quantity,
+                                'unit'             => 'Pcs',
+                                'price'            => $item->unit_price,
+                                'purpose'          => 'Pembelian dari vendor ' . $procurement->winnerVendor->vendor_name,
+                            ]);
+                        }
+                    }
+                }
+            }
+
+            $this->notifyAdminsFinalPrCreated($procurement, $finalData);
+            $this->notifyUserFinalPrCreated($procurement, $finalData);
+
+            DB::commit();
+
+            return redirect()
+                ->route('procurement.comparisons.index', ['procurement' => $procurement->id])
+                ->with('success', 'Final PR saved. Waiting for Admin format review.');
+
+        } catch (Throwable $e) {
+            DB::rollBack();
+            Log::error('Store Final PR Error: ' . $e->getMessage());
+            return back()->withInput()->with('error', 'Failed to save Final PR: ' . $e->getMessage());
+        }
+    }
+
+    private function notifyAdminsFinalPrCreated(ProcurementRequest $procurement, $finalData): void
+    {
+        try {
+            $wa = new WhatsAppService();
+            $prNo = $finalData->final_number ?? $procurement->no;
+
+            $admins = \App\Models\User::role(['Super Admin', 'Admin'])->get();
+
+            foreach ($admins as $admin) {
+                if (!empty($admin->phone_number)) {
+                    $wa->send(
+                        $admin->phone_number,
+                        "Halo {$admin->name}, ada *PR Final baru* menunggu review format:\n\nNo: {$prNo}\nDept: " . ($procurement->division ?? '-') . "\nTotal: Rp " . number_format((float) $finalData->total_price, 0, ',', '.') . "\n\nSilakan cek di sistem."
+                    );
+                }
+            }
+        } catch (Throwable $e) {
+            Log::warning('WhatsApp notify admins failed for PR #' . $procurement->id . ': ' . $e->getMessage());
+        }
+    }
+
+    private function notifyUserFinalPrCreated(ProcurementRequest $procurement, $finalData): void
+    {
+        try {
+            $user = $procurement->user;
+            if (!$user || empty($user->phone_number)) {
+                return;
+            }
+
+            $wa = new WhatsAppService();
+            $prNo = $finalData->final_number ?? $procurement->no;
+
+            $pesan = "Halo *{$user->name}*,\n\n";
+            $pesan .= "PR Final untuk pengajuan Anda telah dibuat oleh Admin.\n\n";
+            $pesan .= "No PR Final: `{$prNo}`\n";
+            $pesan .= "Status: *Menunggu Review Format*\n\n";
+            $pesan .= "Silakan pantau terus sistem untuk melihat perkembangan statusnya.";
+
+            $wa->send($user->phone_number, $pesan);
+        } catch (Throwable $e) {
+            Log::warning('WhatsApp notify user (Final PR) failed for PR #' . $procurement->id . ': ' . $e->getMessage());
+        }
+    }
+
+    public function updateFinalNumber(Request $request, ProcurementRequest $procurement)
+    {
+        if (!auth()->user()->hasAnyRole(['Super Admin', 'Admin'])) {
+            abort(403, 'Only Admin can edit the Final PR Number.');
+        }
+
+        $fullNumber = $request->input('no_prefix') . '/PR/' . $request->input('no_suffix');
+
+        $request->validate([
+            'no_prefix' => [
+                'required',
+                'string',
+                function ($attribute, $value, $fail) use ($fullNumber, $procurement) {
+                    $existsInNo = ProcurementRequest::where('no', $fullNumber)
+                        ->where('id', '!=', $procurement->id)
+                        ->exists();
+                    $existsInFinal = ProcurementComparison::where('final_number', $fullNumber)
+                        ->where('procurement_request_id', '!=', $procurement->id)
+                        ->exists();
+
+                    if ($existsInNo || $existsInFinal) {
+                        $fail('Nomor PR ini sudah digunakan.');
+                    }
+                },
+            ],
+        ], [
+            'no_prefix.required' => 'Nomor urut PR wajib diisi.'
         ]);
 
-        $validated['is_active'] = $request->boolean('is_active', true);
-        $validated['rating']    = $validated['rating'] ?? 0;
+        $comparison = ProcurementComparison::where('procurement_request_id', $procurement->id)
+            ->where('is_selected', 1)
+            ->first();
 
-        Vendor::create($validated);
+        if ($comparison) {
+            $comparison->update(['final_number' => $fullNumber]);
+        } else {
+            ProcurementComparison::create([
+                'procurement_request_id' => $procurement->id,
+                'vendor_name'            => $procurement->winnerVendor->vendor_name ?? '-',
+                'total_price'            => $procurement->winnerVendor->total_price ?? 0,
+                'final_number'           => $fullNumber,
+                'is_selected'            => 1,
+            ]);
+        }
 
-        return back()->with('success', 'Vendor berhasil ditambahkan.');
+        return back()->with('success', 'Nomor Final PR berhasil diperbarui menjadi ' . $fullNumber);
     }
 
-    /**
-     * Memperbarui data vendor.
-     */
-    public function update(Request $request, Vendor $vendor)
+    public function approveFinalFormat(ProcurementRequest $procurementRequest)
     {
-        $validated = $request->validate([
-            'code'        => 'required|string|max:20|unique:vendors,code,' . $vendor->id,
-            'name'        => 'required|string|max:255',
-            'vendor_type' => 'required|in:monotaro,shopee,tokopedia,local,other',
-            'address'     => 'nullable|string',
-            'phone'       => 'nullable|string|max:30',
-            'email'       => 'nullable|email|max:255',
-            'rating'      => 'nullable|numeric|min:0|max:5',
-            'is_active'   => 'boolean',
+        $comparison = $procurementRequest->finalComparison;
+
+        if (!$comparison || !$comparison->final_number) {
+            return back()->with('error', 'Nomor Final PR belum diisi. Silakan input nomor terlebih dahulu.');
+        }
+
+        if ($comparison->status === 'pending_review_final') {
+            $comparison->update([
+                'status' => 'pending_final_sign',
+            ]);
+
+            $this->notifyUserFormatApproved($procurementRequest, $comparison);
+
+            return back()->with('success', 'Format PR Final disetujui. Silakan cetak dan minta TTD Manajer.');
+        }
+
+        return back()->with('error', 'Gagal Approve. Status saat ini: "' . ($comparison->status ?? 'unknown') . '".');
+    }
+
+    private function notifyUserFormatApproved(ProcurementRequest $procurement, $comparison): void
+    {
+        try {
+            $user = $procurement->user;
+            if (!$user || empty($user->phone_number)) {
+                return;
+            }
+
+            $wa = new WhatsAppService();
+            $prNo = $comparison->final_number ?? $procurement->no;
+            $winnerVendor = $procurement->winnerVendor;
+
+            $pesan = "Halo *{$user->name}*,\n\n";
+            $pesan .= "Format *PR Final* Anda telah disetujui.\n\n";
+            $pesan .= "No PR Final: `{$prNo}`\n";
+            if ($winnerVendor) {
+                $pesan .= "Vendor terpilih: *{$winnerVendor->vendor_name}*\n";
+                $pesan .= "Harga: *Rp " . number_format((float) $winnerVendor->total_price, 0, ',', '.') . "*\n";
+            }
+            $pesan .= "Status: *Menunggu TTD Manajer*\n\n";
+            $pesan .= "Silakan ambil dokumen fisiknya di Admin untuk ditandatangani Manajer.";
+
+            $wa->send($user->phone_number, $pesan);
+        } catch (Throwable $e) {
+            Log::warning('WhatsApp notify user (Format Approved) failed for PR #' . $procurement->id . ': ' . $e->getMessage());
+        }
+    }
+
+    public function validateFinalSignature(ProcurementRequest $procurementRequest)
+    {
+        $comparison = $procurementRequest->finalComparison;
+
+        if (!$comparison || $comparison->status !== 'pending_final_sign') {
+            return back()->with('error', 'Status tidak valid untuk validasi TTD Final.');
+        }
+
+        $comparison->update([
+            'status' => 'final_approved',
         ]);
 
-        $validated['is_active'] = $request->boolean('is_active', true);
-        $validated['rating']    = $validated['rating'] ?? 0;
+        $this->notifyUserFinalApproved($procurementRequest, $comparison);
 
-        $vendor->update($validated);
+        return back()->with('success', 'TTD Final berhasil divalidasi. Anda sekarang bisa membuat PO.');
+    }
 
-        return back()->with('success', 'Vendor berhasil diperbarui.');
+    private function notifyUserFinalApproved(ProcurementRequest $procurement, $comparison): void
+    {
+        try {
+            $user = $procurement->user;
+            if (!$user || empty($user->phone_number)) {
+                return;
+            }
+
+            $wa = new WhatsAppService();
+            $prNo = $comparison?->final_number ?? $procurement->no;
+            $total = number_format((float) ($comparison?->total_price ?? 0), 0, ',', '.');
+
+            $pesan = "Halo *{$user->name}*,\n\n";
+            $pesan .= "PR Final Anda telah *SELESAI divalidasi* (TTD lengkap).\n\n";
+            $pesan .= "No PR Final: `{$prNo}`\n";
+            $pesan .= "Total Nilai: *Rp {$total}*\n";
+            $pesan .= "Vendor Terpilih: " . ($procurement->winnerVendor->vendor_name ?? '-') . "\n\n";
+            $pesan .= "Admin akan segera memproses ke tahap PO. Tunggu informasi lebih lanjut.";
+
+            $wa->send($user->phone_number, $pesan);
+        } catch (Throwable $e) {
+            Log::warning('WhatsApp notify user (Final Approved) failed for PR #' . $procurement->id . ': ' . $e->getMessage());
+        }
+    }
+
+    public function scanShopee(Request $request, ProcurementRequest $procurement)
+    {
+        return $this->processScan($request, $procurement, 'shopee');
+    }
+
+    public function scanMonotaro(Request $request, ProcurementRequest $procurement)
+    {
+        return $this->processScan($request, $procurement, 'monotaro');
+    }
+
+    public function scanOthers(Request $request, ProcurementRequest $procurement)
+    {
+        return $this->processScan($request, $procurement, 'others');
+    }
+
+    public function scanImage(Request $request, ProcurementRequest $procurement)
+    {
+        return $this->processScan($request, $procurement, 'auto');
+    }
+
+    private function processScan(Request $request, ProcurementRequest $procurement, string $mode = 'others')
+    {
+        $requestedMode = strtolower(trim((string) $request->input('scan_mode', $mode)));
+        if ($requestedMode === 'shopee') {
+            $mode = 'shopee';
+        }
+
+        $request->validate([
+            'screenshots'       => 'required|array|min:1',
+            'screenshots.*'     => 'image|mimes:jpg,jpeg,png,webp|max:5120',
+            'attachment_types'  => 'nullable|array',
+            'attachment_types.*'=> 'nullable|in:invoice,product',
+            'default_type'      => 'nullable|in:invoice,product',
+        ]);
+
+        $attachmentTypes = $request->input('attachment_types', []);
+        $defaultType     = $request->input('default_type');
+
+        $savedAttachments = [];
+
+        foreach ($request->file('screenshots') as $order => $file) {
+            $ext      = $file->getClientOriginalExtension() ?: 'jpg';
+            $filename = time() . '_' . ($order + 1) . '_' . uniqid() . '.' . $ext;
+            $folder   = 'comparison_evidence/' . $procurement->id . '/' . date('Y/m');
+            $fullPath = $folder . '/' . $filename;
+
+            $targetDisk = 'public';
+            try {
+                if (config('filesystems.disks.supabase-procurement_request')) {
+                    Storage::disk('supabase-procurement_request')->put($fullPath, file_get_contents($file->getRealPath()));
+                    $targetDisk = 'supabase-procurement_request';
+                } else {
+                    Storage::disk('public')->putFileAs($folder, $file, $filename);
+                }
+            } catch (Throwable $e) {
+                Log::warning('Fallback simpan bukti scan ke disk public: ' . $e->getMessage(), [
+                    'procurement_id' => $procurement->id,
+                    'file'           => $fullPath,
+                ]);
+                Storage::disk('public')->putFileAs($folder, $file, $filename);
+                $targetDisk = 'public';
+            }
+
+            $detectedType = $attachmentTypes[$order]
+                ?? $defaultType
+                ?? (preg_match('/(produk|product|item|barang|etalase|pdp)/i', $file->getClientOriginalName()) ? 'product' : 'invoice');
+
+            $savedAttachments[] = [
+                'file_path'       => $fullPath,
+                'disk'            => $targetDisk,
+                'original_name'   => $file->getClientOriginalName(),
+                'attachment_type' => $detectedType,
+                'mode'            => $mode,
+                'sort_order'      => $order + 1,
+            ];
+        }
+
+        DB::beginTransaction();
+        try {
+            $extracted = $this->ai->extractVendors($request->file('screenshots'), $mode);
+
+            if (empty($extracted)) {
+                DB::rollBack();
+                return back()->with('error', 'AI did not detect vendor data from the screenshots.');
+            }
+
+            $groupedVendors = [];
+
+            foreach ($extracted as $index => $item) {
+                if ($mode === 'shopee') {
+                    $vendorKey = 'shopee';
+                    $displayVendorName = 'Shopee';
+                    $displayMarketplace = 'Shopee';
+                } else {
+                    $rawVendorName = trim((string) ($item['vendor_name'] ?? ''));
+                    $rawMarketplace = trim((string) ($item['marketplace'] ?? ''));
+
+                    if ($rawVendorName === '' || strtolower($rawVendorName) === 'others' || strtolower($rawVendorName) === 'auto') {
+                        $rawVendorName = $rawMarketplace !== ''
+                            ? ucfirst($rawMarketplace) . ' - Vendor ' . ($index + 1)
+                            : 'Vendor ' . ($index + 1);
+                    }
+
+                    $vendorKey = strtolower($rawVendorName);
+                    $displayVendorName = $rawVendorName;
+                    $displayMarketplace = ($rawMarketplace !== '' && strtolower($rawMarketplace) !== 'others' && strtolower($rawMarketplace) !== 'auto')
+                        ? ucfirst($rawMarketplace)
+                        : ucfirst($mode);
+                }
+
+                $ratingStar  = $this->parseRatingValue($item['rating_star'] ?? $item['rating'] ?? null);
+                $soldCount   = $this->parseCompactCount($item['sold_count'] ?? $item['sold'] ?? $item['terjual'] ?? null);
+                $reviewCount = $this->parseCompactCount($item['review_count'] ?? $item['reviews'] ?? $item['penilaian'] ?? null);
+                $estDelivery = trim((string) ($item['estimated_delivery'] ?? $item['delivery_estimate'] ?? $item['pengiriman'] ?? ''));
+
+                if (!isset($groupedVendors[$vendorKey])) {
+                    $groupedVendors[$vendorKey] = [
+                        'vendor_name'        => $displayVendorName,
+                        'marketplace'        => $displayMarketplace,
+                        'items'              => [],
+                        'shipping_cost'      => 0.0,
+                        'discount_voucher'   => 0.0,
+                        'tax_ppn'            => 0.0,
+                        'rating_star'        => $ratingStar,
+                        'sold_count'         => $soldCount,
+                        'review_count'       => $reviewCount,
+                        'estimated_delivery' => $estDelivery !== '' ? $estDelivery : null,
+                    ];
+                } else {
+                    if ($ratingStar > 0 && $ratingStar > $groupedVendors[$vendorKey]['rating_star']) {
+                        $groupedVendors[$vendorKey]['rating_star'] = $ratingStar;
+                    }
+                    if ($soldCount > $groupedVendors[$vendorKey]['sold_count']) {
+                        $groupedVendors[$vendorKey]['sold_count'] = $soldCount;
+                    }
+                    if ($reviewCount > $groupedVendors[$vendorKey]['review_count']) {
+                        $groupedVendors[$vendorKey]['review_count'] = $reviewCount;
+                    }
+                    if (empty($groupedVendors[$vendorKey]['estimated_delivery']) && $estDelivery !== '') {
+                        $groupedVendors[$vendorKey]['estimated_delivery'] = $estDelivery;
+                    }
+                }
+
+                if (!empty($item['items']) && is_array($item['items'])) {
+                    foreach ($item['items'] as $it) {
+                        $qty = (float) ($it['quantity'] ?? 1);
+                        $unitPrice = (float) ($it['unit_price'] ?? 0);
+                        $subtotal = isset($it['subtotal']) && is_numeric($it['subtotal'])
+                            ? (float) $it['subtotal']
+                            : ($qty * $unitPrice);
+
+                        $itemRating = $this->parseRatingValue($it['rating_star'] ?? $it['rating'] ?? null);
+                        $itemSold   = $this->parseCompactCount($it['sold_count'] ?? $it['sold'] ?? $it['terjual'] ?? null);
+                        $itemReview = $this->parseCompactCount($it['review_count'] ?? $it['reviews'] ?? $it['penilaian'] ?? null);
+
+                        if ($itemRating > $groupedVendors[$vendorKey]['rating_star']) {
+                            $groupedVendors[$vendorKey]['rating_star'] = $itemRating;
+                        }
+                        if ($itemSold > $groupedVendors[$vendorKey]['sold_count']) {
+                            $groupedVendors[$vendorKey]['sold_count'] = $itemSold;
+                        }
+                        if ($itemReview > $groupedVendors[$vendorKey]['review_count']) {
+                            $groupedVendors[$vendorKey]['review_count'] = $itemReview;
+                        }
+
+                        $normalizedItem = [
+                            'product_name' => $it['product_name'] ?? '-',
+                            'variant'      => $it['variant']      ?? null,
+                            'sku'          => $it['sku']          ?? null,
+                            'image_url'    => $it['image_url']    ?? null,
+                            'quantity'     => $qty,
+                            'unit_price'   => $unitPrice,
+                            'subtotal'     => $subtotal,
+                            'stock_status' => $it['stock_status'] ?? null,
+                            'weight'       => $it['weight']       ?? null,
+                        ];
+
+                        $exists = false;
+                        foreach ($groupedVendors[$vendorKey]['items'] as &$existingItem) {
+                            $isSameSku  = !empty($normalizedItem['sku']) && $existingItem['sku'] === $normalizedItem['sku'];
+                            $isSameName = empty($normalizedItem['sku']) && strtolower($existingItem['product_name']) === strtolower($normalizedItem['product_name']);
+
+                            if ($isSameSku || $isSameName) {
+                                $existingItem['quantity'] += $normalizedItem['quantity'];
+                                $existingItem['subtotal'] += $normalizedItem['subtotal'];
+                                $exists = true;
+                                break;
+                            }
+                        }
+                        unset($existingItem);
+
+                        if (!$exists) {
+                            $groupedVendors[$vendorKey]['items'][] = $normalizedItem;
+                        }
+                    }
+                }
+
+                $groupedVendors[$vendorKey]['shipping_cost']    += (float) ($item['shipping_cost'] ?? 0);
+                $groupedVendors[$vendorKey]['discount_voucher'] += (float) ($item['discount_voucher'] ?? 0);
+                $groupedVendors[$vendorKey]['tax_ppn']          += (float) ($item['tax_ppn'] ?? 0);
+            }
+
+            foreach ($groupedVendors as $data) {
+                $itemsSubtotal  = collect($data['items'])->sum('subtotal');
+                $totalBeforeTax = $itemsSubtotal + $data['shipping_cost'] - $data['discount_voucher'];
+                $totalPrice     = $totalBeforeTax + $data['tax_ppn'];
+
+                $existingVendor = $mode === 'shopee'
+                    ? $procurement->vendors()
+                        ->where(function ($q) {
+                            $q->whereRaw('LOWER(TRIM(vendor_name)) = ?', ['shopee'])
+                              ->orWhereRaw('LOWER(TRIM(marketplace)) = ?', ['shopee']);
+                        })
+                        ->first()
+                    : $procurement->vendors()
+                        ->whereRaw('LOWER(TRIM(vendor_name)) = ?', [strtolower(trim($data['vendor_name']))])
+                        ->first();
+
+                if ($existingVendor) {
+                    foreach ($data['items'] as $newItem) {
+                        $existingItem = $existingVendor->items()
+                            ->where(function ($q) use ($newItem) {
+                                if (!empty($newItem['sku'])) {
+                                    $q->where('sku', $newItem['sku']);
+                                } else {
+                                    $q->whereRaw('LOWER(product_name) = ?', [strtolower($newItem['product_name'])]);
+                                }
+                            })->first();
+
+                        if ($existingItem) {
+                            $existingItem->update([
+                                'quantity' => $existingItem->quantity + $newItem['quantity'],
+                                'subtotal' => $existingItem->subtotal + $newItem['subtotal'],
+                            ]);
+                        } else {
+                            $existingVendor->items()->create([
+                                'product_name' => $newItem['product_name'],
+                                'variant'      => $newItem['variant'],
+                                'sku'          => $newItem['sku'],
+                                'image_url'    => $newItem['image_url'],
+                                'quantity'     => $newItem['quantity'],
+                                'unit_price'   => $newItem['unit_price'],
+                                'subtotal'     => $newItem['subtotal'],
+                                'stock_status' => $newItem['stock_status'],
+                                'weight'       => $newItem['weight'],
+                                'sort_order'   => $existingVendor->items()->count() + 1,
+                            ]);
+                        }
+                    }
+
+                    $newSubtotal       = $existingVendor->items()->sum('subtotal');
+                    $newTotalBeforeTax = $newSubtotal + $existingVendor->shipping_cost - $existingVendor->discount_voucher;
+                    $updatePayload = [
+                        'vendor_name'      => $mode === 'shopee' ? 'Shopee' : $existingVendor->vendor_name,
+                        'marketplace'      => $mode === 'shopee' ? 'Shopee' : ($existingVendor->marketplace ?: $data['marketplace']),
+                        'subtotal'         => $newSubtotal,
+                        'total_before_tax' => $newTotalBeforeTax,
+                        'total_price'      => $newTotalBeforeTax + $existingVendor->tax_ppn,
+                    ];
+
+                    if (empty($existingVendor->estimated_delivery) && !empty($data['estimated_delivery'])) {
+                        $updatePayload['estimated_delivery'] = $data['estimated_delivery'];
+                    }
+
+                    $this->appendCriteriaToPayload($updatePayload, $existingVendor, $data);
+                    $existingVendor->update($updatePayload);
+                } else {
+                    $createPayload = [
+                        'vendor_name'        => $data['vendor_name'],
+                        'marketplace'        => $data['marketplace'],
+                        'estimated_delivery' => $data['estimated_delivery'],
+                        'subtotal'           => $itemsSubtotal,
+                        'shipping_cost'      => $data['shipping_cost'],
+                        'discount_voucher'   => $data['discount_voucher'],
+                        'tax_ppn'            => $data['tax_ppn'],
+                        'total_before_tax'   => $totalBeforeTax,
+                        'total_price'        => $totalPrice,
+                        'sort_order'         => $procurement->vendors()->count() + 1,
+                    ];
+
+                    $this->appendCriteriaToPayload($createPayload, null, $data);
+                    $vendor = $procurement->vendors()->create($createPayload);
+
+                    foreach ($data['items'] as $j => $item) {
+                        $vendor->items()->create([
+                            'product_name' => $item['product_name'],
+                            'variant'      => $item['variant'],
+                            'sku'          => $item['sku'],
+                            'image_url'    => $item['image_url'],
+                            'quantity'     => $item['quantity'],
+                            'unit_price'   => $item['unit_price'],
+                            'subtotal'     => $item['subtotal'],
+                            'stock_status' => $item['stock_status'],
+                            'weight'       => $item['weight'],
+                            'sort_order'   => $j + 1,
+                        ]);
+                    }
+                }
+
+                $targetVendorId = $existingVendor->id ?? $vendor->id ?? null;
+
+                foreach ($savedAttachments as $att) {
+                    $attPayload = [
+                        'procurement_request_id' => $procurement->id,
+                        'procurement_vendor_id'  => $targetVendorId,
+                        'mode'                   => $att['mode'],
+                        'file_path'              => $att['file_path'],
+                        'disk'                   => $att['disk'],
+                        'original_name'          => $att['original_name'],
+                        'sort_order'             => $att['sort_order'],
+                    ];
+
+                    if (Schema::hasColumn('procurement_comparison_attachments', 'attachment_type')) {
+                        $attPayload['attachment_type'] = $att['attachment_type'];
+                    }
+
+                    ProcurementComparisonAttachment::create($attPayload);
+                }
+            }
+
+            $this->autoPickWinner($procurement);
+
+            DB::commit();
+
+            $itemCounts = $procurement->vendors()->withCount('items')->get()->pluck('items_count')->unique();
+            $warning = $itemCounts->count() > 1
+                ? ' Perhatian: jumlah item antar vendor belum sama, pastikan semua barang sudah di-scan.'
+                : '';
+
+            $message = count($groupedVendors) . ' vendor/kanal berhasil diproses dan digabungkan.' . $warning;
+
+            return redirect()
+                ->route('procurement.comparisons.index', ['procurement' => $procurement->id])
+                ->with('success', $message);
+
+        } catch (Throwable $e) {
+            DB::rollBack();
+            Log::error('AI Scan Error: ' . $e->getMessage(), [
+                'procurement_id' => $procurement->id,
+                'mode'           => $mode,
+            ]);
+
+            return back()->with('error', 'Failed to scan screenshot: ' . $e->getMessage());
+        }
+    }
+
+    public function store(Request $request, ProcurementRequest $procurement)
+    {
+        $validated = $request->validate([
+            'budget_type'                  => 'nullable|in:Budgeted,Non Budgeted',
+            'vendors'                      => 'required|array|min:1',
+            'vendors.*.vendor_name'        => 'required|string|max:255',
+            'vendors.*.marketplace'        => 'nullable|string|max:100',
+            'vendors.*.company_name'       => 'nullable|string|max:255',
+            'vendors.*.payment_method'     => 'nullable|string|max:255',
+            'vendors.*.payment_bank'       => 'nullable|string|max:255',
+            'vendors.*.estimated_delivery' => 'nullable|string|max:255',
+            'vendors.*.rating_star'        => 'nullable|numeric|min:0|max:5',
+            'vendors.*.sold_count'         => 'nullable',
+            'vendors.*.review_count'       => 'nullable',
+            'vendors.*.product_url'        => 'nullable|string',
+            'vendors.*.notes'              => 'nullable|string',
+            'vendors.*.subtotal'           => 'nullable|numeric|min:0',
+            'vendors.*.shipping_cost'      => 'nullable|numeric|min:0',
+            'vendors.*.discount_voucher'   => 'nullable|numeric|min:0',
+            'vendors.*.tax_ppn'            => 'nullable|numeric|min:0',
+            'vendors.*.total_before_tax'   => 'nullable|numeric|min:0',
+            'vendors.*.tax_note'           => 'nullable|string|max:50',
+
+            'vendors.*.items'                => 'nullable|array',
+            'vendors.*.items.*.product_name' => 'required_with:vendors.*.items|string|max:255',
+            'vendors.*.items.*.variant'      => 'nullable|string|max:255',
+            'vendors.*.items.*.sku'          => 'nullable|string|max:100',
+            'vendors.*.items.*.quantity'     => 'required_with:vendors.*.items|numeric|min:0',
+            'vendors.*.items.*.unit_price'   => 'required_with:vendors.*.items|numeric|min:0',
+            'vendors.*.items.*.subtotal'     => 'nullable|numeric|min:0',
+            'vendors.*.items.*.stock_status' => 'nullable|string|max:50',
+            'vendors.*.items.*.weight'       => 'nullable|numeric|min:0',
+
+            'invoice_screenshots'   => 'nullable|array',
+            'invoice_screenshots.*' => 'image|mimes:jpg,jpeg,png,webp|max:5120',
+            'product_screenshots'   => 'nullable|array',
+            'product_screenshots.*' => 'image|mimes:jpg,jpeg,png,webp|max:5120',
+        ]);
+
+        DB::beginTransaction();
+        try {
+            $procurement->update([
+                'budget_type' => $validated['budget_type'] ?? null,
+            ]);
+
+            $procurement->vendors()->delete();
+
+            $createdVendors = [];
+
+            foreach ($validated['vendors'] as $i => $v) {
+                $subtotal = (float) ($v['subtotal'] ?? 0);
+                $shipping = (float) ($v['shipping_cost'] ?? 0);
+                $discount = (float) ($v['discount_voucher'] ?? 0);
+                $tax      = (float) ($v['tax_ppn'] ?? 0);
+
+                $totalBeforeTax = $subtotal + $shipping - $discount;
+                $totalPrice     = $totalBeforeTax + $tax;
+
+                $criteriaData = [
+                    'rating_star'  => $this->parseRatingValue($v['rating_star'] ?? null),
+                    'sold_count'   => $this->parseCompactCount($v['sold_count'] ?? null),
+                    'review_count' => $this->parseCompactCount($v['review_count'] ?? null),
+                ];
+
+                $vendorPayload = [
+                    'vendor_name'        => $v['vendor_name'],
+                    'marketplace'        => $v['marketplace'] ?? null,
+                    'company_name'       => $v['company_name'] ?? null,
+                    'payment_method'     => $v['payment_method'] ?? null,
+                    'payment_bank'       => $v['payment_bank'] ?? null,
+                    'estimated_delivery' => $v['estimated_delivery'] ?? null,
+                    'product_url'        => $v['product_url'] ?? null,
+                    'notes'              => $v['notes'] ?? null,
+                    'subtotal'           => $subtotal,
+                    'shipping_cost'      => $shipping,
+                    'discount_voucher'   => $discount,
+                    'tax_ppn'            => $tax,
+                    'total_before_tax'   => $totalBeforeTax,
+                    'total_price'        => $totalPrice,
+                    'tax_note'           => $v['tax_note'] ?? null,
+                    'sort_order'         => $i + 1,
+                ];
+
+                $this->appendCriteriaToPayload($vendorPayload, null, $criteriaData);
+                $vendor = $procurement->vendors()->create($vendorPayload);
+                $createdVendors[] = $vendor;
+
+                foreach ($v['items'] ?? [] as $j => $item) {
+                    $qty = (float) ($item['quantity'] ?? 1);
+                    $unitPrice = (float) ($item['unit_price'] ?? 0);
+
+                    $vendor->items()->create([
+                        'product_name' => $item['product_name'],
+                        'variant'      => $item['variant'] ?? null,
+                        'sku'          => $item['sku'] ?? null,
+                        'quantity'     => $qty,
+                        'unit_price'   => $unitPrice,
+                        'subtotal'     => isset($item['subtotal']) && is_numeric($item['subtotal'])
+                            ? (float) $item['subtotal']
+                            : ($qty * $unitPrice),
+                        'stock_status' => $item['stock_status'] ?? null,
+                        'weight'       => $item['weight'] ?? null,
+                        'sort_order'   => $j + 1,
+                    ]);
+                }
+            }
+
+            $primaryVendorId = $createdVendors[0]->id ?? null;
+            $this->storeManualAttachments($request, $procurement, $primaryVendorId);
+
+            $this->autoPickWinner($procurement);
+
+            DB::commit();
+
+            return redirect()
+                ->route('procurement.comparisons.index', ['procurement' => $procurement->id])
+                ->with('success', 'Vendor data saved successfully.');
+        } catch (Throwable $e) {
+            DB::rollBack();
+            Log::error('Store Vendor Comparison Error: ' . $e->getMessage());
+            return back()->withInput()->with('error', 'Failed to save vendor data: ' . $e->getMessage());
+        }
+    }
+
+    private function storeManualAttachments(Request $request, ProcurementRequest $procurement, ?int $vendorId): void
+    {
+        $groups = [
+            'invoice' => $request->file('invoice_screenshots', []),
+            'product' => $request->file('product_screenshots', []),
+        ];
+
+        $sort = $procurement->attachments()->max('sort_order') ?? 0;
+
+        foreach ($groups as $type => $files) {
+            if (!is_array($files)) {
+                continue;
+            }
+
+            foreach ($files as $file) {
+                if (!$file || !$file->isValid()) {
+                    continue;
+                }
+
+                $sort++;
+                $ext      = $file->getClientOriginalExtension() ?: 'jpg';
+                $filename = time() . '_' . $type . '_' . $sort . '_' . uniqid() . '.' . $ext;
+                $folder   = 'comparison_evidence/' . $procurement->id . '/' . date('Y/m');
+                $fullPath = $folder . '/' . $filename;
+
+                $targetDisk = 'public';
+                try {
+                    if (config('filesystems.disks.supabase-procurement_request')) {
+                        Storage::disk('supabase-procurement_request')->put($fullPath, file_get_contents($file->getRealPath()));
+                        $targetDisk = 'supabase-procurement_request';
+                    } else {
+                        Storage::disk('public')->putFileAs($folder, $file, $filename);
+                    }
+                } catch (Throwable $e) {
+                    Storage::disk('public')->putFileAs($folder, $file, $filename);
+                    $targetDisk = 'public';
+                }
+
+                $payload = [
+                    'procurement_request_id' => $procurement->id,
+                    'procurement_vendor_id'  => $vendorId,
+                    'mode'                   => 'manual',
+                    'file_path'              => $fullPath,
+                    'disk'                   => $targetDisk,
+                    'original_name'          => $file->getClientOriginalName(),
+                    'sort_order'             => $sort,
+                ];
+
+                if (Schema::hasColumn('procurement_comparison_attachments', 'attachment_type')) {
+                    $payload['attachment_type'] = $type;
+                }
+
+                ProcurementComparisonAttachment::create($payload);
+            }
+        }
+    }
+
+    public function selectVendor(ProcurementRequest $procurement, ProcurementVendor $vendor)
+    {
+        $user = auth()->user();
+
+        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
+            if ($user->hasRole('Admin Departemen')) {
+                if ($procurement->department_id !== $user->department_id) {
+                    abort(403, 'You do not have access to this PR.');
+                }
+            } else {
+                if ($procurement->user_id !== $user->id) {
+                    abort(403, 'You do not have access to this PR.');
+                }
+            }
+        }
+
+        if ($vendor->procurement_request_id !== $procurement->id) {
+            abort(404);
+        }
+
+        if ($procurement->status !== 'approved') {
+            return back()->with('error', 'Winner can only be changed while status is Approved.');
+        }
+
+        $procurement->vendors()->update(['is_winner' => false]);
+        $vendor->update(['is_winner' => true]);
+
+        $procurement->update([
+            'status' => 'processed',
+        ]);
+
+        return back()->with('success', 'Winning vendor selected: ' . $vendor->vendor_name . '. PR is now in Tahap 2.');
+    }
+
+    public function destroy(ProcurementVendor $vendor)
+    {
+        $user = auth()->user();
+        $procurement = $vendor->procurementRequest;
+
+        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
+            if ($user->hasRole('Admin Departemen')) {
+                if ($procurement->department_id !== $user->department_id) {
+                    abort(403, 'You do not have access to this PR.');
+                }
+            } else {
+                if ($procurement->user_id !== $user->id) {
+                    abort(403, 'You do not have access to this PR.');
+                }
+            }
+        }
+
+        DB::transaction(function () use ($vendor, $procurement) {
+            $vendor->delete();
+            $this->autoPickWinner($procurement);
+        });
+
+        return back()->with('success', 'Vendor deleted successfully.');
     }
 
     /**
-     * Menghapus vendor.
+     * Perhitungan pemenang berbasis metode Simple Additive Weighting (SAW) dengan parameter ketat:
+     * - C1 Total Harga (Cost)          = 0.25
+     * - C2 Ongkos kirim (Cost)       = 0.10
+     * - C3 Diskon/Voucher (Benefit)  = 0.10
+     * - C4 Estimasi hari (Cost)      = 0.15
+     * - C5 Rating bintang (Benefit)  = 0.15
+     * - C6 Jumlah terjual (Benefit)  = 0.15
+     * - C7 Jumlah penilaian (Benefit)= 0.10
      */
-    public function destroy(Vendor $vendor)
+    private function autoPickWinner(ProcurementRequest $procurement): void
     {
-        $vendor->delete();
-        return back()->with('success', 'Vendor berhasil dihapus.');
+        $vendors = $procurement->vendors()->where('total_price', '>', 0)->get();
+
+        $procurement->vendors()->update(['is_winner' => false]);
+
+        if ($vendors->isEmpty()) {
+            return;
+        }
+
+        if ($vendors->count() === 1) {
+            $single = $vendors->first();
+            $single->update(['is_winner' => true]);
+            if (Schema::hasColumn('procurement_vendors', 'saw_score')) {
+                $single->update(['saw_score' => 1.0]);
+            }
+            return;
+        }
+
+        $weights = [
+            'c1' => 0.25, // Total Harga (Cost)
+            'c2' => 0.10, // Ongkos kirim (Cost)
+            'c3' => 0.10, // Diskon/Voucher (Benefit)
+            'c4' => 0.15, // Estimasi hari pengiriman (Cost)
+            'c5' => 0.15, // Rating bintang (Benefit)
+            'c6' => 0.15, // Jumlah terjual (Benefit)
+            'c7' => 0.10, // Jumlah penilaian (Benefit)
+        ];
+
+        $matrix = [];
+        foreach ($vendors as $vendor) {
+            $matrix[$vendor->id] = [
+                'c1' => max((float) $vendor->total_price, 0.0),
+                'c2' => max((float) $vendor->shipping_cost, 0.0),
+                'c3' => max((float) $vendor->discount_voucher, 0.0),
+                'c4' => $this->extractDeliveryDays($vendor->estimated_delivery),
+                'c5' => $this->extractVendorRating($vendor),
+                'c6' => $this->extractVendorSoldCount($vendor),
+                'c7' => $this->extractVendorReviewCount($vendor),
+            ];
+        }
+
+        $minC1 = collect($matrix)->pluck('c1')->filter(fn ($v) => $v > 0)->min() ?? 0.0;
+        $minC2 = collect($matrix)->pluck('c2')->filter(fn ($v) => $v > 0)->min() ?? 0.0;
+        $maxC3 = (float) collect($matrix)->pluck('c3')->max();
+        $minC4 = collect($matrix)->pluck('c4')->filter(fn ($v) => $v > 0)->min() ?? 0.0;
+        $maxC5 = (float) collect($matrix)->pluck('c5')->max();
+        $maxC6 = (float) collect($matrix)->pluck('c6')->max();
+        $maxC7 = (float) collect($matrix)->pluck('c7')->max();
+
+        $bestVendorId = null;
+        $bestScore = -1.0;
+        $hasSawScoreCol = Schema::hasColumn('procurement_vendors', 'saw_score');
+
+        foreach ($vendors as $vendor) {
+            $row = $matrix[$vendor->id];
+
+            $r1 = ($row['c1'] > 0 && $minC1 > 0) ? ($minC1 / $row['c1']) : 0.0;
+            $r2 = $row['c2'] <= 0 ? 1.0 : ($minC2 > 0 ? ($minC2 / $row['c2']) : 0.0);
+            $r3 = $maxC3 > 0 ? ($row['c3'] / $maxC3) : 1.0;
+            $r4 = $row['c4'] <= 0 ? 1.0 : ($minC4 > 0 ? ($minC4 / $row['c4']) : 0.0);
+            $r5 = $maxC5 > 0 ? ($row['c5'] / $maxC5) : 1.0;
+            $r6 = $maxC6 > 0 ? ($row['c6'] / $maxC6) : 1.0;
+            $r7 = $maxC7 > 0 ? ($row['c7'] / $maxC7) : 1.0;
+
+            $score = ($weights['c1'] * $r1)
+                   + ($weights['c2'] * $r2)
+                   + ($weights['c3'] * $r3)
+                   + ($weights['c4'] * $r4)
+                   + ($weights['c5'] * $r5)
+                   + ($weights['c6'] * $r6)
+                   + ($weights['c7'] * $r7);
+
+            if ($hasSawScoreCol) {
+                $vendor->update(['saw_score' => round($score, 4)]);
+            }
+
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $bestVendorId = $vendor->id;
+            }
+        }
+
+        if ($bestVendorId) {
+            $procurement->vendors()->where('id', $bestVendorId)->update(['is_winner' => true]);
+        }
+    }
+
+    private function appendCriteriaToPayload(array &$payload, ?ProcurementVendor $existingVendor, array $incoming): void
+    {
+        $rating  = (float) ($incoming['rating_star'] ?? 0);
+        $sold    = (int) ($incoming['sold_count'] ?? 0);
+        $reviews = (int) ($incoming['review_count'] ?? 0);
+
+        if (Schema::hasColumn('procurement_vendors', 'rating_star')) {
+            $prev = (float) ($existingVendor?->rating_star ?? 0);
+            $payload['rating_star'] = max($prev, $rating);
+        }
+
+        if (Schema::hasColumn('procurement_vendors', 'sold_count')) {
+            $prev = (int) ($existingVendor?->sold_count ?? 0);
+            $payload['sold_count'] = max($prev, $sold);
+        }
+
+        if (Schema::hasColumn('procurement_vendors', 'review_count')) {
+            $prev = (int) ($existingVendor?->review_count ?? 0);
+            $payload['review_count'] = max($prev, $reviews);
+        }
+    }
+
+    private function parseRatingValue(mixed $raw): float
+    {
+        if ($raw === null || $raw === '') {
+            return 0.0;
+        }
+        if (is_numeric($raw)) {
+            return min(max((float) $raw, 0.0), 5.0);
+        }
+        if (preg_match('/([0-5](?:[.,]\d+)?)/', (string) $raw, $m)) {
+            return min(max((float) str_replace(',', '.', $m[1]), 0.0), 5.0);
+        }
+        return 0.0;
+    }
+
+    /**
+     * Mengonversi format angka ringkas seperti "4RB+", "1,9RB", "10RB+", "1,2JT" menjadi angka bulat.
+     */
+    private function parseCompactCount(mixed $raw): int
+    {
+        if ($raw === null || $raw === '') {
+            return 0;
+        }
+        if (is_int($raw) || is_float($raw)) {
+            return max((int) $raw, 0);
+        }
+
+        $str = strtoupper(trim((string) $raw));
+        $str = str_replace(['TERJUAL', 'PENILAIAN', 'ULASAN', 'SOLD', 'REVIEWS', '+'], '', $str);
+        $str = trim($str);
+
+        if (preg_match('/(\d+(?:[.,]\d+)?)\s*(JT|M|RB|K)?/u', $str, $m)) {
+            $num = (float) str_replace(',', '.', $m[1]);
+            $suffix = $m[2] ?? '';
+
+            return (int) match ($suffix) {
+                'JT', 'M' => round($num * 1_000_000),
+                'RB', 'K' => round($num * 1_000),
+                default   => round((float) preg_replace('/[^\d]/', '', $m[1])),
+            };
+        }
+
+        return max((int) preg_replace('/[^\d]/', '', $str), 0);
+    }
+
+    private function extractDeliveryDays(?string $estimatedDelivery): float
+    {
+        if (empty($estimatedDelivery)) {
+            return 7.0;
+        }
+
+        if (preg_match('/(\d+(?:[.,]\d+)?)/', $estimatedDelivery, $matches)) {
+            return max((float) str_replace(',', '.', $matches[1]), 1.0);
+        }
+
+        return 7.0;
+    }
+
+    private function extractVendorRating(ProcurementVendor $vendor): float
+    {
+        if (Schema::hasColumn('procurement_vendors', 'rating_star') && (float) ($vendor->rating_star ?? 0) > 0) {
+            return (float) $vendor->rating_star;
+        }
+        return (float) ($vendor->saw_rating ?? 0);
+    }
+
+    private function extractVendorSoldCount(ProcurementVendor $vendor): float
+    {
+        if (Schema::hasColumn('procurement_vendors', 'sold_count')) {
+            return max((float) ($vendor->sold_count ?? 0), 0.0);
+        }
+        return 0.0;
+    }
+
+    private function extractVendorReviewCount(ProcurementVendor $vendor): float
+    {
+        if (Schema::hasColumn('procurement_vendors', 'review_count')) {
+            return max((float) ($vendor->review_count ?? 0), 0.0);
+        }
+        return 0.0;
+    }
+
+    private function getRomawi($number)
+    {
+        $map = [
+            1 => 'I', 2 => 'II', 3 => 'III', 4 => 'IV', 5 => 'V', 6 => 'VI',
+            7 => 'VII', 8 => 'VIII', 9 => 'IX', 10 => 'X', 11 => 'XI', 12 => 'XII'
+        ];
+        return $map[$number] ?? '';
     }
 }
