@@ -78,7 +78,7 @@
                 </div>
                 <div>
                     <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Scan Vendor Screenshots with AI</h2>
-                    <p class="text-xs text-gray-500 dark:text-gray-400">Upload screenshot nota/checkout &amp; screenshot halaman barang sebagai lampiran dan bahan evaluasi SAW</p>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">Upload atau paste (Ctrl + V) screenshot nota/checkout &amp; halaman barang sebagai lampiran dan bahan evaluasi SAW</p>
                 </div>
             </div>
             <span class="inline-flex items-center gap-1.5 rounded-full bg-white dark:bg-gray-800 border border-teal-200 dark:border-teal-800 px-3 py-1 text-xs font-semibold text-teal-700 dark:text-teal-400">
@@ -97,8 +97,12 @@
                             </svg>
                         </div>
                         <div>
-                            <p id="fileCountInfo" class="text-sm font-semibold text-gray-900 dark:text-white">Click to select screenshots (nota &amp; barang)</p>
-                            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">JPG, JPEG, PNG, WEBP (max 5 MB/file) — multiple files allowed</p>
+                            <p id="fileCountInfo" class="text-sm font-semibold text-gray-900 dark:text-white">
+                                Click to select or paste screenshots with Ctrl + V (nota &amp; barang)
+                            </p>
+                            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                JPG, JPEG, PNG, WEBP (max 5 MB/file) — multiple files &amp; Ctrl + V allowed
+                            </p>
                         </div>
                         <input type="file" id="multiScreenshotInput" accept="image/jpeg,image/png,image/webp" multiple class="sr-only">
                     </label>
@@ -561,27 +565,108 @@
     let sharedFileBuffer = new DataTransfer();
     let vendorIndex = {{ count($initialVendors ?? []) }};
 
-    document.addEventListener('DOMContentLoaded', () => {
+    function refreshFileInputAndLabel() {
         const input = document.getElementById('multiScreenshotInput');
+        const label = document.getElementById('fileCountInfo');
         if (!input) return;
 
-        input.addEventListener('change', function () {
-            sharedFileBuffer = new DataTransfer();
-            for (let i = 0; i < input.files.length; i++) {
-                sharedFileBuffer.items.add(input.files[i]);
-            }
-            input.files = sharedFileBuffer.files;
+        input.files = sharedFileBuffer.files;
+        const count = sharedFileBuffer.files.length;
 
-            const count = input.files.length;
-            const label = document.getElementById('fileCountInfo');
-            if (label) {
-                if (count > 0) {
-                    label.innerText = `${count} file(s) selected (ready to scan)`;
-                    label.classList.add('text-teal-600');
-                } else {
-                    label.innerText = 'Click to select screenshots (nota & barang)';
-                    label.classList.remove('text-teal-600');
+        if (label) {
+            if (count > 0) {
+                label.innerText = `${count} file(s) selected / pasted (ready to scan)`;
+                label.classList.add('text-teal-600');
+            } else {
+                label.innerText = 'Click to select or paste screenshots with Ctrl + V (nota & barang)';
+                label.classList.remove('text-teal-600');
+            }
+        }
+    }
+
+    function appendFilesToBuffer(fileList) {
+        if (!fileList || fileList.length === 0) return 0;
+
+        let added = 0;
+        for (let i = 0; i < fileList.length; i++) {
+            const file = fileList[i];
+            if (!file) continue;
+
+            const isImageMime = file.type && file.type.startsWith('image/');
+            const isImageExt  = /\.(jpe?g|png|webp)$/i.test(file.name || '');
+
+            if (!isImageMime && !isImageExt) continue;
+
+            const ext = (file.name && file.name.includes('.'))
+                ? file.name.split('.').pop().toLowerCase()
+                : ((file.type || '').split('/')[1] || 'png');
+
+            const safeName = file.name && file.name !== 'image.png'
+                ? file.name
+                : `pasted_${Date.now()}_${sharedFileBuffer.files.length + 1}.${ext}`;
+
+            const normalizedFile = new File([file], safeName, {
+                type: file.type || `image/${ext === 'jpg' ? 'jpeg' : ext}`,
+                lastModified: Date.now()
+            });
+
+            sharedFileBuffer.items.add(normalizedFile);
+            added++;
+        }
+
+        if (added > 0) {
+            refreshFileInputAndLabel();
+        }
+
+        return added;
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const input = document.getElementById('multiScreenshotInput');
+        if (input) {
+            input.addEventListener('change', function () {
+                sharedFileBuffer = new DataTransfer();
+                appendFilesToBuffer(input.files);
+            });
+        }
+
+        document.addEventListener('paste', function (event) {
+            const target = event.target;
+            const isTextField = target && (
+                (target.tagName === 'INPUT' && !['file', 'hidden'].includes((target.type || '').toLowerCase())) ||
+                target.tagName === 'TEXTAREA' ||
+                target.isContentEditable
+            );
+
+            const clipboardData = event.clipboardData || window.clipboardData;
+            if (!clipboardData) return;
+
+            const pastedFiles = [];
+
+            if (clipboardData.items && clipboardData.items.length > 0) {
+                for (let i = 0; i < clipboardData.items.length; i++) {
+                    const item = clipboardData.items[i];
+                    if (item.kind === 'file' && item.type && item.type.startsWith('image/')) {
+                        const file = item.getAsFile();
+                        if (file) pastedFiles.push(file);
+                    }
                 }
+            }
+
+            if (pastedFiles.length === 0 && clipboardData.files && clipboardData.files.length > 0) {
+                for (let i = 0; i < clipboardData.files.length; i++) {
+                    const file = clipboardData.files[i];
+                    if (file && file.type && file.type.startsWith('image/')) {
+                        pastedFiles.push(file);
+                    }
+                }
+            }
+
+            if (pastedFiles.length > 0) {
+                if (!isTextField) {
+                    event.preventDefault();
+                }
+                appendFilesToBuffer(pastedFiles);
             }
         });
     });
@@ -602,7 +687,7 @@
 
     function transferFiles(form, buttonId) {
         if (sharedFileBuffer.files.length === 0) {
-            alert('Please select screenshots first before scanning.');
+            alert('Please select or paste screenshots first before scanning.');
             return false;
         }
         const hiddenInput = form.querySelector('.hidden-file-input');
