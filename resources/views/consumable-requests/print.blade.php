@@ -3,6 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <title>Cetak Consumable Request - {{ $consumable['no'] ?? '' }}</title>
+    @php
+        $docStatus = strtolower((string) ($consumable['status'] ?? 'pending'));
+        $isDraftWatermark = !in_array($docStatus, ['approved', 'pr_created'], true);
+    @endphp
     <style>
         /* ═══ SCREEN STYLE ═══ */
         body {
@@ -15,11 +19,13 @@
         }
 
         .container {
+            position: relative;
             max-width: 900px;
             margin: auto;
             border: 1px solid #000;
             padding: 0;
             background: #fff;
+            overflow: hidden;
         }
 
         .header {
@@ -91,6 +97,32 @@
         .signature th { background: #f0f0f0; }
         .signature td { height: 60px; vertical-align: bottom; font-weight: bold; }
 
+        /* ═══ DRAFT WATERMARK ═══ */
+        .draft-watermark {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+            z-index: 9999;
+            overflow: hidden;
+        }
+
+        .draft-watermark__label {
+            font-size: 96px;
+            font-weight: 800;
+            letter-spacing: 18px;
+            text-transform: uppercase;
+            color: rgba(200, 30, 30, 0.16);
+            border: 8px solid rgba(200, 30, 30, 0.16);
+            padding: 14px 46px;
+            border-radius: 16px;
+            transform: rotate(-32deg);
+            user-select: none;
+            white-space: nowrap;
+        }
+
         /* ═══ PRINT STYLE ═══ */
         @media print {
             @page {
@@ -110,6 +142,8 @@
                 border: 1px solid #000 !important;
             }
 
+            .draft-watermark,
+            .draft-watermark__label,
             * {
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
@@ -118,6 +152,12 @@
     </style>
 </head>
 <body>
+
+@if ($isDraftWatermark)
+    <div class="draft-watermark" aria-hidden="true">
+        <div class="draft-watermark__label">DRAFT</div>
+    </div>
+@endif
 
 <div class="container">
 
