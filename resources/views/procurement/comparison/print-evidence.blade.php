@@ -39,7 +39,7 @@
             gap: 12px;
             border-bottom: 1.5px solid #111827;
             padding-bottom: 6px;
-            margin-bottom: 12px;
+            margin-bottom: 14px;
         }
         .doc-title {
             margin: 0 0 3px;
@@ -52,37 +52,37 @@
             color: #374151;
             line-height: 1.35;
         }
-        .columns-grid {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 18px 22px;
-            align-items: start;
-        }
-        .item-column {
+        .pair-rows {
             display: flex;
             flex-direction: column;
-            gap: 12px;
+            gap: 16px;
+        }
+        .pair-row {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 24px;
+            align-items: center;
             page-break-inside: avoid;
             break-inside: avoid;
         }
-        .shot-box {
+        .shot-cell {
             display: flex;
             align-items: center;
             justify-content: center;
             width: 100%;
-            height: 185px;
+            height: 210px;
             overflow: hidden;
         }
-        .shot-box img {
+        .shot-cell img {
             max-width: 100%;
-            max-height: 180px;
+            max-height: 205px;
             width: auto;
             height: auto;
             object-fit: contain;
         }
-        .shot-empty {
+        .shot-placeholder {
             width: 100%;
-            height: 110px;
+            height: 120px;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -106,20 +106,11 @@
             }
             .toolbar { display: none; }
             body { margin: 0; }
-            .doc-header { margin-bottom: 8px; padding-bottom: 5px; }
-            .columns-grid {
-                grid-template-columns: repeat(2, 1fr);
-                gap: 12px 18px;
-            }
-            .item-column {
-                gap: 8px;
-            }
-            .shot-box {
-                height: 170px;
-            }
-            .shot-box img {
-                max-height: 165px;
-            }
+            .doc-header { margin-bottom: 10px; padding-bottom: 5px; }
+            .pair-rows { gap: 12px; }
+            .pair-row { gap: 18px; }
+            .shot-cell { height: 195px; }
+            .shot-cell img { max-height: 190px; }
         }
     </style>
 </head>
@@ -166,78 +157,30 @@
             return !empty($att->url) ? (string) $att->url : ($path !== '' ? asset('storage/' . $path) : '');
         };
 
-        // Kelompokkan per vendor, lalu susun per item/produk: Foto Produk (atas) & Nota (bawah)
-        $byVendor = $attachments->groupBy(function ($att) {
-            return strtolower(trim((string) ($att->vendor?->vendor_name ?? $att->mode ?? 'default')));
-        });
+        // Pisahkan tegas berdasarkan jenis: Kiri = Produk, Kanan = Nota
+        $sorted = $attachments->sortBy(function ($a) {
+            return [$a->created_at?->getTimestamp() ?? 0, $a->sort_order ?? 0, $a->id ?? 0];
+        })->values();
 
-        $productColumns = [];
+        $products = $sorted->filter(fn ($a) => ($a->attachment_type ?? null) === 'product')->values();
+        $invoices = $sorted->filter(fn ($a) => ($a->attachment_type ?? null) === 'invoice')->values();
 
-        foreach ($byVendor as $vendorKey => $vendorAtts) {
-            $sortedAtts = $vendorAtts->sortBy(function ($a) {
-                return [$a->created_at?->getTimestamp() ?? 0, $a->sort_order ?? 0, $a->id ?? 0];
-            })->values();
-
-            $explicitProducts = $sortedAtts->filter(fn ($a) => ($a->attachment_type ?? null) === 'product')->values();
-            $explicitInvoices = $sortedAtts->filter(fn ($a) => ($a->attachment_type ?? null) === 'invoice')->values();
-            $untyped = $sortedAtts->filter(fn ($a) => !in_array($a->attachment_type ?? null, ['product', 'invoice'], true))->values();
-
-            if ($explicitProducts->count() > 0 || $explicitInvoices->count() > 0) {
-                $pairMax = max($explicitProducts->count(), $explicitInvoices->count());
-                for ($i = 0; $i < $pairMax; $i++) {
-                    $productColumns[] = [
-                        'product' => $explicitProducts->get($i),
-                        'invoice' => $explicitInvoices->get($i),
-                    ];
-                }
-
-                for ($u = 0; $u < $untyped->count(); $u += 2) {
-                    $productColumns[] = [
-                        'product' => $untyped->get($u),
-                        'invoice' => $untyped->get($u + 1),
-                    ];
-                }
+        // Jika ada item yang belum punya attachment_type ('product'/'invoice'), pasangkan 2-per-2 (ganjil = produk, genap = nota)
+        $untyped = $sorted->filter(fn ($a) => !in_array($a->attachment_type ?? null, ['product', 'invoice'], true))->values();
+        foreach ($untyped as $uIdx => $uItem) {
+            if ($uIdx % 2 === 0) {
+                $products->push($uItem);
             } else {
-                $batches = [];
-                $currBatch = [];
-                $prevTs = null;
-
-                foreach ($untyped as $item) {
-                    $ts = $item->created_at?->getTimestamp();
-                    $sameBatch = !empty($currBatch)
-                        && count($currBatch) < 2
-                        && $ts !== null
-                        && $prevTs !== null
-                        && abs($ts - $prevTs) <= 15;
-
-                    if (!$sameBatch) {
-                        if (!empty($currBatch)) {
-                            $batches[] = $currBatch;
-                        }
-                        $currBatch = [$item];
-                    } else {
-                        $currBatch[] = $item;
-                    }
-                    $prevTs = $ts;
-                }
-
-                if (!empty($currBatch)) {
-                    $batches[] = $currBatch;
-                }
-
-                foreach ($batches as $b) {
-                    $productColumns[] = [
-                        'product' => $b[0] ?? null,
-                        'invoice' => $b[1] ?? null,
-                    ];
-                }
+                $invoices->push($uItem);
             }
         }
+
+        $rowCount = max($products->count(), $invoices->count());
     @endphp
 
     <div class="toolbar">
         <div class="doc-meta">
-            <strong>Dokumen Lampiran:</strong> Bukti Screenshot Harga Vendor
+            <strong>Dokumen Lampiran:</strong> Bukti Screenshot Harga Vendor (Kiri: Produk, Kanan: Nota)
         </div>
         <button type="button" onclick="window.print()" class="btn-print">
             Cetak Lampiran Bukti Gambar
@@ -266,30 +209,34 @@
         </div>
     </div>
 
-    @if(count($productColumns) > 0)
-        <div class="columns-grid">
-            @foreach($productColumns as $col)
+    @if($rowCount > 0)
+        <div class="pair-rows">
+            @for($i = 0; $i < $rowCount; $i++)
                 @php
-                    $prod = $col['product'];
-                    $inv  = $col['invoice'];
+                    $prod = $products->get($i);
+                    $inv  = $invoices->get($i);
                 @endphp
 
-                <div class="item-column">
-                    {{-- ATAS: FOTO PRODUK --}}
-                    @if($prod)
-                        <div class="shot-box">
-                            <img src="{{ $resolveEvidenceUrl($prod) }}" alt="Foto Produk">
-                        </div>
-                    @endif
+                <div class="pair-row">
+                    {{-- KIRI: FOTO PRODUK --}}
+                    <div class="shot-cell">
+                        @if($prod)
+                            <img src="{{ $resolveEvidenceUrl($prod) }}" alt="Produk #{{ $i + 1 }}">
+                        @else
+                            <div class="shot-placeholder">-</div>
+                        @endif
+                    </div>
 
-                    {{-- BAWAH: FOTO NOTA --}}
-                    @if($inv)
-                        <div class="shot-box">
-                            <img src="{{ $resolveEvidenceUrl($inv) }}" alt="Foto Nota">
-                        </div>
-                    @endif
+                    {{-- KANAN: FOTO NOTA --}}
+                    <div class="shot-cell">
+                        @if($inv)
+                            <img src="{{ $resolveEvidenceUrl($inv) }}" alt="Nota #{{ $i + 1 }}">
+                        @else
+                            <div class="shot-placeholder">-</div>
+                        @endif
+                    </div>
                 </div>
-            @endforeach
+            @endfor
         </div>
     @else
         <div class="empty-state">
