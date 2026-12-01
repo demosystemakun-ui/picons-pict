@@ -956,12 +956,12 @@ class VendorComparisonController extends Controller
     private function storeEvidenceFile($file, string $folder, string $filename, string $fullPath, int $procurementId): array
     {
         try {
-            if (config('filesystems.disks.supabase-procurement_request')) {
-                Storage::disk('supabase-procurement_request')->put($fullPath, file_get_contents($file->getRealPath()));
-                return ['path' => $fullPath, 'disk' => 'supabase-procurement_request'];
+            if (config('filesystems.disks.r2')) {
+                Storage::disk('r2')->put($fullPath, file_get_contents($file->getRealPath()));
+                return ['path' => $fullPath, 'disk' => 'r2'];
             }
         } catch (Throwable $e) {
-            Log::warning('Fallback simpan bukti scan ke disk public: ' . $e->getMessage(), [
+            Log::warning('Fallback simpan bukti scan dari disk r2 ke public: ' . $e->getMessage(), [
                 'procurement_id' => $procurementId,
                 'file'           => $fullPath,
             ]);
@@ -970,7 +970,7 @@ class VendorComparisonController extends Controller
         Storage::disk('public')->putFileAs($folder, $file, $filename);
         return ['path' => $fullPath, 'disk' => 'public'];
     }
-
+    
     public function selectVendor(ProcurementRequest $procurement, ProcurementVendor $vendor)
     {
         $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
