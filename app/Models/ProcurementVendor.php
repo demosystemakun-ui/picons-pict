@@ -14,6 +14,10 @@ class ProcurementVendor extends Model
         'payment_method',
         'payment_bank',
         'estimated_delivery',
+        'rating_star',
+        'sold_count',
+        'review_count',
+        'saw_score',
         'product_url',
         'notes',
 
@@ -32,6 +36,10 @@ class ProcurementVendor extends Model
     ];
 
     protected $casts = [
+        'rating_star'       => 'decimal:1',
+        'sold_count'        => 'integer',
+        'review_count'      => 'integer',
+        'saw_score'         => 'decimal:4',
         'subtotal'          => 'decimal:2',
         'shipping_cost'     => 'decimal:2',
         'discount_voucher'  => 'decimal:2',
@@ -98,6 +106,10 @@ class ProcurementVendor extends Model
 
     public function getSawRatingAttribute(): float
     {
+        if (is_numeric($this->rating_star) && (float) $this->rating_star > 0) {
+            return min(max((float) $this->rating_star, 0.0), 5.0);
+        }
+
         $master = $this->matchedMasterVendor();
 
         if ($master && is_numeric($master->rating) && (float) $master->rating > 0) {
