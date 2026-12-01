@@ -16,9 +16,11 @@ class ConsumableRequestController extends Controller
 {
     private function isAdminUser($user): bool
     {
-        return $user->hasRole('Super Admin')
+        return $user && (
+            $user->hasRole('Super Admin')
             || $user->hasRole('Admin Utama')
-            || $user->hasRole('Admin Departemen');
+            || $user->hasRole('Admin Departemen')
+        );
     }
 
     public function index(Request $request)
@@ -101,6 +103,32 @@ class ConsumableRequestController extends Controller
         ];
     }
 
+    private function buildSpecsString(array $itemData): ?string
+    {
+        if (!empty($itemData['spec_labels']) && is_array($itemData['spec_labels'])) {
+            $values = is_array($itemData['spec_values'] ?? null) ? $itemData['spec_values'] : [];
+            $lines = [];
+
+            foreach ($itemData['spec_labels'] as $idx => $label) {
+                $cleanLabel = trim((string) $label);
+                $cleanVal = trim((string) ($values[$idx] ?? ''));
+
+                if ($cleanLabel !== '' && $cleanVal !== '') {
+                    $lines[] = "{$cleanLabel}: {$cleanVal}";
+                } elseif ($cleanVal !== '') {
+                    $lines[] = $cleanVal;
+                }
+            }
+
+            if (!empty($lines)) {
+                return implode("\n", $lines);
+            }
+        }
+
+        $rawSpecs = trim((string) ($itemData['specs'] ?? ''));
+        return $rawSpecs !== '' ? $rawSpecs : null;
+    }
+
     public function store(Request $request)
     {
         $validated = $request->validate([
@@ -118,6 +146,8 @@ class ConsumableRequestController extends Controller
             'items.*.model'         => 'nullable|string|max:255',
             'items.*.capacity'      => 'nullable|string|max:255',
             'items.*.specs'         => 'nullable|string',
+            'items.*.spec_labels'   => 'nullable|array',
+            'items.*.spec_values'   => 'nullable|array',
             'items.*.purpose_1'     => 'required|string',
             'items.*.purpose_2'     => 'required|string',
             'items.*.purpose_3'     => 'required|string',
@@ -153,7 +183,7 @@ class ConsumableRequestController extends Controller
                         'type'      => $itemData['type'] ?? null,
                         'model'     => $itemData['model'] ?? null,
                         'capacity'  => $itemData['capacity'] ?? null,
-                        'specs'     => $itemData['specs'] ?? null,
+                        'specs'     => $this->buildSpecsString($itemData),
                         'purpose_1' => $itemData['purpose_1'],
                         'purpose_2' => $itemData['purpose_2'],
                         'purpose_3' => $itemData['purpose_3'],
@@ -266,6 +296,8 @@ class ConsumableRequestController extends Controller
             'items.*.model'             => 'nullable|string|max:255',
             'items.*.capacity'          => 'nullable|string|max:255',
             'items.*.specs'             => 'nullable|string',
+            'items.*.spec_labels'       => 'nullable|array',
+            'items.*.spec_values'       => 'nullable|array',
             'items.*.purpose_1'         => 'required|string',
             'items.*.purpose_2'         => 'required|string',
             'items.*.purpose_3'         => 'required|string',
@@ -314,7 +346,7 @@ class ConsumableRequestController extends Controller
                         'type'      => $itemData['type'] ?? null,
                         'model'     => $itemData['model'] ?? null,
                         'capacity'  => $itemData['capacity'] ?? null,
-                        'specs'     => $itemData['specs'] ?? null,
+                        'specs'     => $this->buildSpecsString($itemData),
                         'purpose_1' => $itemData['purpose_1'],
                         'purpose_2' => $itemData['purpose_2'],
                         'purpose_3' => $itemData['purpose_3'],

@@ -1,33 +1,39 @@
 {{-- resources/views/consumable-requests/_form.blade.php --}}
 @php
-    $isEdit = isset($consumableRequest) && $consumableRequest->exists;
+    $isEdit = isset($consumableRequest) && !empty($consumableRequest->id);
     $signerList = collect($signers ?? []);
-    $isAdminRole = auth()->user()->hasRole('Super Admin')
-        || auth()->user()->hasRole('Admin Utama')
-        || auth()->user()->hasRole('Admin Departemen');
+    $authUser = auth()->user();
+    $isAdminRole = $authUser && (
+        $authUser->hasRole('Super Admin')
+        || $authUser->hasRole('Admin Utama')
+        || $authUser->hasRole('Admin Departemen')
+    );
 
-    $defaultDate = $isEdit && $consumableRequest->date
-        ? \Carbon\Carbon::parse($consumableRequest->date)->format('Y-m-d')
-        : date('Y-m-d');
+    $defaultDate = old('date');
+    if (!$defaultDate) {
+        $defaultDate = ($isEdit && !empty($consumableRequest->date))
+            ? \Carbon\Carbon::parse($consumableRequest->date)->format('Y-m-d')
+            : date('Y-m-d');
+    }
 
     $defaultDepartment = old(
         'department',
         $isEdit
-            ? (optional($consumableRequest->user)->department->name ?? '')
-            : (!$isAdminRole ? (auth()->user()->department->name ?? '-') : '')
+            ? (optional(optional($consumableRequest->user)->department)->name ?? '')
+            : (!$isAdminRole ? (optional($authUser->department)->name ?? '-') : '')
     );
 
     $defaultRequestBy = old(
         'request_by',
         $isEdit
             ? ($consumableRequest->request_by ?? '')
-            : (!$isAdminRole ? auth()->user()->name : '')
+            : (!$isAdminRole ? ($authUser->name ?? '') : '')
     );
 
     $initialItems = old('items');
     if (!is_array($initialItems)) {
         $initialItems = $isEdit
-            ? $consumableRequest->items->map(function ($item) {
+            ? ($consumableRequest->items ?? collect())->map(function ($item) {
                 return [
                     'item_name'        => $item->item_name ?? '',
                     'brand'            => $item->brand ?? '',
@@ -36,8 +42,7 @@
                     'capacity'         => $item->capacity ?? '',
                     'specs'            => $item->specs ?? '',
                     'purpose_1'        => $item->purpose_1 ?? '',
-                    'purpose_2'        => $item->purpose_3 ?? $item->purpose_2 ?? '',
-                    'purpose_2_actual' => $item->purpose_2 ?? '',
+                    'purpose_2'        => $item->purpose_2 ?? '',
                     'purpose_3'        => $item->purpose_3 ?? '',
                     'quantity'         => $item->quantity ?? $item->quantity_requested ?? 1,
                     'unit'             => $item->unit ?? 'Pcs',
@@ -46,6 +51,9 @@
             })->values()->all()
             : [];
     }
+
+    $defaultApprovedBy = old('approved_by', $isEdit ? ($consumableRequest->approved_by ?? '') : '');
+    $defaultVerifiedBy = old('verified_by', $isEdit ? ($consumableRequest->verified_by ?? '') : '');
 @endphp
 
 <script>
@@ -90,7 +98,7 @@
                     <input type="date"
                            id="date"
                            name="date"
-                           value="{{ old('date', $defaultDate) }}"
+                           value="{{ $defaultDate }}"
                            required
                            class="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
                 </div>
@@ -101,7 +109,7 @@
                     <input type="text"
                            id="subject"
                            name="subject"
-                           value="{{ old('subject', $isEdit ? $consumableRequest->subject : '') }}"
+                           value="{{ old('subject', $isEdit ? ($consumableRequest->subject ?? '') : '') }}"
                            required
                            placeholder="e.g. Power Tools for Operation Need"
                            class="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
@@ -149,7 +157,7 @@
                 <input type="text"
                        id="general_note"
                        name="general_note"
-                       value="{{ old('general_note', $isEdit ? $consumableRequest->general_note : '') }}"
+                       value="{{ old('general_note', $isEdit ? ($consumableRequest->general_note ?? '') : '') }}"
                        placeholder="e.g. Request to Elsa"
                        class="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
             </div>
@@ -186,9 +194,14 @@
                             class="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
                         <option value="">— Select Department —</option>
                         @foreach(($departments ?? []) as $dept)
-                            <option value="{{ $dept }}" {{ $defaultDepartment == $dept ? 'selected' : '' }}>
-                                {{ $dept }}
-                            </option>
+                            @php
+                                $deptName = is_object($dept) ? ($dept->name ?? '') : (string) $dept;
+                            @endphp
+                            @if($deptName !== '')
+                                <option value="{{ $deptName }}" {{ $defaultDepartment === $deptName ? 'selected' : '' }}>
+                                    {{ $deptName }}
+                                </option>
+                            @endif
                         @endforeach
                     </select>
                 @endif
@@ -215,13 +228,16 @@
                             <option value="">— Select from Master Signers —</option>
                             @foreach($signerList as $signer)
                                 @php
+                                    $signerName = $signer->name ?? '';
                                     $signerTitle = $signer->position ?? $signer->title ?? $signer->role ?? '';
-                                    $label = $signer->name . ($signerTitle ? ' — ' . $signerTitle : '');
+                                    $label = $signerName . ($signerTitle ? ' — ' . $signerTitle : '');
                                 @endphp
-                                <option value="{{ $signer->name }}"
-                                        {{ $defaultRequestBy === $signer->name ? 'selected' : '' }}>
-                                    {{ $label }}
-                                </option>
+                                @if($signerName !== '')
+                                    <option value="{{ $signerName }}"
+                                            {{ $defaultRequestBy === $signerName ? 'selected' : '' }}>
+                                        {{ $label }}
+                                    </option>
+                                @endif
                             @endforeach
                         </select>
 
@@ -236,9 +252,6 @@
                 </div>
 
                 {{-- Approved By --}}
-                @php
-                    $defaultApprovedBy = old('approved_by', $isEdit ? ($consumableRequest->approved_by ?? '') : '');
-                @endphp
                 <div class="space-y-2">
                     <label for="approved_by" class="block text-xs font-medium text-gray-700 dark:text-gray-300">
                         Approved By
@@ -250,13 +263,16 @@
                         <option value="">— Select from Master Signers —</option>
                         @foreach($signerList as $signer)
                             @php
+                                $signerName = $signer->name ?? '';
                                 $signerTitle = $signer->position ?? $signer->title ?? $signer->role ?? '';
-                                $label = $signer->name . ($signerTitle ? ' — ' . $signerTitle : '');
+                                $label = $signerName . ($signerTitle ? ' — ' . $signerTitle : '');
                             @endphp
-                            <option value="{{ $signer->name }}"
-                                    {{ $defaultApprovedBy === $signer->name ? 'selected' : '' }}>
-                                {{ $label }}
-                            </option>
+                            @if($signerName !== '')
+                                <option value="{{ $signerName }}"
+                                        {{ $defaultApprovedBy === $signerName ? 'selected' : '' }}>
+                                    {{ $label }}
+                                </option>
+                            @endif
                         @endforeach
                     </select>
 
@@ -269,9 +285,6 @@
                 </div>
 
                 {{-- Verified By --}}
-                @php
-                    $defaultVerifiedBy = old('verified_by', $isEdit ? ($consumableRequest->verified_by ?? '') : '');
-                @endphp
                 <div class="space-y-2">
                     <label for="verified_by" class="block text-xs font-medium text-gray-700 dark:text-gray-300">
                         Verified By
@@ -283,13 +296,16 @@
                         <option value="">— Select from Master Signers —</option>
                         @foreach($signerList as $signer)
                             @php
+                                $signerName = $signer->name ?? '';
                                 $signerTitle = $signer->position ?? $signer->title ?? $signer->role ?? '';
-                                $label = $signer->name . ($signerTitle ? ' — ' . $signerTitle : '');
+                                $label = $signerName . ($signerTitle ? ' — ' . $signerTitle : '');
                             @endphp
-                            <option value="{{ $signer->name }}"
-                                    {{ $defaultVerifiedBy === $signer->name ? 'selected' : '' }}>
-                                {{ $label }}
-                            </option>
+                            @if($signerName !== '')
+                                <option value="{{ $signerName }}"
+                                        {{ $defaultVerifiedBy === $signerName ? 'selected' : '' }}>
+                                    {{ $label }}
+                                </option>
+                            @endif
                         @endforeach
                     </select>
 

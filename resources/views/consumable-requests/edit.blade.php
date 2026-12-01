@@ -72,7 +72,7 @@ function addSpecRow(btn, label = '', value = '') {
         return `<option value="${escapeHtmlAttr(opt)}" ${selected}>${escapeHtmlAttr(opt)}</option>`;
     }).join('');
 
-    const isCustom = label && !SPEC_LABELS.includes(label) && label !== '';
+    const isCustom = Boolean(label) && !SPEC_LABELS.includes(label);
 
     const row = document.createElement('div');
     row.className = 'spec-row flex flex-col sm:flex-row sm:items-center gap-2';
@@ -189,9 +189,10 @@ function addItemRow(data = null) {
     const quantity = data ? (data.quantity ?? 1) : 1;
     const unit = data ? (data.unit ?? 'Pcs') : 'Pcs';
     const purpose1 = data ? (data.purpose_1 ?? '') : '';
-    const purpose2 = data ? (data.purpose_2_actual ?? data.purpose_2 ?? '') : '';
+    const purpose2 = data ? (data.purpose_2 ?? '') : '';
     const purpose3 = data ? (data.purpose_3 ?? '') : '';
     const existingPicture = data ? (data.existing_picture ?? '') : '';
+    const uploadLabel = existingPicture ? 'Replace / Upload' : 'Upload';
 
     const div = document.createElement('div');
     div.className = 'item-card bg-gray-50/50 dark:bg-gray-900/30 rounded-xl border border-gray-200 dark:border-gray-700 p-3 sm:p-4 relative';
@@ -284,7 +285,7 @@ function addItemRow(data = null) {
                         </svg>
                         <div class="text-[10px] text-gray-600 dark:text-gray-400">
                             <label class="relative cursor-pointer font-medium text-primary-600 dark:text-primary-400 hover:underline">
-                                <span>{{ $isEdit ? 'Replace / Upload' : 'Upload' }}</span>
+                                <span>${escapeHtmlAttr(uploadLabel)}</span>
                                 <input type="file" name="items[${currentIdx}][picture]" accept="image/*" class="sr-only">
                             </label>
                         </div>
