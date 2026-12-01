@@ -42,6 +42,9 @@ class VendorComparisonController extends Controller
         if (method_exists($procurement, 'attachments')) {
             $relations[] = 'attachments';
         }
+        if (method_exists($procurement, 'items')) {
+            $relations[] = 'items';
+        }
 
         $procurement->load($relations);
 
@@ -544,98 +547,109 @@ class VendorComparisonController extends Controller
                         : ucfirst($mode);
                 }
 
-                $aiCriteria  = $this->extractCriteriaFromAiEntry($item);
-                $ratingStar  = $aiCriteria['rating_star'];
-                $soldCount   = $aiCriteria['sold_count'];
-                $reviewCount = $aiCriteria['review_count'];
-                $estDelivery = $aiCriteria['estimated_delivery'];
+                $entryCriteria = $this->extractCriteriaFromAiEntry($item);
+                $entryShipping = (float) ($item['shipping_cost'] ?? 0);
+                $entryDiscount = (float) ($item['discount_voucher'] ?? 0);
 
                 if (!isset($groupedVendors[$vendorKey])) {
                     $groupedVendors[$vendorKey] = [
                         'vendor_name'        => $displayVendorName,
                         'marketplace'        => $displayMarketplace,
+                        'raw_items'          => [],
                         'items'              => [],
                         'shipping_cost'      => 0.0,
                         'discount_voucher'   => 0.0,
                         'tax_ppn'            => 0.0,
-                        'rating_star'        => $ratingStar,
-                        'sold_count'         => $soldCount,
-                        'review_count'       => $reviewCount,
-                        'estimated_delivery' => $estDelivery !== '' ? $estDelivery : null,
+                        'rating_star'        => $entryCriteria['rating_star'],
+                        'sold_count'         => $entryCriteria['sold_count'],
+                        'review_count'       => $entryCriteria['review_count'],
+                        'estimated_delivery' => $entryCriteria['estimated_delivery'] !== '' ? $entryCriteria['estimated_delivery'] : null,
                     ];
-                } else {
-                    if ($ratingStar > 0 && $ratingStar > $groupedVendors[$vendorKey]['rating_star']) {
-                        $groupedVendors[$vendorKey]['rating_star'] = $ratingStar;
-                    }
-                    if ($soldCount > $groupedVendors[$vendorKey]['sold_count']) {
-                        $groupedVendors[$vendorKey]['sold_count'] = $soldCount;
-                    }
-                    if ($reviewCount > $groupedVendors[$vendorKey]['review_count']) {
-                        $groupedVendors[$vendorKey]['review_count'] = $reviewCount;
-                    }
-                    if (empty($groupedVendors[$vendorKey]['estimated_delivery']) && $estDelivery !== '') {
-                        $groupedVendors[$vendorKey]['estimated_delivery'] = $estDelivery;
-                    }
                 }
 
                 if (!empty($item['items']) && is_array($item['items'])) {
                     foreach ($item['items'] as $it) {
-                        $qty = (float) ($it['quantity'] ?? 1);
-                        $unitPrice = (float) ($it['unit_price'] ?? 0);
-                        $subtotal = isset($it['subtotal']) && is_numeric($it['subtotal'])
+                        $productName = trim((string) ($it['product_name'] ?? '-'));
+                        if ($productName === '' || $this->isNonProductAddOn($productName)) {
+                            continue;
+                        }
+
+                        $qty       = max((float) ($it['quantity'] ?? 1), 1.0);
+                        $unitPrice = isset($it['unit_price']) && is_numeric($it['unit_price']) && (float) $it['unit_price'] > 0
+                            ? (float) $it['unit_price']
+                            : (isset($it['subtotal']) && is_numeric($it['subtotal']) ? ((float) $it['subtotal'] / $qty) : 0.0);
+                        $subtotal  = isset($it['subtotal']) && is_numeric($it['subtotal']) && (float) $it['subtotal'] > 0
                             ? (float) $it['subtotal']
                             : ($qty * $unitPrice);
 
                         $itemCriteria = $this->extractCriteriaFromAiEntry($it);
-                        if ($itemCriteria['rating_star'] > $groupedVendors[$vendorKey]['rating_star']) {
-                            $groupedVendors[$vendorKey]['rating_star'] = $itemCriteria['rating_star'];
-                        }
-                        if ($itemCriteria['sold_count'] > $groupedVendors[$vendorKey]['sold_count']) {
-                            $groupedVendors[$vendorKey]['sold_count'] = $itemCriteria['sold_count'];
-                        }
-                        if ($itemCriteria['review_count'] > $groupedVendors[$vendorKey]['review_count']) {
-                            $groupedVendors[$vendorKey]['review_count'] = $itemCriteria['review_count'];
-                        }
-                        if (empty($groupedVendors[$vendorKey]['estimated_delivery']) && $itemCriteria['estimated_delivery'] !== '') {
-                            $groupedVendors[$vendorKey]['estimated_delivery'] = $itemCriteria['estimated_delivery'];
-                        }
 
-                        $normalizedItem = [
-                            'product_name' => $it['product_name'] ?? '-',
-                            'variant'      => $it['variant']      ?? null,
-                            'sku'          => $it['sku']          ?? null,
-                            'image_url'    => $it['image_url']    ?? null,
-                            'quantity'     => $qty,
-                            'unit_price'   => $unitPrice,
-                            'subtotal'     => $subtotal,
-                            'stock_status' => $it['stock_status'] ?? null,
-                            'weight'       => $this->parseWeightValue($it['weight'] ?? null),
+                        $itemRating  = $itemCriteria['rating_star'] > 0 ? $itemCriteria['rating_star'] : $entryCriteria['rating_star'];
+                        $itemSold    = $itemCriteria['sold_count'] > 0 ? $itemCriteria['sold_count'] : $entryCriteria['sold_count'];
+                        $itemReviews = $itemCriteria['review_count'] > 0 ? $itemCriteria['review_count'] : $entryCriteria['review_count'];
+                        $itemEstDel  = $itemCriteria['estimated_delivery'] !== '' ? $itemCriteria['estimated_delivery'] : $entryCriteria['estimated_delivery'];
+
+                        $groupedVendors[$vendorKey]['raw_items'][] = [
+                            'product_name'       => $productName,
+                            'variant'            => $it['variant'] ?? null,
+                            'sku'                => $it['sku'] ?? null,
+                            'image_url'          => $it['image_url'] ?? null,
+                            'quantity'           => $qty,
+                            'unit_price'         => $unitPrice,
+                            'subtotal'           => $subtotal,
+                            'shipping_cost'      => isset($it['shipping_cost']) && is_numeric($it['shipping_cost']) ? (float) $it['shipping_cost'] : $entryShipping,
+                            'discount_voucher'   => isset($it['discount_voucher']) && is_numeric($it['discount_voucher']) ? (float) $it['discount_voucher'] : $entryDiscount,
+                            'estimated_delivery' => $itemEstDel !== '' ? $itemEstDel : null,
+                            'rating_star'        => $itemRating,
+                            'sold_count'         => $itemSold,
+                            'review_count'       => $itemReviews,
+                            'stock_status'       => $it['stock_status'] ?? null,
+                            'weight'             => $this->parseWeightValue($it['weight'] ?? null),
                         ];
-
-                        $exists = false;
-                        foreach ($groupedVendors[$vendorKey]['items'] as &$existingItem) {
-                            $isSameSku  = !empty($normalizedItem['sku']) && $existingItem['sku'] === $normalizedItem['sku'];
-                            $isSameName = empty($normalizedItem['sku']) && strtolower($existingItem['product_name']) === strtolower($normalizedItem['product_name']);
-
-                            if ($isSameSku || $isSameName) {
-                                $existingItem['quantity'] += $normalizedItem['quantity'];
-                                $existingItem['subtotal'] += $normalizedItem['subtotal'];
-                                $exists = true;
-                                break;
-                            }
-                        }
-                        unset($existingItem);
-
-                        if (!$exists) {
-                            $groupedVendors[$vendorKey]['items'][] = $normalizedItem;
-                        }
                     }
                 }
 
-                $groupedVendors[$vendorKey]['shipping_cost']    += (float) ($item['shipping_cost'] ?? 0);
-                $groupedVendors[$vendorKey]['discount_voucher'] += (float) ($item['discount_voucher'] ?? 0);
+                $groupedVendors[$vendorKey]['shipping_cost']    += $entryShipping;
+                $groupedVendors[$vendorKey]['discount_voucher'] += $entryDiscount;
                 $groupedVendors[$vendorKey]['tax_ppn']          += (float) ($item['tax_ppn'] ?? 0);
             }
+
+            // TAHAP 1 (dalam 1 kali scan): seleksi 1 opsi produk terbaik per jenis/kategori produk dengan SAW
+            foreach ($groupedVendors as $vendorKey => &$vData) {
+                $selectedItems = $this->selectBestItemsPerCategoryWithSaw($procurement, $vData['raw_items']);
+
+                $mergedItems = [];
+                foreach ($selectedItems as $selItem) {
+                    $exists = false;
+                    foreach ($mergedItems as &$mItem) {
+                        $sameSku  = !empty($selItem['sku']) && $mItem['sku'] === $selItem['sku'];
+                        $sameName = empty($selItem['sku']) && strtolower($mItem['product_name']) === strtolower($selItem['product_name']);
+                        if ($sameSku || $sameName) {
+                            $mItem['quantity'] += $selItem['quantity'];
+                            $mItem['subtotal'] += $selItem['subtotal'];
+                            $exists = true;
+                            break;
+                        }
+                    }
+                    unset($mItem);
+
+                    if (!$exists) {
+                        $mergedItems[] = $selItem;
+                    }
+                }
+
+                $vData['items'] = $mergedItems;
+
+                // Perbarui kriteria vendor dari item terpilih saja
+                $vData['rating_star']        = (float) collect($mergedItems)->max('rating_star');
+                $vData['sold_count']         = (int) collect($mergedItems)->max('sold_count');
+                $vData['review_count']       = (int) collect($mergedItems)->max('review_count');
+                $firstEstDelivery            = collect($mergedItems)->pluck('estimated_delivery')->filter()->first();
+                if (!empty($firstEstDelivery)) {
+                    $vData['estimated_delivery'] = $firstEstDelivery;
+                }
+            }
+            unset($vData);
 
             $hasAttachmentTypeCol = Schema::hasTable('procurement_comparison_attachments')
                 && Schema::hasColumn('procurement_comparison_attachments', 'attachment_type');
@@ -705,7 +719,7 @@ class VendorComparisonController extends Controller
                         'total_price'      => $newTotalBeforeTax + $existingVendor->tax_ppn,
                     ];
 
-                    if (empty($existingVendor->estimated_delivery) && !empty($data['estimated_delivery'])) {
+                    if (!empty($data['estimated_delivery'])) {
                         $updatePayload['estimated_delivery'] = $data['estimated_delivery'];
                     }
 
@@ -765,6 +779,7 @@ class VendorComparisonController extends Controller
                 }
             }
 
+            // TAHAP 2: evaluasi pemenang antarvendor berdasarkan total_price termurah (tie-breaker: saw_score tertinggi)
             $this->autoPickWinner($procurement);
 
             DB::commit();
@@ -788,6 +803,165 @@ class VendorComparisonController extends Controller
 
             return back()->with('error', 'Failed to scan screenshot: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * TAHAP 1: Dalam 1 kali scan, kelompokkan kandidat item berdasarkan jenis/kategori produk.
+     * Jika terdapat > 1 opsi untuk jenis produk yang sama dalam 1 scan, pilih 1 opsi terbaik dengan SAW.
+     */
+    private function selectBestItemsPerCategoryWithSaw(ProcurementRequest $procurement, array $candidates): array
+    {
+        if (empty($candidates)) {
+            return [];
+        }
+
+        $prRequirements = [];
+        if (method_exists($procurement, 'items') && $procurement->relationLoaded('items')) {
+            $prRequirements = $procurement->items->map(function ($prItem) {
+                $name = (string) ($prItem->item_name ?? $prItem->product_name ?? $prItem->name ?? '');
+                return [
+                    'key'      => 'pr_' . $prItem->id,
+                    'tokens'   => $this->tokenizeProductName($name),
+                    'category' => $this->detectProductCategory($name),
+                ];
+            })->all();
+        }
+
+        $groups = [];
+        foreach ($candidates as $idx => $cand) {
+            $groupKey = $this->resolveProductGroupKey($cand['product_name'], $idx, $prRequirements);
+            $groups[$groupKey][] = $cand;
+        }
+
+        $weights = [
+            'c1' => 0.25, // Harga satuan/subtotal (Cost)
+            'c2' => 0.10, // Ongkir (Cost)
+            'c3' => 0.10, // Diskon (Benefit)
+            'c4' => 0.15, // Estimasi hari kirim (Cost)
+            'c5' => 0.15, // Rating bintang (Benefit)
+            'c6' => 0.15, // Terjual (Benefit)
+            'c7' => 0.10, // Penilaian/ulasan (Benefit)
+        ];
+
+        $selected = [];
+
+        foreach ($groups as $options) {
+            if (count($options) === 1) {
+                $selected[] = $options[0];
+                continue;
+            }
+
+            $rows = [];
+            foreach ($options as $i => $opt) {
+                $price = (float) ($opt['unit_price'] > 0 ? $opt['unit_price'] : $opt['subtotal']);
+                $rows[$i] = [
+                    'c1' => max($price, 0.0),
+                    'c2' => max((float) ($opt['shipping_cost'] ?? 0), 0.0),
+                    'c3' => max((float) ($opt['discount_voucher'] ?? 0), 0.0),
+                    'c4' => $this->extractDeliveryDays($opt['estimated_delivery'] ?? null),
+                    'c5' => max((float) ($opt['rating_star'] ?? 0), 0.0),
+                    'c6' => max((float) ($opt['sold_count'] ?? 0), 0.0),
+                    'c7' => max((float) ($opt['review_count'] ?? 0), 0.0),
+                ];
+            }
+
+            $minC1 = collect($rows)->pluck('c1')->filter(fn ($v) => $v > 0)->min() ?? 0.0;
+            $minC2 = collect($rows)->pluck('c2')->filter(fn ($v) => $v > 0)->min() ?? 0.0;
+            $maxC3 = (float) collect($rows)->pluck('c3')->max();
+            $minC4 = collect($rows)->pluck('c4')->filter(fn ($v) => $v > 0)->min() ?? 0.0;
+            $maxC5 = (float) collect($rows)->pluck('c5')->max();
+            $maxC6 = (float) collect($rows)->pluck('c6')->max();
+            $maxC7 = (float) collect($rows)->pluck('c7')->max();
+
+            $bestIdx   = 0;
+            $bestScore = -1.0;
+
+            foreach ($rows as $i => $r) {
+                $norm1 = ($r['c1'] > 0 && $minC1 > 0) ? ($minC1 / $r['c1']) : 0.0;
+                $norm2 = $r['c2'] <= 0 ? 1.0 : ($minC2 > 0 ? ($minC2 / $r['c2']) : 0.0);
+                $norm3 = $maxC3 > 0 ? ($r['c3'] / $maxC3) : 1.0;
+                $norm4 = $r['c4'] <= 0 ? 1.0 : ($minC4 > 0 ? ($minC4 / $r['c4']) : 0.0);
+                $norm5 = $maxC5 > 0 ? ($r['c5'] / $maxC5) : 1.0;
+                $norm6 = $maxC6 > 0 ? ($r['c6'] / $maxC6) : 1.0;
+                $norm7 = $maxC7 > 0 ? ($r['c7'] / $maxC7) : 1.0;
+
+                $score = ($weights['c1'] * $norm1)
+                    + ($weights['c2'] * $norm2)
+                    + ($weights['c3'] * $norm3)
+                    + ($weights['c4'] * $norm4)
+                    + ($weights['c5'] * $norm5)
+                    + ($weights['c6'] * $norm6)
+                    + ($weights['c7'] * $norm7);
+
+                if ($score > $bestScore) {
+                    $bestScore = $score;
+                    $bestIdx   = $i;
+                }
+            }
+
+            $selected[] = $options[$bestIdx];
+        }
+
+        return $selected;
+    }
+
+    private function resolveProductGroupKey(string $productName, int $fallbackIndex, array $prRequirements): string
+    {
+        $tokens = $this->tokenizeProductName($productName);
+
+        foreach ($prRequirements as $req) {
+            if (!empty($req['tokens']) && count(array_intersect($tokens, $req['tokens'])) > 0) {
+                return $req['key'];
+            }
+        }
+
+        $category = $this->detectProductCategory($productName);
+        if ($category !== null) {
+            return 'cat_' . $category;
+        }
+
+        return 'item_' . $fallbackIndex;
+    }
+
+    private function detectProductCategory(string $name): ?string
+    {
+        $lower = strtolower($name);
+
+        $categories = [
+            'meja'    => ['meja', 'desk', 'table', 'lesehan'],
+            'kursi'   => ['kursi', 'chair', 'stool'],
+            'printer' => ['printer', 'ecotank', 'ink tank', 'tinta'],
+            'laptop'  => ['laptop', 'notebook', 'macbook'],
+            'monitor' => ['monitor', 'display', 'screen'],
+            'buku'    => ['buku', 'book', 'notebook', 'agenda'],
+            'pulpen'  => ['pulpen', 'bolpoin', 'pen', 'ballpoint', 'spidol', 'pensil'],
+            'tas'     => ['tas', 'backpack', 'ransel', 'bag'],
+            'kertas'  => ['kertas', 'hvs', 'paper', 'a4', 'f4'],
+        ];
+
+        foreach ($categories as $cat => $keywords) {
+            foreach ($keywords as $kw) {
+                if (str_contains($lower, $kw)) {
+                    return $cat;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function tokenizeProductName(string $name): array
+    {
+        $clean = preg_replace('/[^a-z0-9\s]/i', ' ', strtolower($name));
+        $parts = preg_split('/\s+/', trim((string) $clean), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        $stopWords = ['dan', 'untuk', 'dengan', 'yang', 'di', 'ke', 'dari', 'pcs', 'unit', 'set', 'garansi', 'resmi', 'ori', 'original'];
+        return array_values(array_filter($parts, fn ($w) => strlen($w) >= 3 && !in_array($w, $stopWords, true)));
+    }
+
+    private function isNonProductAddOn(string $name): bool
+    {
+        return (bool) preg_match('/^(proteksi\b|asuransi\b|biaya\s+layanan\b|biaya\s+penanganan\b|ongkos\s+kirim\b)/i', trim($name));
     }
 
     public function store(Request $request, ProcurementRequest $procurement)
@@ -1343,18 +1517,15 @@ class VendorComparisonController extends Controller
         $reviews = (int) ($incoming['review_count'] ?? 0);
 
         if (Schema::hasColumn('procurement_vendors', 'rating_star')) {
-            $prev = (float) ($existingVendor?->rating_star ?? 0);
-            $payload['rating_star'] = max($prev, $rating);
+            $payload['rating_star'] = $rating > 0 ? $rating : (float) ($existingVendor?->rating_star ?? 0);
         }
 
         if (Schema::hasColumn('procurement_vendors', 'sold_count')) {
-            $prev = (int) ($existingVendor?->sold_count ?? 0);
-            $payload['sold_count'] = max($prev, $sold);
+            $payload['sold_count'] = $sold > 0 ? $sold : (int) ($existingVendor?->sold_count ?? 0);
         }
 
         if (Schema::hasColumn('procurement_vendors', 'review_count')) {
-            $prev = (int) ($existingVendor?->review_count ?? 0);
-            $payload['review_count'] = max($prev, $reviews);
+            $payload['review_count'] = $reviews > 0 ? $reviews : (int) ($existingVendor?->review_count ?? 0);
         }
     }
 
