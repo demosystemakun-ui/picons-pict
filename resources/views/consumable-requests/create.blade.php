@@ -20,6 +20,32 @@ const SPEC_LABELS = [
     'Color', 'Power', 'Capacity', 'Size', 'Type',
 ];
 
+function syncSignerInput(selectEl, targetInputId) {
+    const inputEl = document.getElementById(targetInputId);
+    if (!inputEl) return;
+
+    if (selectEl.value) {
+        inputEl.value = selectEl.value;
+    }
+}
+
+function initSignerSync() {
+    ['request_by', 'approved_by', 'verified_by'].forEach((fieldId) => {
+        const inputEl = document.getElementById(fieldId);
+        const selectEl = document.getElementById(`${fieldId}_select`);
+        if (!inputEl || !selectEl) return;
+
+        inputEl.addEventListener('input', function () {
+            const matched = Array.from(selectEl.options).some(
+                (opt) => opt.value !== '' && opt.value === inputEl.value
+            );
+            if (!matched) {
+                selectEl.value = '';
+            }
+        });
+    });
+}
+
 function initConsumableForm() {
     itemIndex = 0;
     const container = document.getElementById('itemsContainer');
@@ -270,6 +296,7 @@ function removeItemRow(btn) {
 
 document.addEventListener('DOMContentLoaded', function () {
     initConsumableForm();
+    initSignerSync();
 });
 </script>
 @endpush

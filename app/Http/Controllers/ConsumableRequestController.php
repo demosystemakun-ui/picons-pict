@@ -4,15 +4,17 @@ namespace App\Http\Controllers;
 
 use App\Models\ConsumableRequest;
 use App\Models\Department;
+use App\Models\Signer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 class ConsumableRequestController extends Controller
 {
- public function index(Request $request)
+    public function index(Request $request)
     {
         $user = auth()->user();
 
@@ -74,8 +76,21 @@ class ConsumableRequestController extends Controller
 
     private function formData(): array
     {
+        $signers = collect();
+
+        if (class_exists(Signer::class) && Schema::hasTable('signers')) {
+            $signers = Signer::query()
+                ->when(
+                    Schema::hasColumn('signers', 'is_active'),
+                    fn ($q) => $q->where('is_active', true)
+                )
+                ->orderBy('name')
+                ->get();
+        }
+
         return [
             'departments' => Department::orderBy('name')->pluck('name'),
+            'signers'     => $signers,
         ];
     }
 
@@ -202,7 +217,11 @@ class ConsumableRequestController extends Controller
         }
 
         $consumableRequest->load('items');
-        return view('consumable-requests.edit', compact('consumableRequest'));
+
+        return view('consumable-requests.edit', array_merge(
+            ['consumableRequest' => $consumableRequest],
+            $this->formData()
+        ));
     }
 
     public function update(Request $request, ConsumableRequest $consumableRequest)
@@ -406,7 +425,6 @@ class ConsumableRequestController extends Controller
     {
         $user = auth()->user();
 
-        // Jika Super Admin atau Admin Utama membuka halaman ini, tampilkan semua request (index)
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
             $requests = ConsumableRequest::with(['items', 'user'])
                 ->latest()
