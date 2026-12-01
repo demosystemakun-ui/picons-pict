@@ -465,14 +465,17 @@ class VendorComparisonController extends Controller
             'attachment_types'   => 'nullable|array',
             'attachment_types.*' => 'nullable|in:invoice,product',
             'default_type'       => 'nullable|in:invoice,product',
+            'attachment_type'    => 'nullable|in:invoice,product',
         ]);
 
         $attachmentTypes = $request->input('attachment_types', []);
-        $defaultType     = $request->input('default_type');
+        $defaultType     = $request->input('default_type') ?: $request->input('attachment_type');
+        $uploadedFiles   = $request->file('screenshots');
+        $totalFiles      = count($uploadedFiles);
 
         $savedAttachments = [];
 
-        foreach ($request->file('screenshots') as $order => $file) {
+        foreach ($uploadedFiles as $order => $file) {
             $ext      = $file->getClientOriginalExtension() ?: 'jpg';
             $filename = time() . '_' . ($order + 1) . '_' . uniqid() . '.' . $ext;
             $folder   = 'comparison_evidence/' . $procurement->id . '/' . date('Y/m');
@@ -480,9 +483,23 @@ class VendorComparisonController extends Controller
 
             $stored = $this->storeEvidenceFile($file, $folder, $filename, $fullPath, $procurement->id);
 
-            $detectedType = $attachmentTypes[$order]
-                ?? $defaultType
-                ?? (preg_match('/(produk|product|item|barang|etalase|pdp)/i', $file->getClientOriginalName()) ? 'product' : 'invoice');
+            $rawName       = (string) $file->getClientOriginalName();
+            $isInvoiceName = (bool) preg_match('/(nota|invoice|struk|checkout|cart|keranjang|pembayaran|bayar|tagihan|ringkasan)/i', $rawName);
+            $isProductName = (bool) preg_match('/(produk|product|item|barang|etalase|pdp|katalog)/i', $rawName);
+
+            if (!empty($attachmentTypes[$order])) {
+                $detectedType = $attachmentTypes[$order];
+            } elseif (!empty($defaultType)) {
+                $detectedType = $defaultType;
+            } elseif ($isInvoiceName) {
+                $detectedType = 'invoice';
+            } elseif ($isProductName) {
+                $detectedType = 'product';
+            } else {
+                $detectedType = ($totalFiles % 2 === 0)
+                    ? ($order % 2 === 0 ? 'product' : 'invoice')
+                    : 'invoice';
+            }
 
             $savedAttachments[] = [
                 'file_path'       => $stored['path'],
@@ -496,7 +513,7 @@ class VendorComparisonController extends Controller
 
         DB::beginTransaction();
         try {
-            $extracted = $this->ai->extractVendors($request->file('screenshots'), $mode);
+            $extracted = $this->ai->extractVendors($uploadedFiles, $mode);
 
             if (empty($extracted)) {
                 DB::rollBack();
@@ -970,7 +987,7 @@ class VendorComparisonController extends Controller
         Storage::disk('public')->putFileAs($folder, $file, $filename);
         return ['path' => $fullPath, 'disk' => 'public'];
     }
-    
+
     public function selectVendor(ProcurementRequest $procurement, ProcurementVendor $vendor)
     {
         $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
@@ -1019,8 +1036,10 @@ class VendorComparisonController extends Controller
 
         DB::transaction(function () use ($vendor, $procurement) {
             if (class_exists(ProcurementComparisonAttachment::class) && Schema::hasTable('procurement_comparison_attachments')) {
-                ProcurementComparisonAttachment::where('procurement_vendor_id', $vendor->id)
-                    ->update(['procurement_vendor_id' => null]);
+                $vendorAttachments = ProcurementComparisonAttachment::where('procurement_vendor_id', $vendor->id)->get();
+                foreach ($vendorAttachments as $att) {
+                    $this->deleteAttachmentRecord($att);
+                }
             }
 
             if (method_exists($vendor, 'items')) {
@@ -1030,11 +1049,50 @@ class VendorComparisonController extends Controller
             $vendor->delete();
 
             if ($procurement) {
-                $this->autoPickWinner($procurement);
+                $remainingVendorsCount = $procurement->vendors()->count();
+
+                if ($remainingVendorsCount === 0 && class_exists(ProcurementComparisonAttachment::class) && Schema::hasTable('procurement_comparison_attachments')) {
+                    $orphanAttachments = ProcurementComparisonAttachment::where('procurement_request_id', $procurement->id)->get();
+                    foreach ($orphanAttachments as $att) {
+                        $this->deleteAttachmentRecord($att);
+                    }
+                } else {
+                    $this->autoPickWinner($procurement);
+                }
             }
         });
 
-        return back()->with('success', 'Vendor deleted successfully.');
+        return back()->with('success', 'Vendor dan bukti gambarnya berhasil dihapus.');
+    }
+
+    private function deleteAttachmentRecord(ProcurementComparisonAttachment $att): void
+    {
+        $path = ltrim((string) ($att->file_path ?? ''), '/');
+        $disk = (string) ($att->disk ?? '');
+
+        if ($path !== '') {
+            $disksToTry = array_values(array_filter(array_unique([
+                $disk,
+                'r2',
+                'supabase-procurement_request',
+                'public',
+            ])));
+
+            foreach ($disksToTry as $d) {
+                try {
+                    if (config("filesystems.disks.{$d}") && Storage::disk($d)->exists($path)) {
+                        Storage::disk($d)->delete($path);
+                    }
+                } catch (Throwable $e) {
+                    Log::warning("Gagal menghapus file lampiran di disk {$d}: " . $e->getMessage(), [
+                        'attachment_id' => $att->id,
+                        'file_path'     => $path,
+                    ]);
+                }
+            }
+        }
+
+        $att->delete();
     }
 
     private function authorizeProcurementAccess(ProcurementRequest $procurement, string $message): void
