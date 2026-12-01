@@ -4,6 +4,14 @@
 @section('page-title', 'Consumable Request Detail')
 
 @section('content')
+@php
+    $authUser = auth()->user();
+    $isSuperOrMainAdmin = $authUser->hasRole('Super Admin') || $authUser->hasRole('Admin Utama');
+    $isAnyAdmin = $isSuperOrMainAdmin || $authUser->hasRole('Admin Departemen');
+    $canEditRequest = $isAnyAdmin
+        || ($consumableRequest->user_id === $authUser->id && in_array($consumableRequest->status, ['pending', 'revision']));
+@endphp
+
 <div class="max-w-6xl mx-auto pb-24" x-data="{ 
     modalOpen: false, 
     modalImg: '',
@@ -16,11 +24,17 @@
         </div>
     @endif
 
+    @if (session('error'))
+        <div class="mb-4 rounded-md bg-red-50 border border-red-200 text-red-800 px-4 py-2.5 text-sm">
+            {{ session('error') }}
+        </div>
+    @endif
+
     {{-- STICKY HEADER --}}
     <div class="sticky top-0 z-30 -mx-4 sm:mx-0 mb-4 bg-white/95 dark:bg-gray-800/95 backdrop-blur border-b border-gray-200 dark:border-gray-700">
         <div class="px-4 sm:px-0 py-3 flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-3 min-w-0">
-                <a href="{{ auth()->user()->hasRole('Super Admin') ? route('consumable-requests.index') : route('consumable-requests.my-index') }}"
+                <a href="{{ $isAnyAdmin ? route('consumable-requests.index') : route('consumable-requests.my-index') }}"
                    class="p-1.5 rounded-md hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 shrink-0">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
@@ -37,6 +51,7 @@
                                 'rejected'  => ['Rejected', 'bg-red-100 text-red-700 border-red-200'],
                                 'revision'  => ['Revision', 'bg-amber-100 text-amber-700 border-amber-200'],
                                 'converted' => ['Converted to PR', 'bg-blue-100 text-blue-700 border-blue-200'],
+                                'pr_created'=> ['PR Created', 'bg-blue-100 text-blue-700 border-blue-200'],
                                 'pending'   => ['Pending', 'bg-gray-100 text-gray-700 border-gray-200'],
                             ];
                             [$statusLabel, $statusClass] = $statusMap[$consumableRequest->status] ?? [ucfirst($consumableRequest->status), 'bg-gray-100 text-gray-700 border-gray-200'];
@@ -63,28 +78,28 @@
                     PDF
                 </a>
 
-                @if(auth()->user()->hasRole('Super Admin') || ($consumableRequest->user_id === auth()->id() && $consumableRequest->status == 'pending'))
+                @if($canEditRequest)
                     <a href="{{ route('consumable-requests.edit', $consumableRequest->id) }}"
-                       class="px-2.5 py-1.5 rounded-md bg-amber-500 hover:bg-amber-600 text-white text-xs">
+                       class="px-2.5 py-1.5 rounded-md bg-amber-500 hover:bg-amber-600 text-white text-xs font-medium">
                         Edit
                     </a>
                 @endif
 
-                @if(auth()->user()->hasRole(['Super Admin', 'Manager', 'Approver']) && $consumableRequest->status === 'pending')
+                @if($authUser->hasRole(['Super Admin', 'Admin Utama', 'Admin Departemen', 'Manager', 'Approver']) && $consumableRequest->status === 'pending')
                     <form action="{{ route('consumable-requests.update-status', $consumableRequest) }}" method="POST" class="inline">
                         @csrf @method('PATCH')
                         <input type="hidden" name="status" value="approved">
-                        <button class="px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs">Approve</button>
+                        <button type="submit" class="px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs">Approve</button>
                     </form>
                     <form action="{{ route('consumable-requests.update-status', $consumableRequest) }}" method="POST" class="inline">
                         @csrf @method('PATCH')
                         <input type="hidden" name="status" value="revision">
-                        <button class="px-2.5 py-1.5 rounded-md bg-orange-500 hover:bg-orange-600 text-white text-xs">Revision</button>
+                        <button type="submit" class="px-2.5 py-1.5 rounded-md bg-orange-500 hover:bg-orange-600 text-white text-xs">Revision</button>
                     </form>
                     <form action="{{ route('consumable-requests.update-status', $consumableRequest) }}" method="POST" class="inline">
                         @csrf @method('PATCH')
                         <input type="hidden" name="status" value="rejected">
-                        <button class="px-2.5 py-1.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-xs">Reject</button>
+                        <button type="submit" class="px-2.5 py-1.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-xs">Reject</button>
                     </form>
                 @endif
             </div>
@@ -195,7 +210,8 @@
                                 @endif
                             </div>
                             <div class="col-span-1 text-right">
-                                <button @click="open = !open"
+                                <button type="button"
+                                        @click="open = !open"
                                         class="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-500"
                                         :aria-expanded="open">
                                     <svg class="w-4 h-4 transition-transform" :class="open ? 'rotate-180' : ''"
@@ -238,7 +254,8 @@
          class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
          @keydown.escape.window="modalOpen = false">
         <div @click.outside="modalOpen = false" class="relative max-w-4xl max-h-[90vh]">
-            <button @click="modalOpen = false"
+            <button type="button"
+                    @click="modalOpen = false"
                     class="absolute -top-10 right-0 p-1.5 rounded-md bg-white/10 hover:bg-white/20 text-white">
                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>

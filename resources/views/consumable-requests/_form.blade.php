@@ -1,24 +1,81 @@
 {{-- resources/views/consumable-requests/_form.blade.php --}}
 @php
+    $isEdit = isset($consumableRequest) && $consumableRequest->exists;
     $signerList = collect($signers ?? []);
     $isAdminRole = auth()->user()->hasRole('Super Admin')
         || auth()->user()->hasRole('Admin Utama')
         || auth()->user()->hasRole('Admin Departemen');
+
+    $defaultDate = $isEdit && $consumableRequest->date
+        ? \Carbon\Carbon::parse($consumableRequest->date)->format('Y-m-d')
+        : date('Y-m-d');
+
+    $defaultDepartment = old(
+        'department',
+        $isEdit
+            ? (optional($consumableRequest->user)->department->name ?? '')
+            : (!$isAdminRole ? (auth()->user()->department->name ?? '-') : '')
+    );
+
+    $defaultRequestBy = old(
+        'request_by',
+        $isEdit
+            ? ($consumableRequest->request_by ?? '')
+            : (!$isAdminRole ? auth()->user()->name : '')
+    );
+
+    $initialItems = old('items');
+    if (!is_array($initialItems)) {
+        $initialItems = $isEdit
+            ? $consumableRequest->items->map(function ($item) {
+                return [
+                    'item_name'        => $item->item_name ?? '',
+                    'brand'            => $item->brand ?? '',
+                    'type'             => $item->type ?? '',
+                    'model'            => $item->model ?? '',
+                    'capacity'         => $item->capacity ?? '',
+                    'specs'            => $item->specs ?? '',
+                    'purpose_1'        => $item->purpose_1 ?? '',
+                    'purpose_2'        => $item->purpose_3 ?? $item->purpose_2 ?? '',
+                    'purpose_2_actual' => $item->purpose_2 ?? '',
+                    'purpose_3'        => $item->purpose_3 ?? '',
+                    'quantity'         => $item->quantity ?? $item->quantity_requested ?? 1,
+                    'unit'             => $item->unit ?? 'Pcs',
+                    'existing_picture' => $item->picture ?? '',
+                ];
+            })->values()->all()
+            : [];
+    }
 @endphp
 
 <script>
     window.__UNIT_OPTIONS = @json($units ?? []);
+    window.__INITIAL_ITEMS = @json($initialItems);
 </script>
 
 <form id="consumableForm"
       method="POST"
-      action="{{ route('consumable-requests.store') }}"
+      action="{{ $isEdit ? route('consumable-requests.update', $consumableRequest) : route('consumable-requests.store') }}"
       enctype="multipart/form-data"
       class="space-y-6">
     @csrf
+    @if($isEdit)
+        @method('PUT')
+    @endif
+
+    @if ($errors->any())
+        <div class="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300">
+            <p class="font-semibold mb-1">Periksa kembali inputan Anda:</p>
+            <ul class="list-disc list-inside space-y-0.5">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
 
     {{-- SECTION 1: General Information --}}
-    <section class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
+    <section class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm">
         <div class="p-5 border-b border-gray-100 dark:border-gray-700">
             <h2 class="text-sm font-semibold text-gray-900 dark:text-white">General Information</h2>
             <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">Basic details of the procurement request</p>
@@ -30,14 +87,22 @@
                     <label for="date" class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
                         Date <span class="text-red-500">*</span>
                     </label>
-                    <input type="date" id="date" name="date" value="{{ old('date', date('Y-m-d')) }}" required
+                    <input type="date"
+                           id="date"
+                           name="date"
+                           value="{{ old('date', $defaultDate) }}"
+                           required
                            class="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
                 </div>
                 <div class="sm:col-span-8">
                     <label for="subject" class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
                         Subject <span class="text-red-500">*</span>
                     </label>
-                    <input type="text" id="subject" name="subject" value="{{ old('subject') }}" required
+                    <input type="text"
+                           id="subject"
+                           name="subject"
+                           value="{{ old('subject', $isEdit ? $consumableRequest->subject : '') }}"
+                           required
                            placeholder="e.g. Power Tools for Operation Need"
                            class="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
                 </div>
@@ -46,13 +111,14 @@
     </section>
 
     {{-- SECTION 2: Item Request --}}
-    <section class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
+    <section class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm">
         <div class="p-5 border-b border-gray-100 dark:border-gray-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
                 <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Item List</h2>
                 <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">Item details, purpose, and picture</p>
             </div>
-            <button type="button" onclick="addItemRow()"
+            <button type="button"
+                    onclick="addItemRow()"
                     class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors shadow-sm">
                 <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
@@ -80,7 +146,10 @@
                 <label for="general_note" class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
                     General Note
                 </label>
-                <input type="text" id="general_note" name="general_note" value="{{ old('general_note') }}"
+                <input type="text"
+                       id="general_note"
+                       name="general_note"
+                       value="{{ old('general_note', $isEdit ? $consumableRequest->general_note : '') }}"
                        placeholder="e.g. Request to Elsa"
                        class="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
             </div>
@@ -88,7 +157,7 @@
     </section>
 
     {{-- SECTION 3: Signatures & Department --}}
-    <section class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
+    <section class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm">
         <div class="p-5 border-b border-gray-100 dark:border-gray-700">
             <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Signatures & Department</h2>
             <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -104,15 +173,20 @@
                 </label>
 
                 @if(!$isAdminRole)
-                    <input type="text" id="department" name="department"
-                           value="{{ auth()->user()->department->name ?? '-' }}" readonly
+                    <input type="text"
+                           id="department"
+                           name="department"
+                           value="{{ $defaultDepartment }}"
+                           readonly
                            class="w-full h-9 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 text-sm px-3 cursor-not-allowed">
                 @else
-                    <select id="department" name="department" required
+                    <select id="department"
+                            name="department"
+                            required
                             class="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
                         <option value="">— Select Department —</option>
                         @foreach(($departments ?? []) as $dept)
-                            <option value="{{ $dept }}" {{ old('department') == $dept ? 'selected' : '' }}>
+                            <option value="{{ $dept }}" {{ $defaultDepartment == $dept ? 'selected' : '' }}>
                                 {{ $dept }}
                             </option>
                         @endforeach
@@ -128,8 +202,11 @@
                     </label>
 
                     @if(!$isAdminRole)
-                        <input type="text" id="request_by" name="request_by"
-                               value="{{ auth()->user()->name }}" readonly
+                        <input type="text"
+                               id="request_by"
+                               name="request_by"
+                               value="{{ $defaultRequestBy }}"
+                               readonly
                                class="w-full h-9 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 text-sm px-3 cursor-not-allowed">
                     @else
                         <select id="request_by_select"
@@ -142,20 +219,26 @@
                                     $label = $signer->name . ($signerTitle ? ' — ' . $signerTitle : '');
                                 @endphp
                                 <option value="{{ $signer->name }}"
-                                        {{ old('request_by', $consumableRequest->request_by ?? '') === $signer->name ? 'selected' : '' }}>
+                                        {{ $defaultRequestBy === $signer->name ? 'selected' : '' }}>
                                     {{ $label }}
                                 </option>
                             @endforeach
                         </select>
 
-                        <input type="text" id="request_by" name="request_by"
-                               value="{{ old('request_by', $consumableRequest->request_by ?? '') }}"
-                               placeholder="Type name manually..." required
+                        <input type="text"
+                               id="request_by"
+                               name="request_by"
+                               value="{{ $defaultRequestBy }}"
+                               placeholder="Type name manually..."
+                               required
                                class="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
                     @endif
                 </div>
 
                 {{-- Approved By --}}
+                @php
+                    $defaultApprovedBy = old('approved_by', $isEdit ? ($consumableRequest->approved_by ?? '') : '');
+                @endphp
                 <div class="space-y-2">
                     <label for="approved_by" class="block text-xs font-medium text-gray-700 dark:text-gray-300">
                         Approved By
@@ -171,19 +254,24 @@
                                 $label = $signer->name . ($signerTitle ? ' — ' . $signerTitle : '');
                             @endphp
                             <option value="{{ $signer->name }}"
-                                    {{ old('approved_by', $consumableRequest->approved_by ?? '') === $signer->name ? 'selected' : '' }}>
+                                    {{ $defaultApprovedBy === $signer->name ? 'selected' : '' }}>
                                 {{ $label }}
                             </option>
                         @endforeach
                     </select>
 
-                    <input type="text" id="approved_by" name="approved_by"
-                           value="{{ old('approved_by', $consumableRequest->approved_by ?? '') }}"
+                    <input type="text"
+                           id="approved_by"
+                           name="approved_by"
+                           value="{{ $defaultApprovedBy }}"
                            placeholder="Type name manually (optional)"
                            class="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
                 </div>
 
                 {{-- Verified By --}}
+                @php
+                    $defaultVerifiedBy = old('verified_by', $isEdit ? ($consumableRequest->verified_by ?? '') : '');
+                @endphp
                 <div class="space-y-2">
                     <label for="verified_by" class="block text-xs font-medium text-gray-700 dark:text-gray-300">
                         Verified By
@@ -199,18 +287,32 @@
                                 $label = $signer->name . ($signerTitle ? ' — ' . $signerTitle : '');
                             @endphp
                             <option value="{{ $signer->name }}"
-                                    {{ old('verified_by', $consumableRequest->verified_by ?? '') === $signer->name ? 'selected' : '' }}>
+                                    {{ $defaultVerifiedBy === $signer->name ? 'selected' : '' }}>
                                 {{ $label }}
                             </option>
                         @endforeach
                     </select>
 
-                    <input type="text" id="verified_by" name="verified_by"
-                           value="{{ old('verified_by', $consumableRequest->verified_by ?? '') }}"
+                    <input type="text"
+                           id="verified_by"
+                           name="verified_by"
+                           value="{{ $defaultVerifiedBy }}"
                            placeholder="Type name manually (optional)"
                            class="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
                 </div>
             </div>
         </div>
     </section>
+
+    {{-- Action Buttons --}}
+    <div class="flex items-center justify-end gap-3 pt-1">
+        <a href="{{ $isEdit ? route('consumable-requests.show', $consumableRequest) : route('consumable-requests.index') }}"
+           class="inline-flex items-center justify-center rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+            Cancel
+        </a>
+        <button type="submit"
+                class="inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-700 px-5 py-2 text-xs sm:text-sm font-medium text-white shadow-sm transition-colors">
+            {{ $isEdit ? 'Save Changes' : 'Save Request' }}
+        </button>
+    </div>
 </form>
