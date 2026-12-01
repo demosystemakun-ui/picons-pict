@@ -22,6 +22,85 @@
 
     $invoiceAttachments = $attachmentsCollection->filter(fn ($a) => ($a->attachment_type ?? 'invoice') === 'invoice');
     $productAttachments = $attachmentsCollection->filter(fn ($a) => ($a->attachment_type ?? 'invoice') === 'product');
+
+    $parseVendorCandidateGroups = function ($vendor) {
+        $rawNotes = (string) ($vendor->notes ?? '');
+        $decoded = [];
+
+        if (preg_match('/<!--SAW_CANDIDATES:(.*?)-->/s', $rawNotes, $matches)) {
+            $parsed = json_decode($matches[1], true);
+            if (is_array($parsed)) {
+                $decoded = $parsed;
+            }
+        }
+
+        if (!empty($decoded)) {
+            $byBatchAndGroup = [];
+            foreach ($decoded as $row) {
+                $batchId  = $row['batch_id'] ?? 'default';
+                $groupKey = $row['group_key'] ?? md5($row['category_label'] ?? 'item');
+                $key      = $batchId . '::' . $groupKey;
+
+                if (!isset($byBatchAndGroup[$key])) {
+                    $byBatchAndGroup[$key] = [
+                        'batch_id'       => $batchId,
+                        'scanned_at'     => $row['scanned_at'] ?? '-',
+                        'category_label' => $row['category_label'] ?? 'Produk',
+                        'recommended'    => [],
+                        'rejected'       => [],
+                    ];
+                }
+
+                if (!empty($row['is_recommended'])) {
+                    $byBatchAndGroup[$key]['recommended'][] = $row;
+                } else {
+                    $byBatchAndGroup[$key]['rejected'][] = $row;
+                }
+            }
+
+            foreach ($byBatchAndGroup as &$grp) {
+                usort($grp['recommended'], fn ($a, $b) => ((float) ($b['saw_score'] ?? 0)) <=> ((float) ($a['saw_score'] ?? 0)));
+                usort($grp['rejected'], fn ($a, $b) => ((float) ($b['saw_score'] ?? 0)) <=> ((float) ($a['saw_score'] ?? 0)));
+            }
+            unset($grp);
+
+            return array_values($byBatchAndGroup);
+        }
+
+        // Fallback jika vendor belum memiliki log kandidat JSON (misal input manual atau data lama)
+        $fallbackRecommended = ($vendor->items ?? collect())->map(function ($item) use ($vendor) {
+            return [
+                'batch_id'           => 'manual',
+                'scanned_at'         => '-',
+                'category_label'     => 'Item Terpilih',
+                'product_name'       => $item->product_name,
+                'variant'            => $item->variant,
+                'quantity'           => (float) $item->quantity,
+                'unit_price'         => (float) $item->unit_price,
+                'subtotal'           => (float) $item->subtotal,
+                'shipping_cost'      => (float) ($vendor->shipping_cost ?? 0),
+                'discount_voucher'   => (float) ($vendor->discount_voucher ?? 0),
+                'estimated_delivery' => $vendor->estimated_delivery ?: '-',
+                'rating_star'        => (float) ($vendor->rating_star ?? 0),
+                'sold_count'         => (int) ($vendor->sold_count ?? 0),
+                'review_count'       => (int) ($vendor->review_count ?? 0),
+                'saw_score'          => $vendor->saw_score !== null ? (float) $vendor->saw_score : null,
+                'is_recommended'     => true,
+            ];
+        })->all();
+
+        if (empty($fallbackRecommended)) {
+            return [];
+        }
+
+        return [[
+            'batch_id'       => 'manual',
+            'scanned_at'     => '-',
+            'category_label' => 'Daftar Item Vendor',
+            'recommended'    => $fallbackRecommended,
+            'rejected'       => [],
+        ]];
+    };
 @endphp
 
 @section('content')
@@ -122,7 +201,7 @@
                         <option value="product">Screenshot Barang / Produk</option>
                     </select>
                     <p class="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                        Semua gambar yang di-scan otomatis disimpan sebagai lampiran bukti evaluasi vendor.
+                        Seleksi SAW per produk berlaku untuk gabungan 1 kali proses scan. Jika ada scan berikutnya dengan produk sejenis, scan baru diproses sebagai batch tersendiri.
                     </p>
                 </div>
             </div>
@@ -340,6 +419,9 @@
                             $starVal = (float) ($vendor->rating_star ?? $vendor->saw_rating ?? 0);
                             $soldVal = (int) ($vendor->sold_count ?? 0);
                             $revVal  = (int) ($vendor->review_count ?? 0);
+                            $candidateGroups = $parseVendorCandidateGroups($vendor);
+                            $totalRecommendedCount = collect($candidateGroups)->sum(fn ($g) => count($g['recommended']));
+                            $totalRejectedCount    = collect($candidateGroups)->sum(fn ($g) => count($g['rejected']));
                         @endphp
                         <tr class="{{ $isSelected ? 'bg-teal-50/50 dark:bg-teal-900/20' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50' }}">
                             <td class="px-4 py-4 font-semibold text-gray-900 dark:text-white">
@@ -388,7 +470,151 @@
                             </td>
                         </tr>
 
-                        @if($vendor->items && $vendor->items->count() > 0)
+                        {{-- RINCIAN HASIL SCAN PER PRODUK (DIREKOMENDASIKAN DI URUTAN PERTAMA + BLOK TIDAK LOLOS) --}}
+                        @if(count($candidateGroups) > 0)
+                            <tr class="bg-gray-50/70 dark:bg-gray-900/30">
+                                <td colspan="10" class="px-5 py-4 space-y-4">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300">
+                                            Rincian Hasil Scan Per Produk ({{ $totalRecommendedCount }} Direkomendasikan · {{ $totalRejectedCount }} Tidak Lolos)
+                                        </div>
+                                        <span class="text-[11px] text-gray-500 dark:text-gray-400">
+                                            Urutan pertama = Direkomendasikan SAW · Blok merah = Tidak Lolos SAW (tidak dihitung ke subtotal)
+                                        </span>
+                                    </div>
+
+                                    @foreach($candidateGroups as $grp)
+                                        <div class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 overflow-hidden shadow-2xs">
+                                            <div class="px-4 py-2.5 bg-gray-50 dark:bg-gray-900/60 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2">
+                                                <div class="flex items-center gap-2">
+                                                    <span class="text-xs font-bold text-gray-800 dark:text-gray-100">{{ $grp['category_label'] }}</span>
+                                                    @if(!empty($grp['scanned_at']) && $grp['scanned_at'] !== '-')
+                                                        <span class="text-[11px] text-gray-400">• Scan: {{ $grp['scanned_at'] }}</span>
+                                                    @endif
+                                                </div>
+                                                <div class="flex items-center gap-2 text-[11px]">
+                                                    <span class="rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                                                        Lolos: {{ count($grp['recommended']) }}
+                                                    </span>
+                                                    @if(count($grp['rejected']) > 0)
+                                                        <span class="rounded-full bg-rose-100 dark:bg-rose-900/40 px-2 py-0.5 font-semibold text-rose-700 dark:text-rose-300">
+                                                            Tidak Lolos: {{ count($grp['rejected']) }}
+                                                        </span>
+                                                    @endif
+                                                </div>
+                                            </div>
+
+                                            <div class="p-3 space-y-3">
+                                                {{-- 1. URUTAN PERTAMA: ITEM DIREKOMENDASIKAN SAW --}}
+                                                @foreach($grp['recommended'] as $recIdx => $recItem)
+                                                    <div class="rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/20 p-3">
+                                                        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                                                            <div class="space-y-1">
+                                                                <div class="flex flex-wrap items-center gap-2">
+                                                                    <span class="inline-flex items-center rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                                                                        #{{ $recIdx + 1 }} Direkomendasikan SAW
+                                                                    </span>
+                                                                    @if(isset($recItem['saw_score']) && $recItem['saw_score'] !== null)
+                                                                        <span class="font-mono text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-100/80 dark:bg-emerald-900/50 px-2 py-0.5 rounded">
+                                                                            Skor SAW: {{ number_format((float) $recItem['saw_score'], 4) }}
+                                                                        </span>
+                                                                    @endif
+                                                                </div>
+                                                                <div class="text-xs font-semibold text-gray-900 dark:text-white">
+                                                                    {{ $recItem['product_name'] }}
+                                                                    @if(!empty($recItem['variant']))
+                                                                        <span class="font-normal text-gray-500 dark:text-gray-400">({{ $recItem['variant'] }})</span>
+                                                                    @endif
+                                                                </div>
+                                                                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-600 dark:text-gray-300">
+                                                                    <span>Est. Kirim: <strong class="text-gray-800 dark:text-gray-100">{{ $recItem['estimated_delivery'] ?: '-' }}</strong></span>
+                                                                    <span>Rating: <strong class="text-amber-600 dark:text-amber-400">★ {{ number_format((float) ($recItem['rating_star'] ?? 0), 1) }}</strong></span>
+                                                                    <span>Terjual: <strong class="text-gray-800 dark:text-gray-100">{{ number_format((int) ($recItem['sold_count'] ?? 0), 0, ',', '.') }}</strong></span>
+                                                                    <span>Penilaian: <strong class="text-gray-800 dark:text-gray-100">{{ number_format((int) ($recItem['review_count'] ?? 0), 0, ',', '.') }}</strong></span>
+                                                                </div>
+                                                            </div>
+
+                                                            <div class="flex items-center justify-between lg:justify-end gap-5 text-xs shrink-0 border-t lg:border-t-0 pt-2 lg:pt-0 border-emerald-200/60 dark:border-emerald-800/50">
+                                                                <div class="text-left lg:text-right">
+                                                                    <div class="text-[11px] text-gray-500 dark:text-gray-400">Qty × Harga Satuan</div>
+                                                                    <div class="font-medium text-gray-800 dark:text-gray-200">
+                                                                        {{ $recItem['quantity'] }} × Rp {{ number_format((float) $recItem['unit_price'], 0, ',', '.') }}
+                                                                    </div>
+                                                                </div>
+                                                                <div class="text-right">
+                                                                    <div class="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">Subtotal Masuk</div>
+                                                                    <div class="text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                                                                        Rp {{ number_format((float) $recItem['subtotal'], 0, ',', '.') }}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                @endforeach
+
+                                                {{-- 2. BLOK ITEM TIDAK LOLOS SAW --}}
+                                                @if(count($grp['rejected']) > 0)
+                                                    <div class="rounded-lg border border-rose-200 dark:border-rose-800/70 bg-rose-50/75 dark:bg-rose-950/25 p-3 space-y-2.5">
+                                                        <div class="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                                                            <span>Blok Produk Tidak Lolos SAW ({{ count($grp['rejected']) }} opsi dieliminasi)</span>
+                                                            <span class="font-normal normal-case text-rose-600 dark:text-rose-400">Tidak masuk perhitungan subtotal</span>
+                                                        </div>
+
+                                                        <div class="space-y-2">
+                                                            @foreach($grp['rejected'] as $rejItem)
+                                                                <div class="rounded-md border border-rose-200/90 dark:border-rose-800/60 bg-white/80 dark:bg-gray-900/50 p-2.5 opacity-90">
+                                                                    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+                                                                        <div class="space-y-1">
+                                                                            <div class="flex flex-wrap items-center gap-2">
+                                                                                <span class="inline-flex items-center rounded bg-rose-100 dark:bg-rose-900/60 px-2 py-0.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                                                                                    Tidak Lolos SAW
+                                                                                </span>
+                                                                                @if(isset($rejItem['saw_score']) && $rejItem['saw_score'] !== null)
+                                                                                    <span class="font-mono text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                                                                                        Skor SAW: {{ number_format((float) $rejItem['saw_score'], 4) }}
+                                                                                    </span>
+                                                                                @endif
+                                                                            </div>
+                                                                            <div class="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                                                                                {{ $rejItem['product_name'] }}
+                                                                                @if(!empty($rejItem['variant']))
+                                                                                    <span class="font-normal text-gray-500 dark:text-gray-400">({{ $rejItem['variant'] }})</span>
+                                                                                @endif
+                                                                            </div>
+                                                                            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
+                                                                                <span>Est. Kirim: <strong>{{ $rejItem['estimated_delivery'] ?: '-' }}</strong></span>
+                                                                                <span>Rating: <strong class="text-amber-600/90 dark:text-amber-400/90">★ {{ number_format((float) ($rejItem['rating_star'] ?? 0), 1) }}</strong></span>
+                                                                                <span>Terjual: <strong>{{ number_format((int) ($rejItem['sold_count'] ?? 0), 0, ',', '.') }}</strong></span>
+                                                                                <span>Penilaian: <strong>{{ number_format((int) ($rejItem['review_count'] ?? 0), 0, ',', '.') }}</strong></span>
+                                                                            </div>
+                                                                        </div>
+
+                                                                        <div class="flex items-center justify-between lg:justify-end gap-5 text-xs shrink-0 border-t lg:border-t-0 pt-2 lg:pt-0 border-rose-200/60 dark:border-rose-800/40">
+                                                                            <div class="text-left lg:text-right">
+                                                                                <div class="text-[11px] text-gray-400">Qty × Harga Satuan</div>
+                                                                                <div class="font-medium text-gray-600 dark:text-gray-300">
+                                                                                    {{ $rejItem['quantity'] }} × Rp {{ number_format((float) $rejItem['unit_price'], 0, ',', '.') }}
+                                                                                </div>
+                                                                            </div>
+                                                                            <div class="text-right">
+                                                                                <div class="text-[11px] text-rose-600 dark:text-rose-400 font-medium">Diblokir (Tidak Masuk)</div>
+                                                                                <div class="text-xs font-semibold line-through text-rose-600 dark:text-rose-400">
+                                                                                    Rp {{ number_format((float) $rejItem['subtotal'], 0, ',', '.') }}
+                                                                                </div>
+                                                                            </div>
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            @endforeach
+                                                        </div>
+                                                    </div>
+                                                @endif
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </td>
+                            </tr>
+                        @elseif($vendor->items && $vendor->items->count() > 0)
                             <tr class="bg-gray-50/70 dark:bg-gray-900/30">
                                 <td colspan="10" class="px-5 py-3">
                                     <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">

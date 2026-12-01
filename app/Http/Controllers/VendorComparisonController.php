@@ -557,6 +557,7 @@ class VendorComparisonController extends Controller
                         'marketplace'        => $displayMarketplace,
                         'raw_items'          => [],
                         'items'              => [],
+                        'scan_candidates_log'=> [],
                         'shipping_cost'      => 0.0,
                         'discount_voucher'   => 0.0,
                         'tax_ppn'            => 0.0,
@@ -615,6 +616,7 @@ class VendorComparisonController extends Controller
             }
 
             // TAHAP 1 (dalam 1 kali scan): seleksi 1 opsi produk terbaik per jenis/kategori produk dengan SAW
+            // + catat seluruh kandidat (lolos & tidak lolos) agar dapat ditampilkan per produk di view
             foreach ($groupedVendors as $vendorKey => &$vData) {
                 $selectedItems = $this->selectBestItemsPerCategoryWithSaw($procurement, $vData['raw_items']);
 
@@ -639,6 +641,7 @@ class VendorComparisonController extends Controller
                 }
 
                 $vData['items'] = $mergedItems;
+                $vData['scan_candidates_log'] = $this->buildScanCandidatesLog($procurement, $vData['raw_items'], $mergedItems);
 
                 // Perbarui kriteria vendor dari item terpilih saja
                 $vData['rating_star']        = (float) collect($mergedItems)->max('rating_star');
@@ -717,6 +720,10 @@ class VendorComparisonController extends Controller
                         'subtotal'         => $newSubtotal,
                         'total_before_tax' => $newTotalBeforeTax,
                         'total_price'      => $newTotalBeforeTax + $existingVendor->tax_ppn,
+                        'notes'            => $this->mergeScanCandidatesIntoNotes(
+                            $existingVendor->notes ?? null,
+                            $data['scan_candidates_log'] ?? []
+                        ),
                     ];
 
                     if (!empty($data['estimated_delivery'])) {
@@ -730,6 +737,7 @@ class VendorComparisonController extends Controller
                         'vendor_name'        => $data['vendor_name'],
                         'marketplace'        => $data['marketplace'],
                         'estimated_delivery' => $data['estimated_delivery'],
+                        'notes'              => $this->mergeScanCandidatesIntoNotes(null, $data['scan_candidates_log'] ?? []),
                         'subtotal'           => $itemsSubtotal,
                         'shipping_cost'      => $data['shipping_cost'],
                         'discount_voucher'   => $data['discount_voucher'],
@@ -803,6 +811,178 @@ class VendorComparisonController extends Controller
 
             return back()->with('error', 'Failed to scan screenshot: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Menyusun riwayat seluruh kandidat per kelompok/kategori produk dalam 1 batch scan
+     * beserta skor SAW dan status lolos (`is_recommended => true`) vs tidak lolos (`is_recommended => false`).
+     */
+    private function buildScanCandidatesLog(ProcurementRequest $procurement, array $rawItems, array $selectedItems): array
+    {
+        if (empty($rawItems)) {
+            return [];
+        }
+
+        $prRequirements = [];
+        if (method_exists($procurement, 'items') && $procurement->relationLoaded('items')) {
+            $prRequirements = $procurement->items->map(function ($prItem) {
+                $name = (string) ($prItem->item_name ?? $prItem->product_name ?? $prItem->name ?? '');
+                return [
+                    'key'      => 'pr_' . $prItem->id,
+                    'label'    => $name !== '' ? $name : ('Kebutuhan #' . $prItem->id),
+                    'tokens'   => $this->tokenizeProductName($name),
+                    'category' => $this->detectProductCategory($name),
+                ];
+            })->all();
+        }
+
+        $weights = [
+            'c1' => 0.25,
+            'c2' => 0.10,
+            'c3' => 0.10,
+            'c4' => 0.15,
+            'c5' => 0.15,
+            'c6' => 0.15,
+            'c7' => 0.10,
+        ];
+
+        $grouped = [];
+        foreach ($rawItems as $idx => $cand) {
+            $groupKey = $this->resolveProductGroupKey($cand['product_name'], $idx, $prRequirements);
+            $catLabel = $this->resolveGroupDisplayLabel($groupKey, $cand['product_name'], $prRequirements);
+
+            $grouped[$groupKey]['label'] = $catLabel;
+            $grouped[$groupKey]['items'][] = [
+                'raw' => $cand,
+                'idx' => $idx,
+            ];
+        }
+
+        $batchId = now()->format('YmdHis') . '-' . substr(uniqid(), -4);
+        $logs = [];
+
+        foreach ($grouped as $groupKey => $groupData) {
+            $entries = $groupData['items'];
+            $count   = count($entries);
+
+            $rows = [];
+            foreach ($entries as $pos => $entry) {
+                $c = $entry['raw'];
+                $price = (float) ($c['unit_price'] > 0 ? $c['unit_price'] : $c['subtotal']);
+                $rows[$pos] = [
+                    'c1' => max($price, 0.0),
+                    'c2' => max((float) ($c['shipping_cost'] ?? 0), 0.0),
+                    'c3' => max((float) ($c['discount_voucher'] ?? 0), 0.0),
+                    'c4' => $this->extractDeliveryDays($c['estimated_delivery'] ?? null),
+                    'c5' => max((float) ($c['rating_star'] ?? 0), 0.0),
+                    'c6' => max((float) ($c['sold_count'] ?? 0), 0.0),
+                    'c7' => max((float) ($c['review_count'] ?? 0), 0.0),
+                ];
+            }
+
+            $minC1 = collect($rows)->pluck('c1')->filter(fn ($v) => $v > 0)->min() ?? 0.0;
+            $minC2 = collect($rows)->pluck('c2')->filter(fn ($v) => $v > 0)->min() ?? 0.0;
+            $maxC3 = (float) collect($rows)->pluck('c3')->max();
+            $minC4 = collect($rows)->pluck('c4')->filter(fn ($v) => $v > 0)->min() ?? 0.0;
+            $maxC5 = (float) collect($rows)->pluck('c5')->max();
+            $maxC6 = (float) collect($rows)->pluck('c6')->max();
+            $maxC7 = (float) collect($rows)->pluck('c7')->max();
+
+            $scored = [];
+            foreach ($entries as $pos => $entry) {
+                $r = $rows[$pos];
+                $c = $entry['raw'];
+
+                if ($count === 1) {
+                    $score = 1.0;
+                } else {
+                    $norm1 = ($r['c1'] > 0 && $minC1 > 0) ? ($minC1 / $r['c1']) : 0.0;
+                    $norm2 = $r['c2'] <= 0 ? 1.0 : ($minC2 > 0 ? ($minC2 / $r['c2']) : 0.0);
+                    $norm3 = $maxC3 > 0 ? ($r['c3'] / $maxC3) : 1.0;
+                    $norm4 = $r['c4'] <= 0 ? 1.0 : ($minC4 > 0 ? ($minC4 / $r['c4']) : 0.0);
+                    $norm5 = $maxC5 > 0 ? ($r['c5'] / $maxC5) : 1.0;
+                    $norm6 = $maxC6 > 0 ? ($r['c6'] / $maxC6) : 1.0;
+                    $norm7 = $maxC7 > 0 ? ($r['c7'] / $maxC7) : 1.0;
+
+                    $score = ($weights['c1'] * $norm1)
+                        + ($weights['c2'] * $norm2)
+                        + ($weights['c3'] * $norm3)
+                        + ($weights['c4'] * $norm4)
+                        + ($weights['c5'] * $norm5)
+                        + ($weights['c6'] * $norm6)
+                        + ($weights['c7'] * $norm7);
+                }
+
+                $scored[] = [
+                    'batch_id'           => $batchId,
+                    'scanned_at'         => now()->format('d M Y H:i'),
+                    'group_key'          => $groupKey,
+                    'category_label'     => $groupData['label'],
+                    'product_name'       => $c['product_name'],
+                    'variant'            => $c['variant'] ?? null,
+                    'quantity'           => (float) ($c['quantity'] ?? 1),
+                    'unit_price'         => (float) ($c['unit_price'] ?? 0),
+                    'subtotal'           => (float) ($c['subtotal'] ?? 0),
+                    'shipping_cost'      => (float) ($c['shipping_cost'] ?? 0),
+                    'discount_voucher'   => (float) ($c['discount_voucher'] ?? 0),
+                    'estimated_delivery' => $c['estimated_delivery'] ?? '-',
+                    'rating_star'        => (float) ($c['rating_star'] ?? 0),
+                    'sold_count'         => (int) ($c['sold_count'] ?? 0),
+                    'review_count'       => (int) ($c['review_count'] ?? 0),
+                    'saw_score'          => round($score, 4),
+                    'is_recommended'     => false,
+                ];
+            }
+
+            usort($scored, fn ($a, $b) => $b['saw_score'] <=> $a['saw_score']);
+            if (!empty($scored)) {
+                $scored[0]['is_recommended'] = true;
+            }
+
+            foreach ($scored as $sc) {
+                $logs[] = $sc;
+            }
+        }
+
+        return $logs;
+    }
+
+    private function resolveGroupDisplayLabel(string $groupKey, string $productName, array $prRequirements): string
+    {
+        foreach ($prRequirements as $req) {
+            if ($req['key'] === $groupKey) {
+                return 'PR: ' . $req['label'];
+            }
+        }
+
+        if (str_starts_with($groupKey, 'cat_')) {
+            return 'Kategori ' . ucfirst(substr($groupKey, 4));
+        }
+
+        return $productName;
+    }
+
+    private function mergeScanCandidatesIntoNotes(?string $currentNotes, array $newLogs): string
+    {
+        $cleanNotes = preg_replace('/<!--SAW_CANDIDATES:.*?-->/s', '', (string) $currentNotes);
+        $cleanNotes = trim((string) $cleanNotes);
+
+        $existingLogs = [];
+        if (preg_match('/<!--SAW_CANDIDATES:(.*?)-->/s', (string) $currentNotes, $m)) {
+            $decoded = json_decode($m[1], true);
+            if (is_array($decoded)) {
+                $existingLogs = $decoded;
+            }
+        }
+
+        $allLogs = array_merge($existingLogs, $newLogs);
+        if (empty($allLogs)) {
+            return $cleanNotes;
+        }
+
+        $marker = '<!--SAW_CANDIDATES:' . json_encode($allLogs, JSON_UNESCAPED_UNICODE) . '-->';
+
+        return $cleanNotes !== '' ? ($cleanNotes . "\n" . $marker) : $marker;
     }
 
     /**
