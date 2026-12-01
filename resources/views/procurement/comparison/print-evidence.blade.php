@@ -151,7 +151,45 @@
     @php
         $attachments = $procurement->attachments ?? collect();
 
-        // Kelompokkan per vendor/set agar tiap vendor menampilkan: Foto Produk (atas) lalu Nota (bawah)
+        $resolveEvidenceUrl = function ($att): string {
+            if (!$att) {
+                return '';
+            }
+
+            $path = ltrim((string) ($att->file_path ?? ''), '/');
+            $disk = (string) ($att->disk ?? '');
+
+            if ($disk === '' && config('filesystems.disks.r2')) {
+                $disk = 'r2';
+            }
+
+            if ($disk === 'r2' && $path !== '' && config('filesystems.disks.r2')) {
+                try {
+                    $r2Url = rtrim((string) config('filesystems.disks.r2.url', ''), '/');
+                    if ($r2Url !== '') {
+                        return $r2Url . '/' . $path;
+                    }
+                    return \Illuminate\Support\Facades\Storage::disk('r2')->temporaryUrl($path, now()->addMinutes(60));
+                } catch (\Throwable $e) {
+                    // lanjut ke fallback
+                }
+            }
+
+            if (!empty($att->url) && preg_match('#^https?://#i', (string) $att->url)) {
+                return (string) $att->url;
+            }
+
+            if ($path !== '' && $disk !== '' && config("filesystems.disks.{$disk}")) {
+                try {
+                    return \Illuminate\Support\Facades\Storage::disk($disk)->url($path);
+                } catch (\Throwable $e) {
+                    // lanjut ke fallback
+                }
+            }
+
+            return !empty($att->url) ? (string) $att->url : ($path !== '' ? asset('storage/' . $path) : '');
+        };
+
         $groupedByVendor = $attachments->groupBy(function ($att) {
             return $att->procurement_vendor_id
                 ?? ($att->vendor?->vendor_name ?? ($att->mode ?? 'default'));
@@ -198,7 +236,6 @@
                     $products = $groupItems->filter(fn ($a) => ($a->attachment_type ?? 'invoice') === 'product')->values();
                     $invoices = $groupItems->filter(fn ($a) => ($a->attachment_type ?? 'invoice') !== 'product')->values();
 
-                    // Pasangkan produk (atas) dengan nota (bawah); jika jumlah tidak sama, tetap tampilkan sisanya
                     $pairCount = max($products->count(), $invoices->count());
                     $firstAtt = $groupItems->first();
                     $groupLabel = $firstAtt?->vendor?->vendor_name ?? (is_string($groupKey) && !is_numeric($groupKey) ? strtoupper($groupKey) : 'Vendor');
@@ -222,7 +259,7 @@
                                 <div class="evidence-card">
                                     <span class="evidence-slot-badge badge-product">Atas • Screenshot Barang / Produk</span>
                                     <div class="evidence-image-box">
-                                        <img src="{{ $prodAtt->url }}" alt="{{ $prodAtt->original_name ?? 'Produk #' . $runningNumber }}">
+                                        <img src="{{ $resolveEvidenceUrl($prodAtt) }}" alt="{{ $prodAtt->original_name ?? 'Produk #' . $runningNumber }}">
                                     </div>
                                     <div class="evidence-caption">
                                         <div>
@@ -241,7 +278,7 @@
                                 <div class="evidence-card">
                                     <span class="evidence-slot-badge badge-invoice">Bawah • Screenshot Nota / Checkout</span>
                                     <div class="evidence-image-box">
-                                        <img src="{{ $invAtt->url }}" alt="{{ $invAtt->original_name ?? 'Nota #' . $runningNumber }}">
+                                        <img src="{{ $resolveEvidenceUrl($invAtt) }}" alt="{{ $invAtt->original_name ?? 'Nota #' . $runningNumber }}">
                                     </div>
                                     <div class="evidence-caption">
                                         <div>
