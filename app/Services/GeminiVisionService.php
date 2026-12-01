@@ -21,11 +21,24 @@ class GeminiVisionService
     private string $apiKey;
     private string $baseUrl;
     private string $model;
+    private ?string $fallbackModel;
+    private int $timeoutSeconds;
 
     public function __construct()
     {
-        $this->apiKey  = (string) (config('services.gemini.api_key') ?? env('GEMINI_API_KEY', ''));
-        $this->model   = (string) (config('services.gemini.model') ?? env('GEMINI_MODEL', 'gemini-3.5-flash'));
+        $this->apiKey = (string) (config('services.gemini.api_key') ?? env('GEMINI_API_KEY', ''));
+        $this->model  = (string) (
+            config('services.gemini.model')
+            ?? config('services.gemini.vision_model')
+            ?? env('GEMINI_MODEL')
+            ?? env('GEMINI_VISION_MODEL')
+            ?? 'gemini-3.8-flash'
+        );
+
+        $fallback = (string) (config('services.gemini.fallback_model') ?? env('GEMINI_FALLBACK_MODEL', ''));
+        $this->fallbackModel = ($fallback !== '' && $fallback !== $this->model) ? $fallback : null;
+
+        $this->timeoutSeconds = max((int) (config('services.gemini.timeout') ?? env('GEMINI_TIMEOUT', 40)), 10);
         $this->baseUrl = 'https://generativelanguage.googleapis.com/v1beta/models';
     }
 
@@ -64,12 +77,13 @@ class GeminiVisionService
             }
 
             $url = $this->url($this->model);
+            $timeout = $this->timeoutSeconds;
 
-            $responses = Http::pool(function (Pool $pool) use ($payloads, $url) {
+            $responses = Http::pool(function (Pool $pool) use ($payloads, $url, $timeout) {
                 $requests = [];
                 foreach ($payloads as $n => $payload) {
                     $requests[] = $pool->as((string) $n)
-                        ->timeout(100)
+                        ->timeout($timeout)
                         ->withHeaders(['x-goog-api-key' => $this->apiKey])
                         ->post($url, $payload);
                 }
@@ -81,7 +95,6 @@ class GeminiVisionService
                 $vendors = ($res instanceof Response && $res->successful()) ? $this->parseVendors($res) : null;
 
                 if ($vendors === null) {
-                    // Jalur paralel gagal: ulangi berurutan (dengan retry + model fallback)
                     Log::warning("Gemini chunk #{$n} gagal di jalur paralel, mencoba ulang berurutan.");
                     $vendors = $this->requestWithRetry($this->filesOf($screenshots, $indices), $prompt, $mode);
                 }
@@ -162,9 +175,9 @@ class GeminiVisionService
     private function promptFor(string $mode): string
     {
         return match ($mode) {
-            'monotaro'          => $this->buildMonotaroPrompt(),
-            'others', 'shopee'  => $this->buildOthersPrompt(),
-            default             => $this->buildGenericPrompt(),
+            'monotaro'         => $this->buildMonotaroPrompt(),
+            'others', 'shopee' => $this->buildOthersPrompt(),
+            default            => $this->buildGenericPrompt(),
         };
     }
 
@@ -178,10 +191,12 @@ class GeminiVisionService
         $parts = [['text' => $prompt]];
 
         foreach ($files as $file) {
+            [$binary, $mimeType] = $this->prepareImageForVision($file);
+
             $parts[] = [
                 'inline_data' => [
-                    'mime_type' => $file->getMimeType(),
-                    'data'      => base64_encode(file_get_contents($file->getRealPath())),
+                    'mime_type' => $mimeType,
+                    'data'      => base64_encode($binary),
                 ],
             ];
         }
@@ -193,6 +208,52 @@ class GeminiVisionService
                 'responseMimeType' => 'application/json',
             ],
         ];
+    }
+
+    private function prepareImageForVision($file): array
+    {
+        $realPath = $file->getRealPath();
+        $mimeType = $file->getMimeType() ?: 'image/jpeg';
+
+        if (! $realPath || ! is_readable($realPath)) {
+            return ['', $mimeType];
+        }
+
+        $raw = @file_get_contents($realPath);
+        if ($raw === false) {
+            return ['', $mimeType];
+        }
+
+        if (function_exists('imagecreatefromstring') && function_exists('imagejpeg')) {
+            $src = @imagecreatefromstring($raw);
+            if ($src !== false) {
+                $w = imagesx($src);
+                $h = imagesy($src);
+                $maxDim = 1280;
+
+                if ($w > $maxDim || $h > $maxDim) {
+                    $ratio = min($maxDim / $w, $maxDim / $h);
+                    $nw = max(1, (int) round($w * $ratio));
+                    $nh = max(1, (int) round($h * $ratio));
+
+                    $dst = imagecreatetruecolor($nw, $nh);
+                    imagecopyresampled($dst, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
+                    imagedestroy($src);
+                    $src = $dst;
+                }
+
+                ob_start();
+                imagejpeg($src, null, 80);
+                $compressed = (string) ob_get_clean();
+                imagedestroy($src);
+
+                if ($compressed !== '') {
+                    return [$compressed, 'image/jpeg'];
+                }
+            }
+        }
+
+        return [$raw, $mimeType];
     }
 
     /**
@@ -216,30 +277,42 @@ class GeminiVisionService
     }
 
     /**
-     * Satu request berurutan dengan retry dan model fallback.
+     * Satu request berurutan dengan retry dan model fallback opsional.
      */
     private function requestWithRetry(array $files, string $prompt, string $mode): array
     {
         $payload = $this->buildPayload($prompt, $files);
 
         $modelsToTry = [$this->model];
-        if ($this->model !== 'gemini-1.5-flash') {
-            $modelsToTry[] = 'gemini-1.5-flash';
+        if ($this->fallbackModel !== null) {
+            $modelsToTry[] = $this->fallbackModel;
         }
 
         $lastException = null;
 
         foreach ($modelsToTry as $currentModel) {
-            $maxRetries = 3;
+            $maxRetries = 2;
             $retryDelay = 2;
 
             for ($attempt = 1; $attempt <= $maxRetries; $attempt++) {
-                $response = Http::timeout(100)
-                    ->withHeaders([
-                        'Content-Type'   => 'application/json',
-                        'x-goog-api-key' => $this->apiKey,
-                    ])
-                    ->post($this->url($currentModel), $payload);
+                try {
+                    $response = Http::timeout($this->timeoutSeconds)
+                        ->withHeaders([
+                            'Content-Type'   => 'application/json',
+                            'x-goog-api-key' => $this->apiKey,
+                        ])
+                        ->post($this->url($currentModel), $payload);
+                } catch (\Throwable $e) {
+                    Log::warning("Koneksi Gemini gagal (Model: {$currentModel}, Attempt: {$attempt}): " . $e->getMessage());
+                    $lastException = new \RuntimeException($e->getMessage(), 0, $e);
+
+                    if ($attempt < $maxRetries) {
+                        sleep($retryDelay);
+                        $retryDelay *= 2;
+                        continue;
+                    }
+                    break;
+                }
 
                 if ($response->failed()) {
                     $body    = $response->json() ?: $response->body();
@@ -259,7 +332,6 @@ class GeminiVisionService
                             continue;
                         }
 
-                        // Percobaan habis untuk model ini, lanjut ke model fallback
                         break;
                     }
 
@@ -275,11 +347,11 @@ class GeminiVisionService
                 return $this->parseVendors($response) ?? [];
             }
 
-            Log::warning("Model {$currentModel} gagal setelah {$maxRetries} percobaan. Beralih ke model fallback...");
+            Log::warning("Model {$currentModel} gagal setelah {$maxRetries} percobaan.");
         }
 
         throw new \RuntimeException(
-            'Server AI sedang sibuk. Silakan coba beberapa saat lagi. Detail: ' . ($lastException?->getMessage() ?? 'Unknown error')
+            'Server AI sedang sibuk atau koneksi timeout. Silakan coba beberapa saat lagi. Detail: ' . ($lastException?->getMessage() ?? 'Unknown error')
         );
     }
 
