@@ -18,11 +18,15 @@ class GeminiVisionService
     /** Jumlah request yang dikirim paralel sekaligus. */
     private const POOL_SIZE = 5;
 
+    /** Kompres hanya jika ukuran file mentah melebihi batas ini (1.5 MB). */
+    private const COMPRESS_THRESHOLD_BYTES = 1_500_000;
+
     private string $apiKey;
     private string $baseUrl;
     private string $model;
     private ?string $fallbackModel;
     private int $timeoutSeconds;
+    private int $connectTimeoutSeconds;
 
     public function __construct()
     {
@@ -32,22 +36,21 @@ class GeminiVisionService
             ?? config('services.gemini.vision_model')
             ?? env('GEMINI_MODEL')
             ?? env('GEMINI_VISION_MODEL')
-            ?? 'gemini-3.8-flash'
+            ?? 'gemini-3.6-flash'
         );
 
         $fallback = (string) (config('services.gemini.fallback_model') ?? env('GEMINI_FALLBACK_MODEL', ''));
         $this->fallbackModel = ($fallback !== '' && $fallback !== $this->model) ? $fallback : null;
 
-        $this->timeoutSeconds = max((int) (config('services.gemini.timeout') ?? env('GEMINI_TIMEOUT', 40)), 10);
-        $this->baseUrl = 'https://generativelanguage.googleapis.com/v1beta/models';
+        $this->timeoutSeconds        = max((int) (config('services.gemini.timeout') ?? env('GEMINI_TIMEOUT', 35)), 10);
+        $this->connectTimeoutSeconds = max((int) (config('services.gemini.connect_timeout') ?? env('GEMINI_CONNECT_TIMEOUT', 10)), 5);
+        $this->baseUrl               = 'https://generativelanguage.googleapis.com/v1beta/models';
     }
 
     /**
      * @param  array        $screenshots  UploadedFile[] (indeks = urutan upload)
      * @param  string       $mode         'monotaro' | 'shopee' | 'others' | 'auto'
      * @param  array|null   $groupKeys    [indeks gambar => group_key] dari EvidenceClassifier.
-     *                                    Gambar dengan group_key sama (foto produk + nota)
-     *                                    selalu dikirim dalam satu request agar tidak terhitung ganda.
      */
     public function extractVendors(array $screenshots, string $mode = 'auto', ?array $groupKeys = null): array
     {
@@ -62,12 +65,10 @@ class GeminiVisionService
             return [];
         }
 
-        // Gambar sedikit: satu request saja (perilaku lama)
         if (count($chunks) === 1) {
             return $this->requestWithRetry($this->filesOf($screenshots, $chunks[0]), $prompt, $mode);
         }
 
-        // Gambar banyak: kirim paralel per kelompok
         $all = [];
 
         foreach (array_chunk($chunks, self::POOL_SIZE, true) as $batch) {
@@ -76,13 +77,15 @@ class GeminiVisionService
                 $payloads[$n] = $this->buildPayload($prompt, $this->filesOf($screenshots, $indices));
             }
 
-            $url = $this->url($this->model);
-            $timeout = $this->timeoutSeconds;
+            $url            = $this->url($this->model);
+            $timeout        = $this->timeoutSeconds;
+            $connectTimeout = $this->connectTimeoutSeconds;
 
-            $responses = Http::pool(function (Pool $pool) use ($payloads, $url, $timeout) {
+            $responses = Http::pool(function (Pool $pool) use ($payloads, $url, $timeout, $connectTimeout) {
                 $requests = [];
                 foreach ($payloads as $n => $payload) {
                     $requests[] = $pool->as((string) $n)
+                        ->connectTimeout($connectTimeout)
                         ->timeout($timeout)
                         ->withHeaders(['x-goog-api-key' => $this->apiKey])
                         ->post($url, $payload);
@@ -106,15 +109,6 @@ class GeminiVisionService
         return $all;
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       PEMECAHAN REQUEST
-    ═══════════════════════════════════════════════════════════════ */
-
-    /**
-     * Bagi gambar menjadi beberapa request. Gambar satu kelompok tidak dipisah.
-     *
-     * @return array<int, int[]>  daftar chunk, tiap chunk berisi indeks gambar
-     */
     private function buildChunks(array $screenshots, ?array $groupKeys): array
     {
         $units = [];
@@ -168,10 +162,6 @@ class GeminiVisionService
         return array_values(array_map(fn ($i) => $screenshots[$i], $indices));
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       REQUEST KE GEMINI
-    ═══════════════════════════════════════════════════════════════ */
-
     private function promptFor(string $mode): string
     {
         return match ($mode) {
@@ -224,7 +214,7 @@ class GeminiVisionService
             return ['', $mimeType];
         }
 
-        if (function_exists('imagecreatefromstring') && function_exists('imagejpeg')) {
+        if (strlen($raw) > self::COMPRESS_THRESHOLD_BYTES && function_exists('imagecreatefromstring') && function_exists('imagejpeg')) {
             $src = @imagecreatefromstring($raw);
             if ($src !== false) {
                 $w = imagesx($src);
@@ -256,9 +246,6 @@ class GeminiVisionService
         return [$raw, $mimeType];
     }
 
-    /**
-     * Ambil daftar vendor dari respons Gemini. Null jika isinya bukan JSON.
-     */
     private function parseVendors(Response $response): ?array
     {
         $text = (string) data_get($response->json(), 'candidates.0.content.parts.0.text', '');
@@ -276,9 +263,6 @@ class GeminiVisionService
         return array_values(array_filter($vendors, fn ($v) => is_array($v)));
     }
 
-    /**
-     * Satu request berurutan dengan retry dan model fallback opsional.
-     */
     private function requestWithRetry(array $files, string $prompt, string $mode): array
     {
         $payload = $this->buildPayload($prompt, $files);
@@ -296,7 +280,8 @@ class GeminiVisionService
 
             for ($attempt = 1; $attempt <= $maxRetries; $attempt++) {
                 try {
-                    $response = Http::timeout($this->timeoutSeconds)
+                    $response = Http::connectTimeout($this->connectTimeoutSeconds)
+                        ->timeout($this->timeoutSeconds)
                         ->withHeaders([
                             'Content-Type'   => 'application/json',
                             'x-goog-api-key' => $this->apiKey,
@@ -355,10 +340,6 @@ class GeminiVisionService
         );
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       PROMPT 1: MONOTARO (khusus)
-       Catatan: penanda penutup PROMPT; HARUS di kolom 0 (tanpa spasi).
-    ═══════════════════════════════════════════════════════════════ */
     private function buildMonotaroPrompt(): string
     {
         return <<<'PROMPT'
@@ -460,9 +441,6 @@ ATURAN:
 PROMPT;
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       PROMPT 2: OTHERS (Shopee, Tokopedia, Lazada, dll)
-    ═══════════════════════════════════════════════════════════════ */
     private function buildOthersPrompt(): string
     {
         return <<<'PROMPT'
@@ -573,9 +551,6 @@ ATURAN PENTING:
 PROMPT;
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       PROMPT 3: GENERIC (fallback)
-    ═══════════════════════════════════════════════════════════════ */
     private function buildGenericPrompt(): string
     {
         return <<<'PROMPT'
