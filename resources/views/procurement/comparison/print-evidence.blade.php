@@ -29,9 +29,7 @@
             font-weight: 600;
             cursor: pointer;
         }
-        .btn-print:hover {
-            background: #0f766e;
-        }
+        .btn-print:hover { background: #0f766e; }
         .doc-header {
             display: flex;
             justify-content: space-between;
@@ -52,37 +50,49 @@
             color: #374151;
             line-height: 1.4;
         }
-        .evidence-grid {
+
+        /* Satu kartu = satu produk: foto produk di atas, nota di bawah */
+        .group-grid {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
             gap: 10px;
             align-items: start;
         }
-        .evidence-card {
+        .group-card {
             border: 1px solid #d1d5db;
             border-radius: 6px;
             padding: 6px;
             background: #ffffff;
-            page-break-inside: avoid;
             break-inside: avoid;
+            page-break-inside: avoid;
         }
-        .evidence-top-bar {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 4px;
-            margin-bottom: 5px;
-            font-size: 9.5px;
-        }
-        .evidence-vendor {
+        .group-title {
+            font-size: 10px;
             font-weight: 700;
-            color: #111827;
-            white-space: nowrap;
+            line-height: 1.3;
+            min-height: 26px;
+            margin-bottom: 4px;
+            padding-bottom: 4px;
+            border-bottom: 1px solid #e5e7eb;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
             overflow: hidden;
-            text-overflow: ellipsis;
         }
-        .evidence-slot-badge {
-            flex-shrink: 0;
+        .review-chip {
+            display: inline-block;
+            margin-left: 4px;
+            padding: 0 5px;
+            border-radius: 999px;
+            background: #fef3c7;
+            color: #92400e;
+            font-size: 8px;
+            font-weight: 700;
+            vertical-align: middle;
+        }
+        .slot-label {
+            display: inline-block;
+            margin: 4px 0 3px;
             font-size: 8.5px;
             font-weight: 700;
             text-transform: uppercase;
@@ -90,45 +100,36 @@
             padding: 1px 6px;
             border-radius: 999px;
         }
-        .badge-product {
-            background: #e0e7ff;
-            color: #3730a3;
-        }
-        .badge-invoice {
-            background: #ccfbf1;
-            color: #115e59;
-        }
+        .badge-product { background: #e0e7ff; color: #3730a3; }
+        .badge-invoice { background: #ccfbf1; color: #115e59; }
         .evidence-image-box {
             display: flex;
             align-items: center;
             justify-content: center;
-            height: 145px;
+            height: 150px;
             background: #f9fafb;
             border: 1px solid #f3f4f6;
             border-radius: 4px;
-            padding: 4px;
+            padding: 3px;
+            margin-bottom: 3px;
             overflow: hidden;
         }
         .evidence-image-box img {
             max-width: 100%;
-            max-height: 136px;
+            max-height: 142px;
             width: auto;
             height: auto;
             object-fit: contain;
         }
-        .evidence-caption {
-            margin-top: 5px;
+        .slot-empty {
+            height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
             font-size: 9px;
-            color: #4b5563;
-            line-height: 1.3;
-        }
-        .evidence-caption strong {
-            color: #111827;
-        }
-        .file-name {
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            color: #9ca3af;
+            border: 1px dashed #e5e7eb;
+            border-radius: 4px;
         }
         .empty-state {
             padding: 24px;
@@ -139,34 +140,57 @@
             color: #6b7280;
         }
         @media (max-width: 768px) {
-            .evidence-grid {
-                grid-template-columns: repeat(2, 1fr);
-            }
+            .group-grid { grid-template-columns: repeat(2, 1fr); }
         }
         @media print {
-            @page {
-                size: A4 portrait;
-                margin: 8mm;
-            }
-            .toolbar { display: none; }
+            @page { size: A4 portrait; margin: 8mm; }
+            .toolbar, .no-print { display: none !important; }
             body { margin: 0; }
             .doc-header { margin-bottom: 8px; padding-bottom: 6px; }
-            .evidence-grid {
-                grid-template-columns: repeat(3, 1fr);
-                gap: 8px;
-            }
-            .evidence-image-box {
-                height: 135px;
-            }
-            .evidence-image-box img {
-                max-height: 126px;
-            }
+            .group-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+            .evidence-image-box { height: 118px; }
+            .evidence-image-box img { max-height: 110px; }
+            .slot-empty { height: 44px; }
         }
     </style>
 </head>
 <body>
     @php
-        $attachments = $procurement->attachments ?? collect();
+        $attachments = ($procurement->attachments ?? collect())->sortBy('sort_order')->values();
+
+        $isProductAtt = fn ($a) => ($a->attachment_type ?? 'invoice') === 'product';
+
+        $makeGroup = function ($items, string $fallbackLabel, bool $review = false) use ($isProductAtt) {
+            return [
+                'label'   => $items->pluck('group_label')->filter()->first() ?? $fallbackLabel,
+                'order'   => $items->min('sort_order') ?? 0,
+                'review'  => $review || $items->contains(fn ($a) => (bool) ($a->needs_review ?? false)),
+                'product' => $items->filter($isProductAtt)->values(),
+                'invoice' => $items->reject($isProductAtt)->values(),
+            ];
+        };
+
+        $groups = collect();
+
+        // 1) Lampiran yang sudah dikelompokkan otomatis (group_key terisi)
+        $withKey = $attachments->filter(fn ($a) => !empty($a->group_key))->groupBy('group_key');
+        foreach ($withKey as $items) {
+            $groups->push($makeGroup($items, 'Produk'));
+        }
+
+        // 2) Lampiran lama tanpa group_key: pasangkan menurut urutan upload
+        //    (produk ke-1 + nota ke-1, dst.) dan tandai "Periksa pasangan"
+        $legacy         = $attachments->filter(fn ($a) => empty($a->group_key))->unique('file_path')->values();
+        $legacyProducts = $legacy->filter($isProductAtt)->values();
+        $legacyInvoices = $legacy->reject($isProductAtt)->values();
+        $pairCount      = max($legacyProducts->count(), $legacyInvoices->count());
+
+        for ($i = 0; $i < $pairCount; $i++) {
+            $pair = collect([$legacyProducts->get($i), $legacyInvoices->get($i)])->filter()->values();
+            $groups->push($makeGroup($pair, 'Pasangan ' . ($i + 1), true));
+        }
+
+        $groups = $groups->sortBy('order')->values();
 
         $resolveEvidenceUrl = function ($att): string {
             if (!$att) {
@@ -210,7 +234,7 @@
 
     <div class="toolbar">
         <div class="doc-meta">
-            <strong>Dokumen Lampiran:</strong> Bukti Screenshot Harga Vendor (Layout Ringkas Multi-Kolom)
+            <strong>Dokumen Lampiran:</strong> Bukti Screenshot Harga Vendor (per produk: foto produk di atas, nota di bawah)
         </div>
         <button type="button" onclick="window.print()" class="btn-print">
             Cetak Lampiran Bukti Gambar
@@ -234,36 +258,41 @@
             </div>
         </div>
         <div class="doc-meta" style="text-align: right;">
-            <div><strong>Jumlah Lampiran:</strong> {{ $attachments->count() }} gambar</div>
+            <div><strong>Jumlah Lampiran:</strong> {{ $attachments->count() }} gambar ({{ $groups->count() }} kelompok)</div>
             <div><strong>Tanggal Cetak:</strong> {{ now()->format('d/m/Y H:i') }}</div>
         </div>
     </div>
 
-    @if($attachments->count() > 0)
-        <div class="evidence-grid">
-            @foreach($attachments as $index => $att)
-                @php
-                    $isProduct = ($att->attachment_type ?? 'invoice') === 'product';
-                    $vendorLabel = $att->vendor?->vendor_name ?? strtoupper($att->mode ?? 'Vendor');
-                @endphp
-                <div class="evidence-card">
-                    <div class="evidence-top-bar">
-                        <span class="evidence-vendor" title="{{ $vendorLabel }}">#{{ $index + 1 }} • {{ $vendorLabel }}</span>
-                        <span class="evidence-slot-badge {{ $isProduct ? 'badge-product' : 'badge-invoice' }}">
-                            {{ $isProduct ? 'Produk' : 'Nota' }}
-                        </span>
+    @if($groups->count() > 0)
+        <div class="group-grid">
+            @foreach($groups as $group)
+                <div class="group-card">
+                    <div class="group-title" title="{{ $group['label'] }}">
+                        {{ $loop->iteration }}. {{ $group['label'] }}
+                        @if($group['review'])
+                            <span class="review-chip no-print">Periksa pasangan</span>
+                        @endif
                     </div>
 
-                    <div class="evidence-image-box">
-                        <img src="{{ $resolveEvidenceUrl($att) }}" alt="{{ $att->original_name ?? 'Bukti #' . ($index + 1) }}">
-                    </div>
-
-                    <div class="evidence-caption">
-                        <div class="file-name" title="{{ $att->original_name ?? basename($att->file_path) }}">
-                            <strong>File:</strong> {{ $att->original_name ?? basename($att->file_path) }}
+                    {{-- ATAS: Foto Produk --}}
+                    <span class="slot-label badge-product">Foto Produk</span>
+                    @forelse($group['product'] as $att)
+                        <div class="evidence-image-box">
+                            <img src="{{ $resolveEvidenceUrl($att) }}" alt="{{ $att->original_name }}">
                         </div>
-                        <div><strong>Upload:</strong> {{ optional($att->created_at)->format('d/m/Y H:i') ?: '-' }}</div>
-                    </div>
+                    @empty
+                        <div class="slot-empty">Belum ada foto produk</div>
+                    @endforelse
+
+                    {{-- BAWAH: Nota / Checkout --}}
+                    <span class="slot-label badge-invoice">Nota / Checkout</span>
+                    @forelse($group['invoice'] as $att)
+                        <div class="evidence-image-box">
+                            <img src="{{ $resolveEvidenceUrl($att) }}" alt="{{ $att->original_name }}">
+                        </div>
+                    @empty
+                        <div class="slot-empty">Belum ada nota</div>
+                    @endforelse
                 </div>
             @endforeach
         </div>
