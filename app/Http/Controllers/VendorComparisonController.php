@@ -55,9 +55,12 @@ class VendorComparisonController extends Controller
     {
         $this->authorizeProcurementAccess($procurement, 'You do not have access to this evidence.');
 
-        $relations = ['vendors', 'winnerVendor', 'finalComparison'];
+        $relations = ['vendors.items', 'winnerVendor', 'finalComparison'];
         if (method_exists($procurement, 'attachments')) {
             $relations[] = 'attachments';
+        }
+        if (method_exists($procurement, 'items')) {
+            $relations[] = 'items';
         }
 
         $procurement->load($relations);
@@ -615,8 +618,7 @@ class VendorComparisonController extends Controller
                 $groupedVendors[$vendorKey]['tax_ppn']          += (float) ($item['tax_ppn'] ?? 0);
             }
 
-            // TAHAP 1 (dalam 1 kali scan): seleksi 1 opsi produk terbaik per jenis/kategori produk dengan SAW
-            // + catat seluruh kandidat (lolos & tidak lolos) agar dapat ditampilkan per produk di view
+            // TAHAP 1: seleksi 1 opsi produk terbaik per jenis/kategori produk dengan SAW
             foreach ($groupedVendors as $vendorKey => &$vData) {
                 $selectedItems = $this->selectBestItemsPerCategoryWithSaw($procurement, $vData['raw_items']);
 
@@ -643,7 +645,6 @@ class VendorComparisonController extends Controller
                 $vData['items'] = $mergedItems;
                 $vData['scan_candidates_log'] = $this->buildScanCandidatesLog($procurement, $vData['raw_items'], $mergedItems);
 
-                // Perbarui kriteria vendor dari item terpilih saja
                 $vData['rating_star']        = (float) collect($mergedItems)->max('rating_star');
                 $vData['sold_count']         = (int) collect($mergedItems)->max('sold_count');
                 $vData['review_count']       = (int) collect($mergedItems)->max('review_count');
@@ -653,6 +654,27 @@ class VendorComparisonController extends Controller
                 }
             }
             unset($vData);
+
+            // Evaluasi status SAW pada batch scan ini agar lampiran tersimpan membawa tag [SAW:OK] atau [SAW:NO]
+            $batchHasRecommended = false;
+            $batchHasRejected    = false;
+
+            foreach ($groupedVendors as $gData) {
+                foreach ($gData['scan_candidates_log'] ?? [] as $logEntry) {
+                    if (!empty($logEntry['is_recommended'])) {
+                        $batchHasRecommended = true;
+                    } else {
+                        $batchHasRejected = true;
+                    }
+                }
+            }
+
+            $sawTag = '';
+            if (!$batchHasRecommended && $batchHasRejected) {
+                $sawTag = ' [SAW:NO]';
+            } elseif ($batchHasRecommended) {
+                $sawTag = ' [SAW:OK]';
+            }
 
             $hasAttachmentTypeCol = Schema::hasTable('procurement_comparison_attachments')
                 && Schema::hasColumn('procurement_comparison_attachments', 'attachment_type');
@@ -769,13 +791,14 @@ class VendorComparisonController extends Controller
                 $targetVendorId = $existingVendor->id ?? $vendor->id ?? null;
 
                 foreach ($savedAttachments as $att) {
+                    $baseName = str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', (string) $att['original_name']);
                     $attPayload = [
                         'procurement_request_id' => $procurement->id,
                         'procurement_vendor_id'  => $targetVendorId,
                         'mode'                   => $att['mode'],
                         'file_path'              => $att['file_path'],
                         'disk'                   => $att['disk'],
-                        'original_name'          => $att['original_name'],
+                        'original_name'          => $baseName . $sawTag,
                         'sort_order'             => $att['sort_order'],
                     ];
 
@@ -813,10 +836,6 @@ class VendorComparisonController extends Controller
         }
     }
 
-    /**
-     * Menyusun riwayat seluruh kandidat per kelompok/kategori produk dalam 1 batch scan
-     * beserta skor SAW dan status lolos (`is_recommended => true`) vs tidak lolos (`is_recommended => false`).
-     */
     private function buildScanCandidatesLog(ProcurementRequest $procurement, array $rawItems, array $selectedItems): array
     {
         if (empty($rawItems)) {
@@ -985,10 +1004,6 @@ class VendorComparisonController extends Controller
         return $cleanNotes !== '' ? ($cleanNotes . "\n" . $marker) : $marker;
     }
 
-    /**
-     * TAHAP 1: Dalam 1 kali scan, kelompokkan kandidat item berdasarkan jenis/kategori produk.
-     * Jika terdapat > 1 opsi untuk jenis produk yang sama dalam 1 scan, pilih 1 opsi terbaik dengan SAW.
-     */
     private function selectBestItemsPerCategoryWithSaw(ProcurementRequest $procurement, array $candidates): array
     {
         if (empty($candidates)) {
@@ -1014,13 +1029,13 @@ class VendorComparisonController extends Controller
         }
 
         $weights = [
-            'c1' => 0.25, // Harga satuan/subtotal (Cost)
-            'c2' => 0.10, // Ongkir (Cost)
-            'c3' => 0.10, // Diskon (Benefit)
-            'c4' => 0.15, // Estimasi hari kirim (Cost)
-            'c5' => 0.15, // Rating bintang (Benefit)
-            'c6' => 0.15, // Terjual (Benefit)
-            'c7' => 0.10, // Penilaian/ulasan (Benefit)
+            'c1' => 0.25,
+            'c2' => 0.10,
+            'c3' => 0.10,
+            'c4' => 0.15,
+            'c5' => 0.15,
+            'c6' => 0.15,
+            'c7' => 0.10,
         ];
 
         $selected = [];
@@ -1469,21 +1484,6 @@ class VendorComparisonController extends Controller
         }
     }
 
-    /**
-     * Perhitungan skor SAW berbasis kriteria & bobot:
-     * - C1 Total Harga (Cost)          = 0.25
-     * - C2 Ongkos kirim (Cost)       = 0.10
-     * - C3 Diskon/Voucher (Benefit)  = 0.10
-     * - C4 Estimasi hari (Cost)      = 0.15
-     * - C5 Rating bintang (Benefit)  = 0.15
-     * - C6 Jumlah terjual (Benefit)  = 0.15
-     * - C7 Jumlah penilaian (Benefit)= 0.10
-     *
-     * Penentuan pemenang akhir antarvendor (is_winner):
-     * 1. total_price ASC (harga total akhir termurah)
-     * 2. saw_score DESC (tie-breaker jika total_price sama)
-     * 3. id ASC (tie-breaker deterministik jika harga & SAW sama)
-     */
     private function autoPickWinner(ProcurementRequest $procurement): void
     {
         $allVendors = $procurement->vendors()->withCount('items')->get();

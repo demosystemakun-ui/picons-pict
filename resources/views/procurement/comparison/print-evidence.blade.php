@@ -240,6 +240,25 @@
             return !empty($att->url) ? (string) $att->url : ($path !== '' ? asset('storage/' . $path) : '');
         };
 
+        $parseSawAutoFlag = function ($att): bool {
+            if (!$att) {
+                return false;
+            }
+            $rawName = (string) ($att->original_name ?? '');
+            if (str_contains($rawName, '[SAW:OK]')) {
+                return true;
+            }
+            if (str_contains($rawName, '[SAW:NO]')) {
+                return false;
+            }
+            return false;
+        };
+
+        $cleanAttachmentName = function ($att): string {
+            $rawName = (string) ($att->original_name ?? basename((string) ($att->file_path ?? '')));
+            return trim(str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', $rawName));
+        };
+
         $sorted = $attachments->sortBy(function ($a) {
             return [$a->created_at?->getTimestamp() ?? 0, $a->sort_order ?? 0, $a->id ?? 0];
         })->values();
@@ -291,10 +310,10 @@
 
     <div class="toolbar">
         <div class="doc-meta">
-            <strong>Dokumen Lampiran:</strong> Bukti Screenshot Harga Vendor — Klik <em>Centang SAW</em> pada bukti yang lolos seleksi SAW sebelum cetak
+            <strong>Dokumen Lampiran:</strong> Bukti Screenshot Harga Vendor (Tanda centang otomatis dari hasil seleksi SAW)
         </div>
         <div class="toolbar-actions">
-            <button type="button" onclick="clearSawMarks()" class="btn-secondary">Reset Centang</button>
+            <button type="button" onclick="clearSawMarks()" class="btn-secondary">Reset Centang Manual</button>
             <button type="button" onclick="window.print()" class="btn-print">
                 Cetak Lampiran Bukti Gambar
             </button>
@@ -331,18 +350,21 @@
                         @php
                             $cell = $row[$side] ?? null;
                             $attId = $cell ? ($cell['item']->id ?? md5(($cell['item']->file_path ?? '') . $cell['label'])) : null;
+                            $autoSaw = $cell ? $parseSawAutoFlag($cell['item']) : false;
                         @endphp
                         @if($cell)
-                            <div class="evidence-box" data-att-key="{{ $attId }}">
+                            <div class="evidence-box {{ $autoSaw ? 'is-saw-selected' : '' }}"
+                                 data-att-key="{{ $attId }}"
+                                 data-auto-saw="{{ $autoSaw ? '1' : '0' }}">
                                 <div class="evidence-caption">
                                     <span class="caption-left">
                                         <span>{{ $cell['label'] }}</span>
-                                        <span class="saw-check-badge" data-saw-badge style="display: none;">&#10003; Terpilih SAW</span>
+                                        <span class="saw-check-badge" data-saw-badge style="{{ $autoSaw ? 'display: inline-flex;' : 'display: none;' }}">&#10003; Terpilih SAW</span>
                                         <button type="button" class="saw-toggle-btn" onclick="toggleSawMark('{{ $attId }}')">
                                             &#10003; Centang SAW
                                         </button>
                                     </span>
-                                    <span>{{ \Illuminate\Support\Str::limit($cell['item']->original_name ?? basename($cell['item']->file_path ?? ''), 32) }}</span>
+                                    <span>{{ \Illuminate\Support\Str::limit($cleanAttachmentName($cell['item']), 32) }}</span>
                                 </div>
                                 <div class="shot-cell">
                                     <img src="{{ $resolveEvidenceUrl($cell['item']) }}" alt="{{ $cell['label'] }}">
@@ -361,56 +383,63 @@
 
     <script>
         (function () {
-            const storageKey = 'saw_selected_evidence_{{ $procurement->id ?? 'default' }}';
+            const storageKey = 'saw_manual_override_evidence_{{ $procurement->id ?? 'default' }}';
 
-            function loadMarks() {
+            function loadOverride() {
                 try {
                     const raw = localStorage.getItem(storageKey);
-                    const parsed = raw ? JSON.parse(raw) : [];
-                    return new Set(Array.isArray(parsed) ? parsed : []);
+                    const parsed = raw ? JSON.parse(raw) : {};
+                    return (parsed && typeof parsed === 'object') ? parsed : {};
                 } catch (e) {
-                    return new Set();
+                    return {};
                 }
             }
 
-            function saveMarks(setObj) {
+            function saveOverride(obj) {
                 try {
-                    localStorage.setItem(storageKey, JSON.stringify(Array.from(setObj)));
+                    localStorage.setItem(storageKey, JSON.stringify(obj));
                 } catch (e) {}
             }
 
+            function isSelected(box, overrides) {
+                const key = box.getAttribute('data-att-key');
+                const autoVal = box.getAttribute('data-auto-saw') === '1';
+                if (Object.prototype.hasOwnProperty.call(overrides, key)) {
+                    return Boolean(overrides[key]);
+                }
+                return autoVal;
+            }
+
             function renderMarks() {
-                const selected = loadMarks();
+                const overrides = loadOverride();
                 document.querySelectorAll('.evidence-box[data-att-key]').forEach((box) => {
-                    const key = box.getAttribute('data-att-key');
-                    const isChecked = selected.has(key);
-                    box.classList.toggle('is-saw-selected', isChecked);
+                    const checked = isSelected(box, overrides);
+                    box.classList.toggle('is-saw-selected', checked);
 
                     const badge = box.querySelector('[data-saw-badge]');
                     if (badge) {
-                        badge.style.display = isChecked ? 'inline-flex' : 'none';
+                        badge.style.display = checked ? 'inline-flex' : 'none';
                     }
 
                     const btn = box.querySelector('.saw-toggle-btn');
                     if (btn) {
-                        btn.innerHTML = isChecked ? '&#10003; Terpilih SAW (Hapus)' : '&#10003; Centang SAW';
+                        btn.innerHTML = checked ? '&#10003; Terpilih SAW (Ubah)' : '&#10003; Centang SAW';
                     }
                 });
             }
 
             window.toggleSawMark = function (key) {
-                const selected = loadMarks();
-                if (selected.has(key)) {
-                    selected.delete(key);
-                } else {
-                    selected.add(key);
-                }
-                saveMarks(selected);
+                const box = document.querySelector('.evidence-box[data-att-key="' + key + '"]');
+                if (!box) return;
+                const overrides = loadOverride();
+                const current = isSelected(box, overrides);
+                overrides[key] = !current;
+                saveOverride(overrides);
                 renderMarks();
             };
 
             window.clearSawMarks = function () {
-                saveMarks(new Set());
+                saveOverride({});
                 renderMarks();
             };
 
