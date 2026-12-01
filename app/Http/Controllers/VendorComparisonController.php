@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 class VendorComparisonController extends Controller
@@ -494,9 +495,15 @@ class VendorComparisonController extends Controller
         }
 
         $request->validate([
-            'screenshots'   => 'required|array|min:1',
-            'screenshots.*' => 'image|mimes:jpg,jpeg,png,webp|max:5120',
+            'screenshots'        => 'required|array|min:1',
+            'screenshots.*'      => 'image|mimes:jpg,jpeg,png,webp|max:5120',
+            'attachment_types'   => 'nullable|array',
+            'attachment_types.*' => 'nullable|in:invoice,product',
+            'default_type'       => 'nullable|in:invoice,product',
         ]);
+
+        $attachmentTypes = $request->input('attachment_types', []);
+        $defaultType     = $request->input('default_type');
 
         $savedAttachments = [];
 
@@ -523,12 +530,17 @@ class VendorComparisonController extends Controller
                 $targetDisk = 'public';
             }
 
+            $detectedType = $attachmentTypes[$order]
+                ?? $defaultType
+                ?? (preg_match('/(produk|product|item|barang|etalase|pdp)/i', $file->getClientOriginalName()) ? 'product' : 'invoice');
+
             $savedAttachments[] = [
-                'file_path'     => $fullPath,
-                'disk'          => $targetDisk,
-                'original_name' => $file->getClientOriginalName(),
-                'mode'          => $mode,
-                'sort_order'    => $order + 1,
+                'file_path'       => $fullPath,
+                'disk'            => $targetDisk,
+                'original_name'   => $file->getClientOriginalName(),
+                'attachment_type' => $detectedType,
+                'mode'            => $mode,
+                'sort_order'      => $order + 1,
             ];
         }
 
@@ -565,15 +577,37 @@ class VendorComparisonController extends Controller
                         : ucfirst($mode);
                 }
 
+                $ratingStar  = $this->parseRatingValue($item['rating_star'] ?? $item['rating'] ?? null);
+                $soldCount   = $this->parseCompactCount($item['sold_count'] ?? $item['sold'] ?? $item['terjual'] ?? null);
+                $reviewCount = $this->parseCompactCount($item['review_count'] ?? $item['reviews'] ?? $item['penilaian'] ?? null);
+                $estDelivery = trim((string) ($item['estimated_delivery'] ?? $item['delivery_estimate'] ?? $item['pengiriman'] ?? ''));
+
                 if (!isset($groupedVendors[$vendorKey])) {
                     $groupedVendors[$vendorKey] = [
-                        'vendor_name'      => $displayVendorName,
-                        'marketplace'      => $displayMarketplace,
-                        'items'            => [],
-                        'shipping_cost'    => 0.0,
-                        'discount_voucher' => 0.0,
-                        'tax_ppn'          => 0.0,
+                        'vendor_name'        => $displayVendorName,
+                        'marketplace'        => $displayMarketplace,
+                        'items'              => [],
+                        'shipping_cost'      => 0.0,
+                        'discount_voucher'   => 0.0,
+                        'tax_ppn'            => 0.0,
+                        'rating_star'        => $ratingStar,
+                        'sold_count'         => $soldCount,
+                        'review_count'       => $reviewCount,
+                        'estimated_delivery' => $estDelivery !== '' ? $estDelivery : null,
                     ];
+                } else {
+                    if ($ratingStar > 0 && $ratingStar > $groupedVendors[$vendorKey]['rating_star']) {
+                        $groupedVendors[$vendorKey]['rating_star'] = $ratingStar;
+                    }
+                    if ($soldCount > $groupedVendors[$vendorKey]['sold_count']) {
+                        $groupedVendors[$vendorKey]['sold_count'] = $soldCount;
+                    }
+                    if ($reviewCount > $groupedVendors[$vendorKey]['review_count']) {
+                        $groupedVendors[$vendorKey]['review_count'] = $reviewCount;
+                    }
+                    if (empty($groupedVendors[$vendorKey]['estimated_delivery']) && $estDelivery !== '') {
+                        $groupedVendors[$vendorKey]['estimated_delivery'] = $estDelivery;
+                    }
                 }
 
                 if (!empty($item['items']) && is_array($item['items'])) {
@@ -583,6 +617,20 @@ class VendorComparisonController extends Controller
                         $subtotal = isset($it['subtotal']) && is_numeric($it['subtotal'])
                             ? (float) $it['subtotal']
                             : ($qty * $unitPrice);
+
+                        $itemRating = $this->parseRatingValue($it['rating_star'] ?? $it['rating'] ?? null);
+                        $itemSold   = $this->parseCompactCount($it['sold_count'] ?? $it['sold'] ?? $it['terjual'] ?? null);
+                        $itemReview = $this->parseCompactCount($it['review_count'] ?? $it['reviews'] ?? $it['penilaian'] ?? null);
+
+                        if ($itemRating > $groupedVendors[$vendorKey]['rating_star']) {
+                            $groupedVendors[$vendorKey]['rating_star'] = $itemRating;
+                        }
+                        if ($itemSold > $groupedVendors[$vendorKey]['sold_count']) {
+                            $groupedVendors[$vendorKey]['sold_count'] = $itemSold;
+                        }
+                        if ($itemReview > $groupedVendors[$vendorKey]['review_count']) {
+                            $groupedVendors[$vendorKey]['review_count'] = $itemReview;
+                        }
 
                         $normalizedItem = [
                             'product_name' => $it['product_name'] ?? '-',
@@ -671,25 +719,36 @@ class VendorComparisonController extends Controller
 
                     $newSubtotal       = $existingVendor->items()->sum('subtotal');
                     $newTotalBeforeTax = $newSubtotal + $existingVendor->shipping_cost - $existingVendor->discount_voucher;
-                    $existingVendor->update([
+                    $updatePayload = [
                         'vendor_name'      => $mode === 'shopee' ? 'Shopee' : $existingVendor->vendor_name,
                         'marketplace'      => $mode === 'shopee' ? 'Shopee' : ($existingVendor->marketplace ?: $data['marketplace']),
                         'subtotal'         => $newSubtotal,
                         'total_before_tax' => $newTotalBeforeTax,
                         'total_price'      => $newTotalBeforeTax + $existingVendor->tax_ppn,
-                    ]);
+                    ];
+
+                    if (empty($existingVendor->estimated_delivery) && !empty($data['estimated_delivery'])) {
+                        $updatePayload['estimated_delivery'] = $data['estimated_delivery'];
+                    }
+
+                    $this->appendCriteriaToPayload($updatePayload, $existingVendor, $data);
+                    $existingVendor->update($updatePayload);
                 } else {
-                    $vendor = $procurement->vendors()->create([
-                        'vendor_name'      => $data['vendor_name'],
-                        'marketplace'      => $data['marketplace'],
-                        'subtotal'         => $itemsSubtotal,
-                        'shipping_cost'    => $data['shipping_cost'],
-                        'discount_voucher' => $data['discount_voucher'],
-                        'tax_ppn'          => $data['tax_ppn'],
-                        'total_before_tax' => $totalBeforeTax,
-                        'total_price'      => $totalPrice,
-                        'sort_order'       => $procurement->vendors()->count() + 1,
-                    ]);
+                    $createPayload = [
+                        'vendor_name'        => $data['vendor_name'],
+                        'marketplace'        => $data['marketplace'],
+                        'estimated_delivery' => $data['estimated_delivery'],
+                        'subtotal'           => $itemsSubtotal,
+                        'shipping_cost'      => $data['shipping_cost'],
+                        'discount_voucher'   => $data['discount_voucher'],
+                        'tax_ppn'            => $data['tax_ppn'],
+                        'total_before_tax'   => $totalBeforeTax,
+                        'total_price'        => $totalPrice,
+                        'sort_order'         => $procurement->vendors()->count() + 1,
+                    ];
+
+                    $this->appendCriteriaToPayload($createPayload, null, $data);
+                    $vendor = $procurement->vendors()->create($createPayload);
 
                     foreach ($data['items'] as $j => $item) {
                         $vendor->items()->create([
@@ -710,7 +769,7 @@ class VendorComparisonController extends Controller
                 $targetVendorId = $existingVendor->id ?? $vendor->id ?? null;
 
                 foreach ($savedAttachments as $att) {
-                    ProcurementComparisonAttachment::create([
+                    $attPayload = [
                         'procurement_request_id' => $procurement->id,
                         'procurement_vendor_id'  => $targetVendorId,
                         'mode'                   => $att['mode'],
@@ -718,7 +777,13 @@ class VendorComparisonController extends Controller
                         'disk'                   => $att['disk'],
                         'original_name'          => $att['original_name'],
                         'sort_order'             => $att['sort_order'],
-                    ]);
+                    ];
+
+                    if (Schema::hasColumn('procurement_comparison_attachments', 'attachment_type')) {
+                        $attPayload['attachment_type'] = $att['attachment_type'];
+                    }
+
+                    ProcurementComparisonAttachment::create($attPayload);
                 }
             }
 
@@ -759,6 +824,9 @@ class VendorComparisonController extends Controller
             'vendors.*.payment_method'     => 'nullable|string|max:255',
             'vendors.*.payment_bank'       => 'nullable|string|max:255',
             'vendors.*.estimated_delivery' => 'nullable|string|max:255',
+            'vendors.*.rating_star'        => 'nullable|numeric|min:0|max:5',
+            'vendors.*.sold_count'         => 'nullable',
+            'vendors.*.review_count'       => 'nullable',
             'vendors.*.product_url'        => 'nullable|string',
             'vendors.*.notes'              => 'nullable|string',
             'vendors.*.subtotal'           => 'nullable|numeric|min:0',
@@ -777,6 +845,11 @@ class VendorComparisonController extends Controller
             'vendors.*.items.*.subtotal'     => 'nullable|numeric|min:0',
             'vendors.*.items.*.stock_status' => 'nullable|string|max:50',
             'vendors.*.items.*.weight'       => 'nullable|numeric|min:0',
+
+            'invoice_screenshots'   => 'nullable|array',
+            'invoice_screenshots.*' => 'image|mimes:jpg,jpeg,png,webp|max:5120',
+            'product_screenshots'   => 'nullable|array',
+            'product_screenshots.*' => 'image|mimes:jpg,jpeg,png,webp|max:5120',
         ]);
 
         DB::beginTransaction();
@@ -787,6 +860,8 @@ class VendorComparisonController extends Controller
 
             $procurement->vendors()->delete();
 
+            $createdVendors = [];
+
             foreach ($validated['vendors'] as $i => $v) {
                 $subtotal = (float) ($v['subtotal'] ?? 0);
                 $shipping = (float) ($v['shipping_cost'] ?? 0);
@@ -796,7 +871,13 @@ class VendorComparisonController extends Controller
                 $totalBeforeTax = $subtotal + $shipping - $discount;
                 $totalPrice     = $totalBeforeTax + $tax;
 
-                $vendor = $procurement->vendors()->create([
+                $criteriaData = [
+                    'rating_star'  => $this->parseRatingValue($v['rating_star'] ?? null),
+                    'sold_count'   => $this->parseCompactCount($v['sold_count'] ?? null),
+                    'review_count' => $this->parseCompactCount($v['review_count'] ?? null),
+                ];
+
+                $vendorPayload = [
                     'vendor_name'        => $v['vendor_name'],
                     'marketplace'        => $v['marketplace'] ?? null,
                     'company_name'       => $v['company_name'] ?? null,
@@ -813,7 +894,11 @@ class VendorComparisonController extends Controller
                     'total_price'        => $totalPrice,
                     'tax_note'           => $v['tax_note'] ?? null,
                     'sort_order'         => $i + 1,
-                ]);
+                ];
+
+                $this->appendCriteriaToPayload($vendorPayload, null, $criteriaData);
+                $vendor = $procurement->vendors()->create($vendorPayload);
+                $createdVendors[] = $vendor;
 
                 foreach ($v['items'] ?? [] as $j => $item) {
                     $qty = (float) ($item['quantity'] ?? 1);
@@ -835,6 +920,9 @@ class VendorComparisonController extends Controller
                 }
             }
 
+            $primaryVendorId = $createdVendors[0]->id ?? null;
+            $this->storeManualAttachments($request, $procurement, $primaryVendorId);
+
             $this->autoPickWinner($procurement);
 
             DB::commit();
@@ -846,6 +934,63 @@ class VendorComparisonController extends Controller
             DB::rollBack();
             Log::error('Store Vendor Comparison Error: ' . $e->getMessage());
             return back()->withInput()->with('error', 'Failed to save vendor data: ' . $e->getMessage());
+        }
+    }
+
+    private function storeManualAttachments(Request $request, ProcurementRequest $procurement, ?int $vendorId): void
+    {
+        $groups = [
+            'invoice' => $request->file('invoice_screenshots', []),
+            'product' => $request->file('product_screenshots', []),
+        ];
+
+        $sort = $procurement->attachments()->max('sort_order') ?? 0;
+
+        foreach ($groups as $type => $files) {
+            if (!is_array($files)) {
+                continue;
+            }
+
+            foreach ($files as $file) {
+                if (!$file || !$file->isValid()) {
+                    continue;
+                }
+
+                $sort++;
+                $ext      = $file->getClientOriginalExtension() ?: 'jpg';
+                $filename = time() . '_' . $type . '_' . $sort . '_' . uniqid() . '.' . $ext;
+                $folder   = 'comparison_evidence/' . $procurement->id . '/' . date('Y/m');
+                $fullPath = $folder . '/' . $filename;
+
+                $targetDisk = 'public';
+                try {
+                    if (config('filesystems.disks.supabase-procurement_request')) {
+                        Storage::disk('supabase-procurement_request')->put($fullPath, file_get_contents($file->getRealPath()));
+                        $targetDisk = 'supabase-procurement_request';
+                    } else {
+                        Storage::disk('public')->putFileAs($folder, $file, $filename);
+                    }
+                } catch (Throwable $e) {
+                    Storage::disk('public')->putFileAs($folder, $file, $filename);
+                    $targetDisk = 'public';
+                }
+
+                $payload = [
+                    'procurement_request_id' => $procurement->id,
+                    'procurement_vendor_id'  => $vendorId,
+                    'mode'                   => 'manual',
+                    'file_path'              => $fullPath,
+                    'disk'                   => $targetDisk,
+                    'original_name'          => $file->getClientOriginalName(),
+                    'sort_order'             => $sort,
+                ];
+
+                if (Schema::hasColumn('procurement_comparison_attachments', 'attachment_type')) {
+                    $payload['attachment_type'] = $type;
+                }
+
+                ProcurementComparisonAttachment::create($payload);
+            }
         }
     }
 
@@ -909,13 +1054,14 @@ class VendorComparisonController extends Controller
     }
 
     /**
-     * Perhitungan pemenang berbasis metode Simple Additive Weighting (SAW).
-     * Bobot kriteria:
-     * C1 Harga (Cost)               = 0.35
-     * C2 Ongkos kirim (Cost)        = 0.15
-     * C3 Diskon/Voucher (Benefit) = 0.15
-     * C4 Estimasi hari (Cost)       = 0.15
-     * C5 Rating vendor (Benefit)    = 0.20
+     * Perhitungan pemenang berbasis metode Simple Additive Weighting (SAW):
+     * - C1 Total Harga (Cost)          = 0.25
+     * - C2 Ongkos kirim (Cost)       = 0.10
+     * - C3 Diskon/Voucher (Benefit)  = 0.10
+     * - C4 Estimasi hari (Cost)      = 0.15
+     * - C5 Rating bintang (Benefit)  = 0.15
+     * - C6 Jumlah terjual (Benefit)  = 0.15
+     * - C7 Jumlah penilaian (Benefit)= 0.10
      */
     private function autoPickWinner(ProcurementRequest $procurement): void
     {
@@ -928,16 +1074,22 @@ class VendorComparisonController extends Controller
         }
 
         if ($vendors->count() === 1) {
-            $vendors->first()->update(['is_winner' => true]);
+            $single = $vendors->first();
+            $single->update(['is_winner' => true]);
+            if (Schema::hasColumn('procurement_vendors', 'saw_score')) {
+                $single->update(['saw_score' => 1.0]);
+            }
             return;
         }
 
         $weights = [
-            'c1' => 0.35, // Harga (Cost)
-            'c2' => 0.15, // Ongkos kirim (Cost)
-            'c3' => 0.15, // Diskon (Benefit)
-            'c4' => 0.15, // Estimasi pengiriman dalam hari (Cost)
-            'c5' => 0.20, // Rating vendor (Benefit)
+            'c1' => 0.25,
+            'c2' => 0.10,
+            'c3' => 0.10,
+            'c4' => 0.15,
+            'c5' => 0.15,
+            'c6' => 0.15,
+            'c7' => 0.10,
         ];
 
         $matrix = [];
@@ -948,6 +1100,8 @@ class VendorComparisonController extends Controller
                 'c3' => max((float) $vendor->discount_voucher, 0.0),
                 'c4' => $this->extractDeliveryDays($vendor->estimated_delivery),
                 'c5' => $this->extractVendorRating($vendor),
+                'c6' => $this->extractVendorSoldCount($vendor),
+                'c7' => $this->extractVendorReviewCount($vendor),
             ];
         }
 
@@ -956,9 +1110,12 @@ class VendorComparisonController extends Controller
         $maxC3 = (float) collect($matrix)->pluck('c3')->max();
         $minC4 = collect($matrix)->pluck('c4')->filter(fn ($v) => $v > 0)->min() ?? 0.0;
         $maxC5 = (float) collect($matrix)->pluck('c5')->max();
+        $maxC6 = (float) collect($matrix)->pluck('c6')->max();
+        $maxC7 = (float) collect($matrix)->pluck('c7')->max();
 
         $bestVendorId = null;
         $bestScore = -1.0;
+        $hasSawScoreCol = Schema::hasColumn('procurement_vendors', 'saw_score');
 
         foreach ($vendors as $vendor) {
             $row = $matrix[$vendor->id];
@@ -968,12 +1125,20 @@ class VendorComparisonController extends Controller
             $r3 = $maxC3 > 0 ? ($row['c3'] / $maxC3) : 1.0;
             $r4 = $row['c4'] <= 0 ? 1.0 : ($minC4 > 0 ? ($minC4 / $row['c4']) : 0.0);
             $r5 = $maxC5 > 0 ? ($row['c5'] / $maxC5) : 1.0;
+            $r6 = $maxC6 > 0 ? ($row['c6'] / $maxC6) : 1.0;
+            $r7 = $maxC7 > 0 ? ($row['c7'] / $maxC7) : 1.0;
 
             $score = ($weights['c1'] * $r1)
                    + ($weights['c2'] * $r2)
                    + ($weights['c3'] * $r3)
                    + ($weights['c4'] * $r4)
-                   + ($weights['c5'] * $r5);
+                   + ($weights['c5'] * $r5)
+                   + ($weights['c6'] * $r6)
+                   + ($weights['c7'] * $r7);
+
+            if ($hasSawScoreCol) {
+                $vendor->update(['saw_score' => round($score, 4)]);
+            }
 
             if ($score > $bestScore) {
                 $bestScore = $score;
@@ -986,10 +1151,73 @@ class VendorComparisonController extends Controller
         }
     }
 
+    private function appendCriteriaToPayload(array &$payload, ?ProcurementVendor $existingVendor, array $incoming): void
+    {
+        $rating  = (float) ($incoming['rating_star'] ?? 0);
+        $sold    = (int) ($incoming['sold_count'] ?? 0);
+        $reviews = (int) ($incoming['review_count'] ?? 0);
+
+        if (Schema::hasColumn('procurement_vendors', 'rating_star')) {
+            $prev = (float) ($existingVendor?->rating_star ?? 0);
+            $payload['rating_star'] = max($prev, $rating);
+        }
+
+        if (Schema::hasColumn('procurement_vendors', 'sold_count')) {
+            $prev = (int) ($existingVendor?->sold_count ?? 0);
+            $payload['sold_count'] = max($prev, $sold);
+        }
+
+        if (Schema::hasColumn('procurement_vendors', 'review_count')) {
+            $prev = (int) ($existingVendor?->review_count ?? 0);
+            $payload['review_count'] = max($prev, $reviews);
+        }
+    }
+
+    private function parseRatingValue(mixed $raw): float
+    {
+        if ($raw === null || $raw === '') {
+            return 0.0;
+        }
+        if (is_numeric($raw)) {
+            return min(max((float) $raw, 0.0), 5.0);
+        }
+        if (preg_match('/([0-5](?:[.,]\d+)?)/', (string) $raw, $m)) {
+            return min(max((float) str_replace(',', '.', $m[1]), 0.0), 5.0);
+        }
+        return 0.0;
+    }
+
+    private function parseCompactCount(mixed $raw): int
+    {
+        if ($raw === null || $raw === '') {
+            return 0;
+        }
+        if (is_int($raw) || is_float($raw)) {
+            return max((int) $raw, 0);
+        }
+
+        $str = strtoupper(trim((string) $raw));
+        $str = str_replace(['TERJUAL', 'PENILAIAN', 'ULASAN', 'SOLD', 'REVIEWS', '+'], '', $str);
+        $str = trim($str);
+
+        if (preg_match('/(\d+(?:[.,]\d+)?)\s*(JT|M|RB|K)?/u', $str, $m)) {
+            $num = (float) str_replace(',', '.', $m[1]);
+            $suffix = $m[2] ?? '';
+
+            return (int) match ($suffix) {
+                'JT', 'M' => round($num * 1_000_000),
+                'RB', 'K' => round($num * 1_000),
+                default   => round((float) preg_replace('/[^\d]/', '', $m[1])),
+            };
+        }
+
+        return max((int) preg_replace('/[^\d]/', '', $str), 0);
+    }
+
     private function extractDeliveryDays(?string $estimatedDelivery): float
     {
         if (empty($estimatedDelivery)) {
-            return 7.0; // Nilai default estimasi jika kosong
+            return 7.0;
         }
 
         if (preg_match('/(\d+(?:[.,]\d+)?)/', $estimatedDelivery, $matches)) {
@@ -1001,7 +1229,26 @@ class VendorComparisonController extends Controller
 
     private function extractVendorRating(ProcurementVendor $vendor): float
     {
-        return (float) $vendor->saw_rating;
+        if (Schema::hasColumn('procurement_vendors', 'rating_star') && (float) ($vendor->rating_star ?? 0) > 0) {
+            return (float) $vendor->rating_star;
+        }
+        return (float) ($vendor->saw_rating ?? 0);
+    }
+
+    private function extractVendorSoldCount(ProcurementVendor $vendor): float
+    {
+        if (Schema::hasColumn('procurement_vendors', 'sold_count')) {
+            return max((float) ($vendor->sold_count ?? 0), 0.0);
+        }
+        return 0.0;
+    }
+
+    private function extractVendorReviewCount(ProcurementVendor $vendor): float
+    {
+        if (Schema::hasColumn('procurement_vendors', 'review_count')) {
+            return max((float) ($vendor->review_count ?? 0), 0.0);
+        }
+        return 0.0;
     }
 
     private function getRomawi($number)

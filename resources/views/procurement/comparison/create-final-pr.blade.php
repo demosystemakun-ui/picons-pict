@@ -24,7 +24,7 @@
         </a>
     </div>
 
-    {{-- ═══ ALERTS (Jika Ada Error Validasi) ═══ --}}
+    {{-- ═══ ALERTS ═══ --}}
     @if(session('error'))
         <div class="rounded-xl bg-rose-50 border border-rose-200 px-5 py-4">
             <p class="text-sm font-medium text-rose-800">{{ session('error') }}</p>
@@ -41,6 +41,13 @@
         </div>
     @endif
 
+    @php
+        $winner = $procurement->winnerVendor;
+        $winnerStar = (float) ($winner->rating_star ?? $winner->saw_rating ?? 0);
+        $winnerSold = (int) ($winner->sold_count ?? 0);
+        $winnerRev  = (int) ($winner->review_count ?? 0);
+    @endphp
+
     {{-- ═══ INFO PR & WINNER ═══ --}}
     <section class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
         <header class="px-6 py-4 border-b border-gray-100 bg-gradient-to-r from-indigo-50 to-purple-50/50 flex items-center gap-3">
@@ -51,7 +58,7 @@
             </div>
             <div>
                 <h2 class="text-sm font-semibold text-gray-900">Procurement Request Info</h2>
-                <p class="text-xs text-gray-500">Data dari PR Awal &amp; vendor pemenang (SAW)</p>
+                <p class="text-xs text-gray-500">Data dari PR Awal &amp; vendor pemenang (SAW multi-kriteria)</p>
             </div>
         </header>
         <div class="p-6 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 text-sm">
@@ -77,21 +84,27 @@
                 <div class="flex justify-between gap-4">
                     <dt class="text-gray-500">Winner Vendor</dt>
                     <dd class="font-semibold text-emerald-600">
-                        {{ $procurement->winnerVendor->vendor_name }}
-                        <span class="ml-1 text-xs font-medium text-amber-600">· ★ {{ number_format($procurement->winnerVendor->saw_rating, 1) }}</span>
+                        {{ $winner->vendor_name }}
+                        <span class="ml-1 text-xs font-medium text-amber-600">· ★ {{ number_format($winnerStar, 1) }}</span>
                     </dd>
                 </div>
                 <div class="flex justify-between gap-4">
                     <dt class="text-gray-500">Marketplace</dt>
-                    <dd class="text-gray-700">{{ $procurement->winnerVendor->marketplace ?? '-' }}</dd>
+                    <dd class="text-gray-700">{{ $winner->marketplace ?? '-' }}</dd>
                 </div>
                 <div class="flex justify-between gap-4">
                     <dt class="text-gray-500">Total Price</dt>
-                    <dd class="font-bold text-emerald-600">Rp {{ number_format($procurement->winnerVendor->total_price, 0, ',', '.') }}</dd>
+                    <dd class="font-bold text-emerald-600">Rp {{ number_format($winner->total_price, 0, ',', '.') }}</dd>
                 </div>
                 <div class="flex justify-between gap-4">
                     <dt class="text-gray-500">Est. Delivery</dt>
-                    <dd class="text-gray-700">{{ $procurement->winnerVendor->estimated_delivery ?? '-' }}</dd>
+                    <dd class="text-gray-700">{{ $winner->estimated_delivery ?? '-' }}</dd>
+                </div>
+                <div class="flex justify-between gap-4">
+                    <dt class="text-gray-500">Terjual &amp; Penilaian</dt>
+                    <dd class="text-gray-700 font-medium">
+                        {{ number_format($winnerSold, 0, ',', '.') }} terjual · {{ number_format($winnerRev, 0, ',', '.') }} penilaian
+                    </dd>
                 </div>
             </dl>
         </div>
@@ -278,7 +291,7 @@
         <section class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
             <header class="px-6 py-4 border-b border-gray-100 bg-gray-50/50">
                 <h2 class="text-sm font-semibold text-gray-900">Winner Items</h2>
-                <p class="text-xs text-gray-500">{{ $procurement->winnerVendor->items->count() }} item(s) — otomatis dari vendor pemenang</p>
+                <p class="text-xs text-gray-500">{{ $winner->items->count() }} item(s) — otomatis dari vendor pemenang</p>
             </header>
 
             <div class="overflow-x-auto">
@@ -293,7 +306,7 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
-                        @forelse($procurement->winnerVendor->items as $i => $item)
+                        @forelse($winner->items as $i => $item)
                             <tr>
                                 <td class="px-5 py-3 text-gray-500">{{ $i + 1 }}</td>
                                 <td class="px-5 py-3">
@@ -313,25 +326,25 @@
                     <tfoot class="bg-gray-50/80">
                         <tr class="border-t border-gray-200">
                             <th colspan="4" class="px-5 py-2 text-right text-xs font-semibold text-gray-600 uppercase">Subtotal</th>
-                            <th class="px-5 py-2 text-right text-sm font-medium">Rp {{ number_format($procurement->winnerVendor->subtotal, 0, ',', '.') }}</th>
+                            <th class="px-5 py-2 text-right text-sm font-medium">Rp {{ number_format($winner->subtotal, 0, ',', '.') }}</th>
                         </tr>
                         <tr>
                             <th colspan="4" class="px-5 py-2 text-right text-xs font-semibold text-gray-600 uppercase">Shipping</th>
-                            <th class="px-5 py-2 text-right text-sm font-medium">Rp {{ number_format($procurement->winnerVendor->shipping_cost, 0, ',', '.') }}</th>
+                            <th class="px-5 py-2 text-right text-sm font-medium">Rp {{ number_format($winner->shipping_cost, 0, ',', '.') }}</th>
                         </tr>
-                        @if($procurement->winnerVendor->discount_voucher > 0)
+                        @if($winner->discount_voucher > 0)
                         <tr>
                             <th colspan="4" class="px-5 py-2 text-right text-xs font-semibold text-gray-600 uppercase">Discount</th>
-                            <th class="px-5 py-2 text-right text-sm font-medium text-rose-600">- Rp {{ number_format($procurement->winnerVendor->discount_voucher, 0, ',', '.') }}</th>
+                            <th class="px-5 py-2 text-right text-sm font-medium text-rose-600">- Rp {{ number_format($winner->discount_voucher, 0, ',', '.') }}</th>
                         </tr>
                         @endif
                         <tr>
                             <th colspan="4" class="px-5 py-2 text-right text-xs font-semibold text-gray-600 uppercase">Tax (PPN)</th>
-                            <th class="px-5 py-2 text-right text-sm font-medium">Rp {{ number_format($procurement->winnerVendor->tax_ppn, 0, ',', '.') }}</th>
+                            <th class="px-5 py-2 text-right text-sm font-medium">Rp {{ number_format($winner->tax_ppn, 0, ',', '.') }}</th>
                         </tr>
                         <tr class="border-t-2 border-gray-300">
                             <th colspan="4" class="px-5 py-3 text-right text-xs font-bold text-gray-900 uppercase">Total</th>
-                            <th class="px-5 py-3 text-right text-base font-bold text-emerald-600">Rp {{ number_format($procurement->winnerVendor->total_price, 0, ',', '.') }}</th>
+                            <th class="px-5 py-3 text-right text-base font-bold text-emerald-600">Rp {{ number_format($winner->total_price, 0, ',', '.') }}</th>
                         </tr>
                     </tfoot>
                 </table>
