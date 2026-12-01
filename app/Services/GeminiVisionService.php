@@ -19,7 +19,7 @@ class GeminiVisionService
     }
 
     /**
-     * @param  string  $mode  'monotaro' | 'others' | 'auto'
+     * @param  string  $mode  'monotaro' | 'shopee' | 'others' | 'auto'
      */
     public function extractVendors(array $screenshots, string $mode = 'auto'): array
     {
@@ -28,9 +28,9 @@ class GeminiVisionService
         }
 
         $prompt = match ($mode) {
-            'monotaro' => $this->buildMonotaroPrompt(),
-            'others'   => $this->buildOthersPrompt(),
-            default    => $this->buildGenericPrompt(),
+            'monotaro'          => $this->buildMonotaroPrompt(),
+            'others', 'shopee'  => $this->buildOthersPrompt(),
+            default             => $this->buildGenericPrompt(),
         };
 
         $parts = [['text' => $prompt]];
@@ -61,75 +61,77 @@ class GeminiVisionService
             $retryDelay = 2;
 
             for ($attempt = 1; $attempt <= $maxRetries; $attempt++) {
-                try {
-                    $url = "{$this->baseUrl}/{$currentModel}:generateContent?key={$this->apiKey}";
+                $url = "{$this->baseUrl}/{$currentModel}:generateContent";
 
-                    $response = Http::timeout(120)
-                        ->withHeaders(['Content-Type' => 'application/json'])
-                        ->post($url, $payload);
+                $response = Http::timeout(120)
+                    ->withHeaders([
+                        'Content-Type'   => 'application/json',
+                        'x-goog-api-key' => $this->apiKey,
+                    ])
+                    ->post($url, $payload);
 
-                    if ($response->failed()) {
-                        $body = $response->json() ?: $response->body();
-                        $status = $response->status();
-                        $message = data_get($body, 'error.message') ?? 'Gemini API gagal: ' . $status;
+                if ($response->failed()) {
+                    $body    = $response->json() ?: $response->body();
+                    $status  = $response->status();
+                    $message = data_get($body, 'error.message') ?? 'Gemini API gagal: ' . $status;
 
-                        if ($status === 503 || $status === 429 || str_contains($message, 'high demand')) {
-                            Log::warning("Gemini API High Demand (Model: {$currentModel}, Attempt: {$attempt}). Mencoba lagi dalam {$retryDelay} detik.");
+                    $retryable = in_array($status, [429, 500, 503], true)
+                        || str_contains(strtolower((string) $message), 'high demand');
 
-                            if ($attempt === $maxRetries) {
-                                throw new \RuntimeException($message);
-                            }
+                    if ($retryable) {
+                        Log::warning("Gemini API sibuk (Model: {$currentModel}, Status: {$status}, Attempt: {$attempt}).");
+                        $lastException = new \RuntimeException($message);
 
+                        if ($attempt < $maxRetries) {
                             sleep($retryDelay);
                             $retryDelay *= 2;
                             continue;
                         }
 
-                        Log::error('Gemini API error', [
-                            'status' => $status,
-                            'model'  => $currentModel,
-                            'mode'   => $mode,
-                            'body'   => $body,
-                        ]);
-                        throw new \RuntimeException($message);
+                        // Percobaan habis untuk model ini, lanjut ke model fallback
+                        break;
                     }
 
-                    $text = data_get($response->json(), 'candidates.0.content.parts.0.text', '');
-                    $text = trim(str_replace(['```json', '```'], '', $text));
-
-                    $decoded = json_decode($text, true);
-                    if (! is_array($decoded)) {
-                        Log::warning('Gemini response bukan JSON', ['raw' => $text]);
-                        return [];
-                    }
-
-                    $vendors = $decoded['vendors'] ?? $decoded;
-                    return array_values(array_filter($vendors, fn ($v) => is_array($v)));
-
-                } catch (\Throwable $e) {
-                    $lastException = $e;
-
-                    if (!str_contains($e->getMessage(), 'high demand') && !str_contains($e->getMessage(), '503')) {
-                        throw $e;
-                    }
+                    Log::error('Gemini API error', [
+                        'status' => $status,
+                        'model'  => $currentModel,
+                        'mode'   => $mode,
+                        'body'   => $body,
+                    ]);
+                    throw new \RuntimeException($message);
                 }
+
+                $text = data_get($response->json(), 'candidates.0.content.parts.0.text', '');
+                $text = trim(str_replace(['```json', '```'], '', $text));
+
+                $decoded = json_decode($text, true);
+                if (! is_array($decoded)) {
+                    Log::warning('Gemini response bukan JSON', ['raw' => $text]);
+                    return [];
+                }
+
+                $vendors = $decoded['vendors'] ?? $decoded;
+                return array_values(array_filter($vendors, fn ($v) => is_array($v)));
             }
 
             Log::warning("Model {$currentModel} gagal setelah {$maxRetries} percobaan. Beralih ke model fallback...");
         }
 
-        throw new \RuntimeException("Server AI sedang sibuk. Silakan coba beberapa saat lagi. Detail: " . ($lastException?->getMessage() ?? 'Unknown error'));
+        throw new \RuntimeException(
+            'Server AI sedang sibuk. Silakan coba beberapa saat lagi. Detail: ' . ($lastException?->getMessage() ?? 'Unknown error')
+        );
     }
 
     /* ═══════════════════════════════════════════════════════════════
        PROMPT 1: MONOTARO (khusus)
+       Catatan: penanda penutup PROMPT; HARUS di kolom 0 (tanpa spasi).
     ═══════════════════════════════════════════════════════════════ */
     private function buildMonotaroPrompt(): string
     {
-        return <<<PROMPT
-        Kamu adalah AI yang menganalisis screenshot dari website **monotaro.id** (Monotaro Indonesia).
+        return <<<'PROMPT'
+Kamu adalah AI yang menganalisis screenshot dari website **monotaro.id** (Monotaro Indonesia).
 
-        Ciri khas layout Monotaro:
+Ciri khas layout Monotaro:
 - Header ada logo "monotaro.id"
 - Ada section "Review Pesanan" dengan tabel produk (Produk | Jumlah | Waktu persiapan barang | Total Harga (Sebelum PPN))
 - Ada bagian "Rangkuman Pesanan" (kanan): Subtotal Sebelum PPN, Biaya Pengiriman, PPN
@@ -137,15 +139,15 @@ class GeminiVisionService
 - Metode pembayaran misalnya "BCA Virtual Account"
 - Ada nomor PO dan opsi "Butuh Faktur Pajak?"
 
-        Ekstrak data berikut dari screenshot monotaro.id:
+Ekstrak data berikut dari screenshot monotaro.id:
 
-        ═══ DATA VENDOR ═══
+═══ DATA VENDOR ═══
 - vendor_name: default "Monotaro" (atau nama toko kalau ada)
 - marketplace: "Monotaro"
 - company_name: "PT Monotaro Indonesia" (kalau terlihat)
 - store_url: URL Monotaro kalau terlihat
 
-        ═══ RINCIAN BIAYA (angka saja, tanpa titik/koma) ═══
+═══ RINCIAN BIAYA (angka saja, tanpa titik/koma) ═══
 - subtotal: "Subtotal Sebelum PPN"
 - shipping_cost: "Biaya Pengiriman"
 - discount_voucher: diskon kalau ada (default 0)
@@ -154,18 +156,18 @@ class GeminiVisionService
 - total_price: "Total Pesanan" (angka besar di kanan bawah)
 - tax_note: "Exclude Tax" (karena Monotaro biasa exclude PPN)
 
-        ═══ METODE PEMBAYARAN ═══
+═══ METODE PEMBAYARAN ═══
 - payment_method: "Virtual Account" / "Transfer Bank" / "COD"
 - payment_bank: mis. "BCA Virtual Account", "Mandiri", "BNI"
 
-        ═══ PENGIRIMAN & REPUTASI ═══
+═══ PENGIRIMAN & REPUTASI ═══
 - estimated_delivery: gabungan dari "Waktu persiapan barang" + kurir, mis. "4-5 Sep"
 - rating_star: rating bintang (0.0 - 5.0) jika terlihat (default 0)
 - review_count: jumlah penilaian/ulasan jika terlihat (mis. "1,9RB" atau 1900, default 0)
 - sold_count: jumlah terjual jika terlihat (mis. "4RB+" atau 4000, default 0)
 
-        ═══ DETAIL PRODUK (items array) ═══
-        Untuk setiap baris di tabel "Review Pesanan":
+═══ DETAIL PRODUK (items array) ═══
+Untuk setiap baris di tabel "Review Pesanan":
 - product_name: nama produk (mis. "Kantong Plastik...")
 - variant: "-"
 - sku: "No. SKU: S034771419" → isi "S034771419"
@@ -175,54 +177,54 @@ class GeminiVisionService
 - stock_status: "Ready Stock" / dll
 - weight: angka desimal saja tanpa satuan "kg" (mis. dari "Berat = 0.83 kg" → 0.83, default null)
 
-        ═══ CATATAN ═══
+═══ CATATAN ═══
 - notes: info penting (nomor PO, promo, dll)
 
-        Balas HANYA dengan JSON MURNI (tanpa markdown):
+Balas HANYA dengan JSON MURNI (tanpa markdown):
+{
+  "vendors": [
+    {
+      "vendor_name": "Monotaro",
+      "marketplace": "Monotaro",
+      "company_name": "PT Monotaro Indonesia",
+      "store_url": "https://www.monotaro.id",
+      "subtotal": 0,
+      "shipping_cost": 0,
+      "discount_voucher": 0,
+      "tax_ppn": 0,
+      "total_before_tax": 0,
+      "total_price": 0,
+      "tax_note": "Exclude Tax",
+      "payment_method": "Virtual Account",
+      "payment_bank": "BCA Virtual Account",
+      "estimated_delivery": "...",
+      "rating_star": 0,
+      "review_count": 0,
+      "sold_count": 0,
+      "notes": "...",
+      "items": [
         {
-          "vendors": [
-            {
-              "vendor_name": "Monotaro",
-              "marketplace": "Monotaro",
-              "company_name": "PT Monotaro Indonesia",
-              "store_url": "https://www.monotaro.id",
-              "subtotal": 0,
-              "shipping_cost": 0,
-              "discount_voucher": 0,
-              "tax_ppn": 0,
-              "total_before_tax": 0,
-              "total_price": 0,
-              "tax_note": "Exclude Tax",
-              "payment_method": "Virtual Account",
-              "payment_bank": "BCA Virtual Account",
-              "estimated_delivery": "...",
-              "rating_star": 0,
-              "review_count": 0,
-              "sold_count": 0,
-              "notes": "...",
-              "items": [
-                {
-                  "product_name": "...",
-                  "variant": null,
-                  "sku": "...",
-                  "quantity": 1,
-                  "unit_price": 0,
-                  "subtotal": 0,
-                  "stock_status": "Ready Stock",
-                  "weight": null
-                }
-              ]
-            }
-          ]
+          "product_name": "...",
+          "variant": null,
+          "sku": "...",
+          "quantity": 1,
+          "unit_price": 0,
+          "subtotal": 0,
+          "stock_status": "Ready Stock",
+          "weight": null
         }
+      ]
+    }
+  ]
+}
 
-        ATURAN:
+ATURAN:
 1. Semua harga HARUS angka bulat (integer), tanpa titik/koma/Rp.
 2. Prioritas angka "Total Pesanan" sebagai total_price.
 3. Berat (weight) HARUS angka saja tanpa "kg".
 4. Kalau beberapa screenshot, GABUNG jadi 1 vendor Monotaro (merge items).
 5. Jangan tambahkan apapun di luar JSON.
-        PROMPT;
+PROMPT;
     }
 
     /* ═══════════════════════════════════════════════════════════════
@@ -230,27 +232,27 @@ class GeminiVisionService
     ═══════════════════════════════════════════════════════════════ */
     private function buildOthersPrompt(): string
     {
-        return <<<PROMPT
-        Kamu adalah AI yang menganalisis screenshot dari marketplace Indonesia **SELAIN Monotaro**.
+        return <<<'PROMPT'
+Kamu adalah AI yang menganalisis screenshot dari marketplace Indonesia **SELAIN Monotaro**.
 
-        Marketplace yang didukung: **Shopee, Tokopedia, Lazada, Bukalapak, Blibli, dan lainnya**.
+Marketplace yang didukung: **Shopee, Tokopedia, Lazada, Bukalapak, Blibli, dan lainnya**.
 
-        Ciri khas tiap marketplace:
+Ciri khas tiap marketplace:
 - **Shopee**: warna orange, "Total Pesanan", "Voucher Toko", "Opsi Pengiriman", kurir (Reguler, Hemat Kargo), serta di halaman produk ada rating bintang (mis. "5.0 ★★★★★"), jumlah penilaian (mis. "1,9RB Penilaian"), dan jumlah terjual (mis. "4RB+ Terjual")
 - **Tokopedia**: warna hijau, "Total Bayar", "Asuransi Pengiriman", rating bintang, terjual, ulasan
 - **Lazada**: warna biru-ungu, "Total Pembayaran", rating & terjual
 - **Bukalapak**: merah, "Total Harga"
 - **Blibli**: biru, "Total Pembayaran"
 
-        Ekstrak data berikut:
+Ekstrak data berikut:
 
-        ═══ DATA VENDOR ═══
+═══ DATA VENDOR ═══
 - vendor_name: nama toko/vendor (mis. "Pusat Grosir ATK Murah Bdg" atau "Shopee")
 - marketplace: platformnya ("Shopee" / "Tokopedia" / "Lazada" / "Bukalapak" / "Blibli")
 - company_name: nama PT/CV kalau terlihat
 - store_url: URL toko kalau terlihat
 
-        ═══ RINCIAN BIAYA (angka saja, tanpa titik/koma) ═══
+═══ RINCIAN BIAYA (angka saja, tanpa titik/koma) ═══
 - subtotal: total harga produk sebelum ongkir
 - shipping_cost: "Ongkir" / "Biaya Pengiriman" / "Opsi Pengiriman"
 - discount_voucher: "Voucher Toko" / "Diskon" / "Kupon" (angka positif)
@@ -259,18 +261,18 @@ class GeminiVisionService
 - total_price: "Total Pesanan" / "Total Bayar" / "Total Pembayaran"
 - tax_note: "Include Tax" atau "Exclude Tax"
 
-        ═══ METODE PEMBAYARAN ═══
+═══ METODE PEMBAYARAN ═══
 - payment_method: "Transfer Bank" / "COD" / "QRIS" / "Virtual Account"
 - payment_bank: nama bank kalau ada (BCA, Mandiri, BNI, dll)
 
-        ═══ PENGIRIMAN & REPUTASI PRODUK/TOKO ═══
+═══ PENGIRIMAN & REPUTASI PRODUK/TOKO ═══
 - estimated_delivery: mis. "4-5 Sep dengan Reguler" atau "2 - 3 Des"
 - rating_star: angka rating bintang (0.0 - 5.0), mis. dari "5.0 ★★★★★" → 5.0
 - review_count: jumlah penilaian/ulasan, mis. dari "1,9RB Penilaian" → "1,9RB" atau 1900
 - sold_count: jumlah terjual, mis. dari "4RB+ Terjual" → "4RB+" atau 4000
 
-        ═══ DETAIL PRODUK (items array) ═══
-        Untuk setiap produk:
+═══ DETAIL PRODUK (items array) ═══
+Untuk setiap produk:
 - product_name: nama produk lengkap
 - variant: "Variasi: Spiderman" → isi "Spiderman"
 - sku: nomor SKU kalau ada
@@ -283,51 +285,51 @@ class GeminiVisionService
 - review_count: jumlah penilaian produk jika terlihat (mis. "1,9RB")
 - sold_count: jumlah terjual produk jika terlihat (mis. "4RB+")
 
-        ═══ CATATAN ═══
+═══ CATATAN ═══
 - notes: info penting
 
-        Balas HANYA dengan JSON MURNI (tanpa markdown):
+Balas HANYA dengan JSON MURNI (tanpa markdown):
+{
+  "vendors": [
+    {
+      "vendor_name": "...",
+      "marketplace": "...",
+      "company_name": "...",
+      "store_url": "...",
+      "subtotal": 0,
+      "shipping_cost": 0,
+      "discount_voucher": 0,
+      "tax_ppn": 0,
+      "total_before_tax": 0,
+      "total_price": 0,
+      "tax_note": "Include Tax",
+      "payment_method": "...",
+      "payment_bank": "...",
+      "estimated_delivery": "...",
+      "rating_star": 0,
+      "review_count": 0,
+      "sold_count": 0,
+      "notes": "...",
+      "items": [
         {
-          "vendors": [
-            {
-              "vendor_name": "...",
-              "marketplace": "...",
-              "company_name": "...",
-              "store_url": "...",
-              "subtotal": 0,
-              "shipping_cost": 0,
-              "discount_voucher": 0,
-              "tax_ppn": 0,
-              "total_before_tax": 0,
-              "total_price": 0,
-              "tax_note": "Include Tax",
-              "payment_method": "...",
-              "payment_bank": "...",
-              "estimated_delivery": "...",
-              "rating_star": 0,
-              "review_count": 0,
-              "sold_count": 0,
-              "notes": "...",
-              "items": [
-                {
-                  "product_name": "...",
-                  "variant": "...",
-                  "sku": "...",
-                  "quantity": 1,
-                  "unit_price": 0,
-                  "subtotal": 0,
-                  "stock_status": "...",
-                  "weight": null,
-                  "rating_star": 0,
-                  "review_count": 0,
-                  "sold_count": 0
-                }
-              ]
-            }
-          ]
+          "product_name": "...",
+          "variant": "...",
+          "sku": "...",
+          "quantity": 1,
+          "unit_price": 0,
+          "subtotal": 0,
+          "stock_status": "...",
+          "weight": null,
+          "rating_star": 0,
+          "review_count": 0,
+          "sold_count": 0
         }
+      ]
+    }
+  ]
+}
 
-        ATURAN PENTING:
+ATURAN PENTING:
 1. Semua harga HARUS angka bulat (integer), tanpa titik/koma/Rp.
 2. Ambil rating_star, review_count, dan sold_count jika terlihat di halaman produk/toko.
 3. Berat (weight) HARUS angka saja tanpa "kg".
@@ -335,7 +337,7 @@ class GeminiVisionService
 5. Kalau beda vendor, hasilkan multiple entries.
 6. Field yang tidak terlihat: null atau 0.
 7. Jangan tambahkan apapun di luar JSON.
-        PROMPT;
+PROMPT;
     }
 
     /* ═══════════════════════════════════════════════════════════════
@@ -343,44 +345,44 @@ class GeminiVisionService
     ═══════════════════════════════════════════════════════════════ */
     private function buildGenericPrompt(): string
     {
-        return <<<PROMPT
-        Kamu adalah AI yang menganalisis screenshot dari marketplace Indonesia.
+        return <<<'PROMPT'
+Kamu adalah AI yang menganalisis screenshot dari marketplace Indonesia.
 
-        Untuk SETIAP screenshot, ekstrak:
+Untuk SETIAP screenshot, ekstrak:
 - vendor_name, marketplace, company_name, store_url
 - subtotal, shipping_cost, discount_voucher, tax_ppn, total_before_tax, total_price, tax_note
 - payment_method, payment_bank, estimated_delivery, rating_star, review_count, sold_count, notes
 - items (array): product_name, variant, sku, quantity, unit_price, subtotal, stock_status, weight, rating_star, review_count, sold_count
 
-        Balas HANYA dengan JSON MURNI:
+Balas HANYA dengan JSON MURNI:
+{
+  "vendors": [
+    {
+      "vendor_name": "...",
+      "marketplace": "...",
+      "total_price": 0,
+      "tax_note": "Include Tax",
+      "estimated_delivery": null,
+      "rating_star": 0,
+      "review_count": 0,
+      "sold_count": 0,
+      "items": [
         {
-          "vendors": [
-            {
-              "vendor_name": "...",
-              "marketplace": "...",
-              "total_price": 0,
-              "tax_note": "Include Tax",
-              "estimated_delivery": null,
-              "rating_star": 0,
-              "review_count": 0,
-              "sold_count": 0,
-              "items": [
-                {
-                  "product_name": "...",
-                  "quantity": 1,
-                  "unit_price": 0,
-                  "subtotal": 0,
-                  "weight": null,
-                  "rating_star": 0,
-                  "review_count": 0,
-                  "sold_count": 0
-                }
-              ]
-            }
-          ]
+          "product_name": "...",
+          "quantity": 1,
+          "unit_price": 0,
+          "subtotal": 0,
+          "weight": null,
+          "rating_star": 0,
+          "review_count": 0,
+          "sold_count": 0
         }
-
-        ATURAN: harga angka bulat, weight angka tanpa "kg", ambil rating_star/review_count/sold_count jika terlihat, gabung vendor sama, jangan tambahkan apapun di luar JSON.
-        PROMPT;
+      ]
     }
-}//gemini
+  ]
+}
+
+ATURAN: harga angka bulat, weight angka tanpa "kg", ambil rating_star/review_count/sold_count jika terlihat, gabung vendor sama, jangan tambahkan apapun di luar JSON.
+PROMPT;
+    }
+}
