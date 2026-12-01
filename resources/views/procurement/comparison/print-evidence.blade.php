@@ -59,37 +59,44 @@
         }
         .pair-row {
             display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 24px;
-            align-items: center;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 20px;
+            align-items: stretch;
             page-break-inside: avoid;
             break-inside: avoid;
+        }
+        .evidence-box {
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            padding: 8px;
+            background: #ffffff;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .evidence-caption {
+            font-size: 10px;
+            font-weight: 600;
+            color: #4b5563;
+            margin-bottom: 6px;
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
         }
         .shot-cell {
             display: flex;
             align-items: center;
             justify-content: center;
             width: 100%;
-            height: 210px;
+            height: 205px;
             overflow: hidden;
         }
         .shot-cell img {
             max-width: 100%;
-            max-height: 205px;
+            max-height: 200px;
             width: auto;
             height: auto;
             object-fit: contain;
-        }
-        .shot-placeholder {
-            width: 100%;
-            height: 120px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 10px;
-            color: #9ca3af;
-            border: 1px dashed #e5e7eb;
-            border-radius: 4px;
         }
         .empty-state {
             padding: 24px;
@@ -108,9 +115,10 @@
             body { margin: 0; }
             .doc-header { margin-bottom: 10px; padding-bottom: 5px; }
             .pair-rows { gap: 12px; }
-            .pair-row { gap: 18px; }
-            .shot-cell { height: 195px; }
-            .shot-cell img { max-height: 190px; }
+            .pair-row { gap: 14px; }
+            .evidence-box { padding: 6px; }
+            .shot-cell { height: 190px; }
+            .shot-cell img { max-height: 185px; }
         }
     </style>
 </head>
@@ -157,30 +165,62 @@
             return !empty($att->url) ? (string) $att->url : ($path !== '' ? asset('storage/' . $path) : '');
         };
 
-        // Pisahkan tegas berdasarkan jenis: Kiri = Produk, Kanan = Nota
         $sorted = $attachments->sortBy(function ($a) {
             return [$a->created_at?->getTimestamp() ?? 0, $a->sort_order ?? 0, $a->id ?? 0];
         })->values();
 
         $products = $sorted->filter(fn ($a) => ($a->attachment_type ?? null) === 'product')->values();
         $invoices = $sorted->filter(fn ($a) => ($a->attachment_type ?? null) === 'invoice')->values();
+        $untyped  = $sorted->filter(fn ($a) => !in_array($a->attachment_type ?? null, ['product', 'invoice'], true))->values();
 
-        // Jika ada item yang belum punya attachment_type ('product'/'invoice'), pasangkan 2-per-2 (ganjil = produk, genap = nota)
-        $untyped = $sorted->filter(fn ($a) => !in_array($a->attachment_type ?? null, ['product', 'invoice'], true))->values();
-        foreach ($untyped as $uIdx => $uItem) {
-            if ($uIdx % 2 === 0) {
-                $products->push($uItem);
-            } else {
-                $invoices->push($uItem);
+        // Jika kedua sisi punya data, pasangkan Produk (kiri) dan Nota (kanan).
+        // Jika salah satu sisi kosong (misal semua terdeteksi sebagai nota), susun berurutan 2-per-2 agar tidak ada kolom kiri kosong.
+        $rows = collect();
+
+        if ($products->isNotEmpty() && $invoices->isNotEmpty()) {
+            $maxPair = max($products->count(), $invoices->count());
+            for ($i = 0; $i < $maxPair; $i++) {
+                $rows->push([
+                    'left'  => $products->get($i) ? ['item' => $products->get($i), 'label' => 'Produk #' . ($i + 1)] : null,
+                    'right' => $invoices->get($i) ? ['item' => $invoices->get($i), 'label' => 'Nota #' . ($i + 1)] : null,
+                ]);
             }
+            $seq = $sorted;
+        } else {
+            $seq = $sorted;
         }
 
-        $rowCount = max($products->count(), $invoices->count());
+        if ($rows->isEmpty() && $seq->isNotEmpty()) {
+            for ($i = 0; $i < $seq->count(); $i += 2) {
+                $leftItem  = $seq->get($i);
+                $rightItem = $seq->get($i + 1);
+
+                $rows->push([
+                    'left'  => $leftItem ? [
+                        'item'  => $leftItem,
+                        'label' => (($leftItem->attachment_type ?? '') === 'product' ? 'Produk' : (($leftItem->attachment_type ?? '') === 'invoice' ? 'Nota' : 'Bukti')) . ' #' . ($i + 1),
+                    ] : null,
+                    'right' => $rightItem ? [
+                        'item'  => $rightItem,
+                        'label' => (($rightItem->attachment_type ?? '') === 'product' ? 'Produk' : (($rightItem->attachment_type ?? '') === 'invoice' ? 'Nota' : 'Bukti')) . ' #' . ($i + 2),
+                    ] : null,
+                ]);
+            }
+        } elseif ($products->isNotEmpty() && $invoices->isNotEmpty() && $untyped->isNotEmpty()) {
+            for ($i = 0; $i < $untyped->count(); $i += 2) {
+                $leftItem  = $untyped->get($i);
+                $rightItem = $untyped->get($i + 1);
+                $rows->push([
+                    'left'  => $leftItem ? ['item' => $leftItem, 'label' => 'Bukti #' . ($i + 1)] : null,
+                    'right' => $rightItem ? ['item' => $rightItem, 'label' => 'Bukti #' . ($i + 2)] : null,
+                ]);
+            }
+        }
     @endphp
 
     <div class="toolbar">
         <div class="doc-meta">
-            <strong>Dokumen Lampiran:</strong> Bukti Screenshot Harga Vendor (Kiri: Produk, Kanan: Nota)
+            <strong>Dokumen Lampiran:</strong> Bukti Screenshot Harga Vendor
         </div>
         <button type="button" onclick="window.print()" class="btn-print">
             Cetak Lampiran Bukti Gambar
@@ -209,34 +249,26 @@
         </div>
     </div>
 
-    @if($rowCount > 0)
+    @if($rows->isNotEmpty())
         <div class="pair-rows">
-            @for($i = 0; $i < $rowCount; $i++)
-                @php
-                    $prod = $products->get($i);
-                    $inv  = $invoices->get($i);
-                @endphp
-
+            @foreach($rows as $row)
                 <div class="pair-row">
-                    {{-- KIRI: FOTO PRODUK --}}
-                    <div class="shot-cell">
-                        @if($prod)
-                            <img src="{{ $resolveEvidenceUrl($prod) }}" alt="Produk #{{ $i + 1 }}">
-                        @else
-                            <div class="shot-placeholder">-</div>
+                    @foreach(['left', 'right'] as $side)
+                        @php $cell = $row[$side] ?? null; @endphp
+                        @if($cell)
+                            <div class="evidence-box">
+                                <div class="evidence-caption">
+                                    <span>{{ $cell['label'] }}</span>
+                                    <span>{{ \Illuminate\Support\Str::limit($cell['item']->original_name ?? basename($cell['item']->file_path ?? ''), 32) }}</span>
+                                </div>
+                                <div class="shot-cell">
+                                    <img src="{{ $resolveEvidenceUrl($cell['item']) }}" alt="{{ $cell['label'] }}">
+                                </div>
+                            </div>
                         @endif
-                    </div>
-
-                    {{-- KANAN: FOTO NOTA --}}
-                    <div class="shot-cell">
-                        @if($inv)
-                            <img src="{{ $resolveEvidenceUrl($inv) }}" alt="Nota #{{ $i + 1 }}">
-                        @else
-                            <div class="shot-placeholder">-</div>
-                        @endif
-                    </div>
+                    @endforeach
                 </div>
-            @endfor
+            @endforeach
         </div>
     @else
         <div class="empty-state">
