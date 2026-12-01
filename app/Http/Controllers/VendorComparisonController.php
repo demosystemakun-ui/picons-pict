@@ -48,7 +48,12 @@ class VendorComparisonController extends Controller
             }
         }
 
-        $procurement->load('vendors.items', 'winnerVendor', 'finalComparison', 'attachments.vendor');
+        $relations = ['vendors.items', 'winnerVendor', 'finalComparison'];
+        if (method_exists($procurement, 'attachments')) {
+            $relations[] = 'attachments';
+        }
+
+        $procurement->load($relations);
 
         return view('procurement.comparison.index', compact('procurement'));
     }
@@ -69,7 +74,12 @@ class VendorComparisonController extends Controller
             }
         }
 
-        $procurement->load('vendors', 'winnerVendor', 'finalComparison', 'attachments.vendor');
+        $relations = ['vendors', 'winnerVendor', 'finalComparison'];
+        if (method_exists($procurement, 'attachments')) {
+            $relations[] = 'attachments';
+        }
+
+        $procurement->load($relations);
 
         return view('procurement.comparison.print-evidence', compact('procurement'));
     }
@@ -376,9 +386,9 @@ class VendorComparisonController extends Controller
         return back()->with('success', 'Nomor Final PR berhasil diperbarui menjadi ' . $fullNumber);
     }
 
-    public function approveFinalFormat(ProcurementRequest $procurementRequest)
+    public function approveFinalFormat(ProcurementRequest $procurement)
     {
-        $comparison = $procurementRequest->finalComparison;
+        $comparison = $procurement->finalComparison;
 
         if (!$comparison || !$comparison->final_number) {
             return back()->with('error', 'Nomor Final PR belum diisi. Silakan input nomor terlebih dahulu.');
@@ -389,7 +399,7 @@ class VendorComparisonController extends Controller
                 'status' => 'pending_final_sign',
             ]);
 
-            $this->notifyUserFormatApproved($procurementRequest, $comparison);
+            $this->notifyUserFormatApproved($procurement, $comparison);
 
             return back()->with('success', 'Format PR Final disetujui. Silakan cetak dan minta TTD Manajer.');
         }
@@ -425,9 +435,9 @@ class VendorComparisonController extends Controller
         }
     }
 
-    public function validateFinalSignature(ProcurementRequest $procurementRequest)
+    public function validateFinalSignature(ProcurementRequest $procurement)
     {
-        $comparison = $procurementRequest->finalComparison;
+        $comparison = $procurement->finalComparison;
 
         if (!$comparison || $comparison->status !== 'pending_final_sign') {
             return back()->with('error', 'Status tidak valid untuk validasi TTD Final.');
@@ -437,7 +447,7 @@ class VendorComparisonController extends Controller
             'status' => 'final_approved',
         ]);
 
-        $this->notifyUserFinalApproved($procurementRequest, $comparison);
+        $this->notifyUserFinalApproved($procurement, $comparison);
 
         return back()->with('success', 'TTD Final berhasil divalidasi. Anda sekarang bisa membuat PO.');
     }
@@ -950,7 +960,9 @@ class VendorComparisonController extends Controller
             'product' => $request->file('product_screenshots', []),
         ];
 
-        $sort = $procurement->attachments()->max('sort_order') ?? 0;
+        $sort = method_exists($procurement, 'attachments')
+            ? ($procurement->attachments()->max('sort_order') ?? 0)
+            : 0;
 
         foreach ($groups as $type => $files) {
             if (!is_array($files)) {
@@ -1036,9 +1048,23 @@ class VendorComparisonController extends Controller
 
     public function destroy(Request $request, $firstParam, $secondParam = null)
     {
-        $vendorId = $secondParam ?? $firstParam;
-        $vendor = ProcurementVendor::with('procurementRequest')->findOrFail($vendorId);
+        $target = $secondParam ?? $firstParam;
+
+        if ($target instanceof ProcurementVendor) {
+            $vendor = $target->loadMissing('procurementRequest');
+        } elseif ($target instanceof ProcurementComparison) {
+            $vendor = ProcurementVendor::with('procurementRequest')
+                ->where('procurement_request_id', $target->procurement_request_id)
+                ->where('vendor_name', $target->vendor_name)
+                ->first() ?? ProcurementVendor::with('procurementRequest')->findOrFail($target->id);
+        } else {
+            $vendor = ProcurementVendor::with('procurementRequest')->findOrFail((int) $target);
+        }
+
         $procurement = $vendor->procurementRequest;
+        if (!$procurement && $firstParam instanceof ProcurementRequest) {
+            $procurement = $firstParam;
+        }
 
         $user = auth()->user();
 
@@ -1055,7 +1081,7 @@ class VendorComparisonController extends Controller
         }
 
         DB::transaction(function () use ($vendor, $procurement) {
-            if (class_exists(ProcurementComparisonAttachment::class)) {
+            if (class_exists(ProcurementComparisonAttachment::class) && Schema::hasTable('procurement_comparison_attachments')) {
                 ProcurementComparisonAttachment::where('procurement_vendor_id', $vendor->id)
                     ->update(['procurement_vendor_id' => null]);
             }
