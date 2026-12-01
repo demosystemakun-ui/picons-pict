@@ -74,6 +74,10 @@
             flex-direction: column;
             justify-content: space-between;
         }
+        .evidence-box.is-saw-selected {
+            border: 1.5px solid #059669;
+            background: #f0fdf4;
+        }
         .evidence-caption {
             font-size: 10px;
             font-weight: 600;
@@ -81,7 +85,26 @@
             margin-bottom: 6px;
             display: flex;
             justify-content: space-between;
+            align-items: center;
             gap: 8px;
+        }
+        .caption-left {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .saw-check-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            padding: 2px 6px;
+            border-radius: 9999px;
+            background: #059669;
+            color: #ffffff;
+            font-size: 9.5px;
+            font-weight: 700;
+            line-height: 1.1;
         }
         .shot-cell {
             display: flex;
@@ -117,6 +140,14 @@
             .pair-rows { gap: 12px; }
             .pair-row { gap: 14px; }
             .evidence-box { padding: 6px; }
+            .evidence-box.is-saw-selected {
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+            .saw-check-badge {
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
             .shot-cell { height: 190px; }
             .shot-cell img { max-height: 185px; }
         }
@@ -165,6 +196,85 @@
             return !empty($att->url) ? (string) $att->url : ($path !== '' ? asset('storage/' . $path) : '');
         };
 
+        // Ambil daftar kandidat rekomendasi SAW dari notes vendor (diutamakan vendor pemenang)
+        $sawRecommendedItems = collect();
+        $vendorsForSaw = ($procurement->vendors ?? collect());
+
+        foreach ($vendorsForSaw as $v) {
+            if (!empty($v->notes) && preg_match('/<!--SAW_CANDIDATES:(.*?)-->/s', (string) $v->notes, $m)) {
+                $decoded = json_decode($m[1], true);
+                if (is_array($decoded)) {
+                    foreach ($decoded as $entry) {
+                        if (!empty($entry['is_recommended'])) {
+                            $sawRecommendedItems->push([
+                                'vendor_id'      => $v->id,
+                                'is_winner'      => (bool) ($v->is_winner ?? false),
+                                'product_name'   => strtolower((string) ($entry['product_name'] ?? '')),
+                                'category_label' => strtolower((string) ($entry['category_label'] ?? '')),
+                                'saw_score'      => (float) ($entry['saw_score'] ?? 0),
+                            ]);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Ambil nama item dari vendor pemenang SAW sebagai fallback pencocokan
+        $winnerVendor = $procurement->winnerVendor ?? $vendorsForSaw->firstWhere('is_winner', true);
+        $winnerItemNames = collect();
+        if ($winnerVendor && method_exists($winnerVendor, 'items')) {
+            $winnerItemNames = ($winnerVendor->items ?? collect())
+                ->pluck('product_name')
+                ->filter()
+                ->map(fn ($n) => strtolower((string) $n))
+                ->values();
+        }
+
+        $isSawSelectedAttachment = function ($att) use ($sawRecommendedItems, $winnerVendor, $winnerItemNames): ?string {
+            if (!$att) {
+                return null;
+            }
+
+            $fileLabel = strtolower(trim((string) ($att->original_name ?? basename((string) ($att->file_path ?? '')))));
+
+            // 1. Jika ada catatan kandidat SAW yang cocok dengan nama file atau vendor pemenang
+            foreach ($sawRecommendedItems as $rec) {
+                $matchesWinnerVendor = $winnerVendor
+                    ? ((int) ($att->procurement_vendor_id ?? 0) === (int) $winnerVendor->id || $rec['is_winner'])
+                    : $rec['is_winner'];
+
+                if (!$matchesWinnerVendor) {
+                    continue;
+                }
+
+                $tokens = array_filter(preg_split('/[^a-z0-9]+/', $rec['product_name'] . ' ' . $rec['category_label']), fn ($t) => strlen($t) >= 4);
+                foreach ($tokens as $tok) {
+                    if ($fileLabel !== '' && str_contains($fileLabel, $tok)) {
+                        return 'SAW (' . number_format($rec['saw_score'], 4) . ')';
+                    }
+                }
+            }
+
+            // 2. Jika lampiran milik vendor pemenang & cocok dengan nama item pemenang atau tidak ada rincian item berbeda
+            if ($winnerVendor && (int) ($att->procurement_vendor_id ?? 0) === (int) $winnerVendor->id) {
+                foreach ($winnerItemNames as $itemName) {
+                    $tokens = array_filter(preg_split('/[^a-z0-9]+/', $itemName), fn ($t) => strlen($t) >= 4);
+                    foreach ($tokens as $tok) {
+                        if ($fileLabel !== '' && str_contains($fileLabel, $tok)) {
+                            $scoreText = $winnerVendor->saw_score !== null ? ' (' . number_format((float) $winnerVendor->saw_score, 4) . ')' : '';
+                            return 'Terpilih SAW' . $scoreText;
+                        }
+                    }
+                }
+
+                // Jika vendor pemenang sudah ditetapkan dan tidak ada item spesifik yang bentrok, tandai bukti vendor pemenang
+                $scoreText = $winnerVendor->saw_score !== null ? ' (' . number_format((float) $winnerVendor->saw_score, 4) . ')' : '';
+                return 'Terpilih SAW' . $scoreText;
+            }
+
+            return null;
+        };
+
         $sorted = $attachments->sortBy(function ($a) {
             return [$a->created_at?->getTimestamp() ?? 0, $a->sort_order ?? 0, $a->id ?? 0];
         })->values();
@@ -173,8 +283,6 @@
         $invoices = $sorted->filter(fn ($a) => ($a->attachment_type ?? null) === 'invoice')->values();
         $untyped  = $sorted->filter(fn ($a) => !in_array($a->attachment_type ?? null, ['product', 'invoice'], true))->values();
 
-        // Jika kedua sisi punya data, pasangkan Produk (kiri) dan Nota (kanan).
-        // Jika salah satu sisi kosong (misal semua terdeteksi sebagai nota), susun berurutan 2-per-2 agar tidak ada kolom kiri kosong.
         $rows = collect();
 
         if ($products->isNotEmpty() && $invoices->isNotEmpty()) {
@@ -185,12 +293,8 @@
                     'right' => $invoices->get($i) ? ['item' => $invoices->get($i), 'label' => 'Nota #' . ($i + 1)] : null,
                 ]);
             }
-            $seq = $sorted;
         } else {
             $seq = $sorted;
-        }
-
-        if ($rows->isEmpty() && $seq->isNotEmpty()) {
             for ($i = 0; $i < $seq->count(); $i += 2) {
                 $leftItem  = $seq->get($i);
                 $rightItem = $seq->get($i + 1);
@@ -206,7 +310,9 @@
                     ] : null,
                 ]);
             }
-        } elseif ($products->isNotEmpty() && $invoices->isNotEmpty() && $untyped->isNotEmpty()) {
+        }
+
+        if ($products->isNotEmpty() && $invoices->isNotEmpty() && $untyped->isNotEmpty()) {
             for ($i = 0; $i < $untyped->count(); $i += 2) {
                 $leftItem  = $untyped->get($i);
                 $rightItem = $untyped->get($i + 1);
@@ -254,11 +360,19 @@
             @foreach($rows as $row)
                 <div class="pair-row">
                     @foreach(['left', 'right'] as $side)
-                        @php $cell = $row[$side] ?? null; @endphp
+                        @php
+                            $cell = $row[$side] ?? null;
+                            $sawBadgeText = $cell ? $isSawSelectedAttachment($cell['item']) : null;
+                        @endphp
                         @if($cell)
-                            <div class="evidence-box">
+                            <div class="evidence-box {{ $sawBadgeText ? 'is-saw-selected' : '' }}">
                                 <div class="evidence-caption">
-                                    <span>{{ $cell['label'] }}</span>
+                                    <span class="caption-left">
+                                        <span>{{ $cell['label'] }}</span>
+                                        @if($sawBadgeText)
+                                            <span class="saw-check-badge">&#10003; {{ $sawBadgeText }}</span>
+                                        @endif
+                                    </span>
                                     <span>{{ \Illuminate\Support\Str::limit($cell['item']->original_name ?? basename($cell['item']->file_path ?? ''), 32) }}</span>
                                 </div>
                                 <div class="shot-cell">
