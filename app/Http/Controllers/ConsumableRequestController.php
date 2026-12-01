@@ -14,6 +14,13 @@ use Illuminate\Support\Facades\Storage;
 
 class ConsumableRequestController extends Controller
 {
+    private function isAdminUser($user): bool
+    {
+        return $user->hasRole('Super Admin')
+            || $user->hasRole('Admin Utama')
+            || $user->hasRole('Admin Departemen');
+    }
+
     public function index(Request $request)
     {
         $user = auth()->user();
@@ -210,7 +217,11 @@ class ConsumableRequestController extends Controller
     {
         $user = auth()->user();
 
-        if (!$user->hasRole('Super Admin')) {
+        if ($this->isAdminUser($user)) {
+            if ($user->hasRole('Admin Departemen') && optional($consumableRequest->user)->department_id !== $user->department_id) {
+                abort(403, 'Unauthorized action.');
+            }
+        } else {
             if ($consumableRequest->user_id !== auth()->id() || $consumableRequest->status !== 'revision') {
                 abort(403, 'Hanya pengajuan dengan status revisi yang dapat diedit.');
             }
@@ -227,8 +238,13 @@ class ConsumableRequestController extends Controller
     public function update(Request $request, ConsumableRequest $consumableRequest)
     {
         $user = auth()->user();
+        $isAdmin = $this->isAdminUser($user);
 
-        if (!$user->hasRole('Super Admin')) {
+        if ($isAdmin) {
+            if ($user->hasRole('Admin Departemen') && optional($consumableRequest->user)->department_id !== $user->department_id) {
+                abort(403, 'Unauthorized action.');
+            }
+        } else {
             if ($consumableRequest->user_id !== auth()->id() || $consumableRequest->status !== 'revision') {
                 abort(403, 'Hanya pengajuan dengan status revisi yang dapat diperbarui.');
             }
@@ -242,48 +258,54 @@ class ConsumableRequestController extends Controller
             'approved_by'     => 'nullable|string|max:255',
             'verified_by'     => 'nullable|string|max:255',
 
-            'items'                 => 'required|array|min:1',
-            'items.*.item_name'     => 'required|string|max:255',
-            'items.*.brand'         => 'nullable|string|max:255',
-            'items.*.type'          => 'nullable|string|max:255',
-            'items.*.model'         => 'nullable|string|max:255',
-            'items.*.capacity'      => 'nullable|string|max:255',
-            'items.*.specs'         => 'nullable|string',
-            'items.*.purpose_1'     => 'required|string',
-            'items.*.purpose_2'     => 'required|string',
-            'items.*.purpose_3'     => 'required|string',
-            'items.*.quantity'      => 'required|numeric|min:0.01',
-            'items.*.unit'          => 'required|string|max:50',
-            'items.*.picture'       => 'nullable|image|max:2048',
+            'items'                     => 'required|array|min:1',
+            'items.*.existing_picture'  => 'nullable|string|max:500',
+            'items.*.item_name'         => 'required|string|max:255',
+            'items.*.brand'             => 'nullable|string|max:255',
+            'items.*.type'              => 'nullable|string|max:255',
+            'items.*.model'             => 'nullable|string|max:255',
+            'items.*.capacity'          => 'nullable|string|max:255',
+            'items.*.specs'             => 'nullable|string',
+            'items.*.purpose_1'         => 'required|string',
+            'items.*.purpose_2'         => 'required|string',
+            'items.*.purpose_3'         => 'required|string',
+            'items.*.quantity'          => 'required|numeric|min:0.01',
+            'items.*.unit'              => 'required|string|max:50',
+            'items.*.picture'           => 'nullable|image|max:2048',
         ]);
 
         try {
-            DB::transaction(function () use ($request, $validated, $consumableRequest) {
-                $consumableRequest->update([
-                    'date'                  => $validated['date'],
-                    'subject'               => $validated['subject'],
-                    'general_note'          => $validated['general_note'] ?? null,
-                    'request_by'            => $validated['request_by'] ?? null,
-                    'approved_by'           => $validated['approved_by'] ?? null,
-                    'verified_by'           => $validated['verified_by'] ?? null,
-                    'status'                => 'pending',
-                    'revision_note'         => null,
-                    'revision_requested_at' => null,
-                ]);
+            DB::transaction(function () use ($request, $validated, $consumableRequest, $isAdmin) {
+                $oldPictures = $consumableRequest->items->pluck('picture')->filter()->values()->all();
+                $keptPictures = [];
 
-                foreach ($consumableRequest->items as $oldItem) {
-                    if ($oldItem->picture && Storage::disk('r2')->exists($oldItem->picture)) {
-                        Storage::disk('r2')->delete($oldItem->picture);
-                    }
+                $updatePayload = [
+                    'date'         => $validated['date'],
+                    'subject'      => $validated['subject'],
+                    'general_note' => $validated['general_note'] ?? null,
+                    'request_by'   => $validated['request_by'] ?? null,
+                    'approved_by'  => $validated['approved_by'] ?? null,
+                    'verified_by'  => $validated['verified_by'] ?? null,
+                ];
+
+                if (!$isAdmin) {
+                    $updatePayload['status'] = 'pending';
+                    $updatePayload['revision_note'] = null;
+                    $updatePayload['revision_requested_at'] = null;
                 }
+
+                $consumableRequest->update($updatePayload);
                 $consumableRequest->items()->delete();
 
                 foreach ($request->items as $index => $itemData) {
-                    $picturePath = null;
+                    $picturePath = $itemData['existing_picture'] ?? null;
+
                     if ($request->hasFile("items.{$index}.picture")) {
                         $pic = $request->file("items.{$index}.picture");
                         $picName = time() . '_' . $index . '_' . preg_replace('/\s+/', '_', $pic->getClientOriginalName());
                         $picturePath = $pic->storeAs('attachments/consumable-items', $picName, 'r2');
+                    } elseif ($picturePath) {
+                        $keptPictures[] = $picturePath;
                     }
 
                     $consumableRequest->items()->create([
@@ -301,11 +323,19 @@ class ConsumableRequestController extends Controller
                         'picture'   => $picturePath,
                     ]);
                 }
+
+                foreach ($oldPictures as $oldPath) {
+                    if (!in_array($oldPath, $keptPictures, true) && Storage::disk('r2')->exists($oldPath)) {
+                        Storage::disk('r2')->delete($oldPath);
+                    }
+                }
             });
 
             return redirect()
                 ->route('consumable-requests.show', $consumableRequest)
-                ->with('success', 'Consumable Request berhasil diperbarui dan diajukan kembali.');
+                ->with('success', $isAdmin
+                    ? 'Consumable Request berhasil diperbarui.'
+                    : 'Consumable Request berhasil diperbarui dan diajukan kembali.');
         } catch (\Throwable $e) {
             Log::error('Gagal memperbarui Consumable Request ke R2/DB: ' . $e->getMessage(), [
                 'exception' => $e,
