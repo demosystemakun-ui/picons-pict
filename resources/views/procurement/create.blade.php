@@ -3,6 +3,16 @@
 @section('title', 'Create Procurement Request')
 @section('page-title', 'New Procurement Request')
 
+@php
+    $signerList = collect($signers ?? []);
+    $approvalChainFields = [
+        ['name' => 'pic_name',         'label' => 'PIC'],
+        ['name' => 'ops_manager_name', 'label' => 'Ops Manager'],
+        ['name' => 'fem_manager_name', 'label' => 'FEM Manager'],
+        ['name' => 'coo_name',         'label' => 'COO'],
+    ];
+@endphp
+
 @section('content')
 <div class="max-w-5xl mx-auto pb-24">
 
@@ -86,7 +96,7 @@
                                 <span class="text-red-500">*</span>
                             @endif
                         </label>
-                        
+
                         @if(auth()->user()->hasAnyRole(['Super Admin', 'Admin']))
                             <input type="text" id="no" name="no"
                                    value="{{ old('no', $prefill['no'] ?? $suggestedNo) }}" required
@@ -240,7 +250,7 @@
                               class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('required_spec', $prefill['required_spec'] ?? '') }}</textarea>
                 </div>
 
-                {{-- ═══ FIELD BARU: Usulan Vendor ═══ --}}
+                {{-- FIELD BARU: Usulan Vendor --}}
                 <div>
                     <label for="vendor_suggestion" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
                         Usulan Vendor / Link Referensi (Opsional)
@@ -250,7 +260,6 @@
                               class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-y focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('vendor_suggestion') }}</textarea>
                     <p class="mt-1 text-[11px] text-gray-500">Anda bisa mengusulkan nama toko atau menempelkan link produk yang Anda temukan sebagai referensi untuk Admin.</p>
                 </div>
-                {{-- ══════════════════════════════════ --}}
             </div>
         </section>
 
@@ -348,28 +357,53 @@
         </section>
 
         {{-- =========================================================
-             SECTION 4 — APPROVAL CHAIN
+             SECTION 4 — APPROVAL CHAIN (MASTER SIGNERS)
         ========================================================== --}}
         <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
             <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700">
                 <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                     Approval Chain
                 </h2>
+                <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+                    Select from Master Signers or type manually if needed.
+                </p>
             </div>
 
             <div class="p-5">
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    @foreach ([
-                        ['name' => 'pic_name',         'label' => 'PIC'],
-                        ['name' => 'ops_manager_name', 'label' => 'Ops Manager'],
-                        ['name' => 'fem_manager_name', 'label' => 'FEM Manager'],
-                        ['name' => 'coo_name',         'label' => 'COO'],
-                    ] as $field)
-                        <div>
-                            <label for="{{ $field['name'] }}" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                    @foreach ($approvalChainFields as $field)
+                        @php
+                            $fieldName = $field['name'];
+                            $currentVal = old($fieldName, $prefill[$fieldName] ?? '');
+                        @endphp
+                        <div class="space-y-1.5">
+                            <label for="{{ $fieldName }}" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
                                 {{ $field['label'] }}
                             </label>
-                            <input type="text" id="{{ $field['name'] }}" name="{{ $field['name'] }}" value="{{ old($field['name']) }}"
+
+                            <select id="{{ $fieldName }}_select"
+                                    onchange="syncApprovalSigner(this, '{{ $fieldName }}')"
+                                    class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                                <option value="">— Select Master Signer —</option>
+                                @foreach($signerList as $signer)
+                                    @php
+                                        $signerName = $signer->name ?? '';
+                                        $signerTitle = $signer->position ?? $signer->title ?? $signer->role ?? '';
+                                        $signerLabel = $signerName . ($signerTitle ? ' — ' . $signerTitle : '');
+                                    @endphp
+                                    @if($signerName !== '')
+                                        <option value="{{ $signerName }}" {{ $currentVal === $signerName ? 'selected' : '' }}>
+                                            {{ $signerLabel }}
+                                        </option>
+                                    @endif
+                                @endforeach
+                            </select>
+
+                            <input type="text"
+                                   id="{{ $fieldName }}"
+                                   name="{{ $fieldName }}"
+                                   value="{{ $currentVal }}"
+                                   placeholder="Type {{ $field['label'] }} name..."
                                    class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
                         </div>
                     @endforeach
@@ -406,27 +440,55 @@
 <script>
     let manualItemIndex = 1;
 
+    function syncApprovalSigner(selectEl, targetInputId) {
+        const inputEl = document.getElementById(targetInputId);
+        if (!inputEl) return;
+
+        if (selectEl.value) {
+            inputEl.value = selectEl.value;
+        }
+    }
+
+    function initApprovalSignerSync() {
+        ['pic_name', 'ops_manager_name', 'fem_manager_name', 'coo_name'].forEach((fieldId) => {
+            const inputEl = document.getElementById(fieldId);
+            const selectEl = document.getElementById(`${fieldId}_select`);
+            if (!inputEl || !selectEl) return;
+
+            inputEl.addEventListener('input', function () {
+                const matched = Array.from(selectEl.options).some(
+                    (opt) => opt.value !== '' && opt.value === inputEl.value
+                );
+                if (!matched) {
+                    selectEl.value = '';
+                }
+            });
+        });
+    }
+
     function addManualItem() {
         const container = document.getElementById('manualItemContainer');
+        if (!container) return;
+
         const newRow = document.createElement('div');
         newRow.className = 'item-row grid grid-cols-12 gap-3 items-end p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30 mt-3';
-        
+
         newRow.innerHTML = `
             <div class="col-span-12 sm:col-span-5">
                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Requested Item <span class="text-red-500">*</span></label>
-                <input type="text" name="items[\${manualItemIndex}][item_name]" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                <input type="text" name="items[${manualItemIndex}][item_name]" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
             <div class="col-span-12 sm:col-span-4">
                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Match Requirement?</label>
-                <input type="text" name="items[\${manualItemIndex}][item_requirement_note]" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                <input type="text" name="items[${manualItemIndex}][item_requirement_note]" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
             <div class="col-span-4 sm:col-span-1">
                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Qty <span class="text-red-500">*</span></label>
-                <input type="number" min="1" name="items[\${manualItemIndex}][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                <input type="number" min="1" name="items[${manualItemIndex}][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
             <div class="col-span-4 sm:col-span-1">
                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Unit</label>
-                <input type="text" name="items[\${manualItemIndex}][unit]" value="Pcs" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                <input type="text" name="items[${manualItemIndex}][unit]" value="Pcs" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
             <div class="col-span-4 sm:col-span-1 flex justify-center pb-1">
                 <button type="button" onclick="this.closest('.item-row').remove()" class="p-2 text-rose-500 hover:bg-rose-50 rounded-md transition" title="Hapus Baris">
@@ -434,9 +496,13 @@
                 </button>
             </div>
         `;
-        
+
         container.appendChild(newRow);
         manualItemIndex++;
     }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        initApprovalSignerSync();
+    });
 </script>
 @endpush

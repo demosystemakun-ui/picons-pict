@@ -6,10 +6,11 @@ use App\Models\Department;
 use App\Models\ProcurementRequest;
 use App\Models\ConsumableRequest;
 use App\Models\ProcurementComparison;
-use App\Models\CashAdvance;
+use App\Models\Signer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use App\Services\WhatsAppService;
@@ -17,6 +18,21 @@ use Throwable;
 
 class ProcurementRequestController extends Controller
 {
+    private function signerOptions()
+    {
+        if (!class_exists(Signer::class) || !Schema::hasTable('signers')) {
+            return collect();
+        }
+
+        return Signer::query()
+            ->when(
+                Schema::hasColumn('signers', 'is_active'),
+                fn ($q) => $q->where('is_active', true)
+            )
+            ->orderBy('name')
+            ->get();
+    }
+
     public function index(Request $request)
     {
         $user  = auth()->user();
@@ -49,8 +65,10 @@ class ProcurementRequestController extends Controller
     {
         $suggestedNo = ProcurementRequest::generateNumber();
         $departments = Department::orderBy('name')->get();
-        $prefill = session('prefill_pr_data');
-        return view('procurement.create', compact('suggestedNo', 'departments', 'prefill'));
+        $signers     = $this->signerOptions();
+        $prefill     = session('prefill_pr_data');
+
+        return view('procurement.create', compact('suggestedNo', 'departments', 'signers', 'prefill'));
     }
 
     public function store(Request $request)
@@ -211,7 +229,9 @@ class ProcurementRequestController extends Controller
         }
         $procurementRequest->load('items');
         $departments = Department::orderBy('name')->get();
-        return view('procurement.edit', compact('procurementRequest', 'departments'));
+        $signers     = $this->signerOptions();
+
+        return view('procurement.edit', compact('procurementRequest', 'departments', 'signers'));
     }
 
     public function update(Request $request, ProcurementRequest $procurementRequest)
