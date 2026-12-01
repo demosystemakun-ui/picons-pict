@@ -196,31 +196,38 @@
             return !empty($att->url) ? (string) $att->url : ($path !== '' ? asset('storage/' . $path) : '');
         };
 
-        // Ambil daftar kandidat rekomendasi SAW dari notes vendor (diutamakan vendor pemenang)
-        $sawRecommendedItems = collect();
+        // Ambil kandidat SAW dari notes vendor pemenang
         $vendorsForSaw = ($procurement->vendors ?? collect());
+        $winnerVendor = $procurement->winnerVendor ?? $vendorsForSaw->firstWhere('is_winner', true);
+
+        $recommendedEntries = collect();
+        $rejectedEntries = collect();
 
         foreach ($vendorsForSaw as $v) {
+            if ($winnerVendor && (int) $v->id !== (int) $winnerVendor->id) {
+                continue;
+            }
+
             if (!empty($v->notes) && preg_match('/<!--SAW_CANDIDATES:(.*?)-->/s', (string) $v->notes, $m)) {
                 $decoded = json_decode($m[1], true);
                 if (is_array($decoded)) {
                     foreach ($decoded as $entry) {
+                        $itemRow = [
+                            'product_name'   => strtolower((string) ($entry['product_name'] ?? '')),
+                            'category_label' => strtolower((string) ($entry['category_label'] ?? '')),
+                            'saw_score'      => (float) ($entry['saw_score'] ?? 0),
+                        ];
                         if (!empty($entry['is_recommended'])) {
-                            $sawRecommendedItems->push([
-                                'vendor_id'      => $v->id,
-                                'is_winner'      => (bool) ($v->is_winner ?? false),
-                                'product_name'   => strtolower((string) ($entry['product_name'] ?? '')),
-                                'category_label' => strtolower((string) ($entry['category_label'] ?? '')),
-                                'saw_score'      => (float) ($entry['saw_score'] ?? 0),
-                            ]);
+                            $recommendedEntries->push($itemRow);
+                        } else {
+                            $rejectedEntries->push($itemRow);
                         }
                     }
                 }
             }
         }
 
-        // Ambil nama item dari vendor pemenang SAW sebagai fallback pencocokan
-        $winnerVendor = $procurement->winnerVendor ?? $vendorsForSaw->firstWhere('is_winner', true);
+        // Nama produk yang masuk di item vendor pemenang (sudah lolos seleksi SAW)
         $winnerItemNames = collect();
         if ($winnerVendor && method_exists($winnerVendor, 'items')) {
             $winnerItemNames = ($winnerVendor->items ?? collect())
@@ -230,46 +237,56 @@
                 ->values();
         }
 
-        $isSawSelectedAttachment = function ($att) use ($sawRecommendedItems, $winnerVendor, $winnerItemNames): ?string {
-            if (!$att) {
+        $extractKeywords = function (string $text): array {
+            $tokens = preg_split('/[^a-z0-9]+/', strtolower($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $stop = ['meja', 'laptop', 'monitor', 'keyboard', 'pr', 'final', 'vendor', 'shopee', 'nota', 'bukti', 'pasted', 'png', 'jpg', 'jpeg', 'webp'];
+            return array_values(array_unique(array_filter($tokens, fn ($t) => strlen($t) >= 3 && !in_array($t, $stop, true))));
+        };
+
+        $isSawSelectedAttachment = function ($att) use (
+            $recommendedEntries,
+            $rejectedEntries,
+            $winnerVendor,
+            $winnerItemNames,
+            $extractKeywords
+        ): ?string {
+            if (!$att || !$winnerVendor) {
+                return null;
+            }
+
+            if ((int) ($att->procurement_vendor_id ?? 0) !== (int) $winnerVendor->id) {
                 return null;
             }
 
             $fileLabel = strtolower(trim((string) ($att->original_name ?? basename((string) ($att->file_path ?? '')))));
 
-            // 1. Jika ada catatan kandidat SAW yang cocok dengan nama file atau vendor pemenang
-            foreach ($sawRecommendedItems as $rec) {
-                $matchesWinnerVendor = $winnerVendor
-                    ? ((int) ($att->procurement_vendor_id ?? 0) === (int) $winnerVendor->id || $rec['is_winner'])
-                    : $rec['is_winner'];
-
-                if (!$matchesWinnerVendor) {
-                    continue;
-                }
-
-                $tokens = array_filter(preg_split('/[^a-z0-9]+/', $rec['product_name'] . ' ' . $rec['category_label']), fn ($t) => strlen($t) >= 4);
-                foreach ($tokens as $tok) {
-                    if ($fileLabel !== '' && str_contains($fileLabel, $tok)) {
-                        return 'SAW (' . number_format($rec['saw_score'], 4) . ')';
-                    }
-                }
-            }
-
-            // 2. Jika lampiran milik vendor pemenang & cocok dengan nama item pemenang atau tidak ada rincian item berbeda
-            if ($winnerVendor && (int) ($att->procurement_vendor_id ?? 0) === (int) $winnerVendor->id) {
-                foreach ($winnerItemNames as $itemName) {
-                    $tokens = array_filter(preg_split('/[^a-z0-9]+/', $itemName), fn ($t) => strlen($t) >= 4);
-                    foreach ($tokens as $tok) {
-                        if ($fileLabel !== '' && str_contains($fileLabel, $tok)) {
-                            $scoreText = $winnerVendor->saw_score !== null ? ' (' . number_format((float) $winnerVendor->saw_score, 4) . ')' : '';
-                            return 'Terpilih SAW' . $scoreText;
+            // Jika ada log kandidat SAW (recommended & rejected), cek apakah label/nama cocok dengan item yang ditolak
+            if ($recommendedEntries->isNotEmpty() || $rejectedEntries->isNotEmpty()) {
+                foreach ($rejectedEntries as $rej) {
+                    foreach ($extractKeywords($rej['product_name']) as $kw) {
+                        if ($fileLabel !== '' && str_contains($fileLabel, $kw)) {
+                            return null;
                         }
                     }
                 }
 
-                // Jika vendor pemenang sudah ditetapkan dan tidak ada item spesifik yang bentrok, tandai bukti vendor pemenang
-                $scoreText = $winnerVendor->saw_score !== null ? ' (' . number_format((float) $winnerVendor->saw_score, 4) . ')' : '';
-                return 'Terpilih SAW' . $scoreText;
+                foreach ($recommendedEntries as $rec) {
+                    foreach ($extractKeywords($rec['product_name']) as $kw) {
+                        if ($fileLabel !== '' && str_contains($fileLabel, $kw)) {
+                            return 'Terpilih SAW (' . number_format($rec['saw_score'], 4) . ')';
+                        }
+                    }
+                }
+            }
+
+            // Jika nama file tidak mengandung nama spesifik produk (misal pasted_...png),
+            // tandai hanya bila cocok dengan nama spesifik produk pemenang (bukan kata umum seperti "meja")
+            foreach ($winnerItemNames as $itemName) {
+                foreach ($extractKeywords($itemName) as $kw) {
+                    if ($fileLabel !== '' && str_contains($fileLabel, $kw)) {
+                        return 'Terpilih SAW';
+                    }
+                }
             }
 
             return null;
