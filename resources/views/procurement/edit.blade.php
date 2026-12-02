@@ -3,352 +3,166 @@
 @section('title', 'Edit Procurement Request')
 @section('page-title', 'Edit Procurement Request')
 
-@php
-    $itemsForForm = $procurementRequest->items->isNotEmpty()
-        ? $procurementRequest->items
-        : collect([
-            (object) [
-                'item_name'             => $procurementRequest->item_name,
-                'item_requirement_note' => $procurementRequest->item_requirement_note,
-                'quantity'              => $procurementRequest->quantity,
-                'unit'                  => null,
-                'picture'               => null,
-            ],
-        ]);
-
-    // Fixed order type detection logic
-    $activeOrderType = null;
-    if ($procurementRequest->is_new_order) $activeOrderType = 'new_order';
-    elseif ($procurementRequest->is_repeat_order) $activeOrderType = 'repeat_order';
-    elseif ($procurementRequest->is_goods) $activeOrderType = 'goods';
-    elseif ($procurementRequest->is_services) $activeOrderType = 'services';
-@endphp
-
 @section('content')
-<div class="max-w-5xl mx-auto space-y-6 pb-24 pt-6 px-4">
+<div class="max-w-4xl mx-auto space-y-6 pb-12 pt-6 px-4">
 
-    {{-- HEADER --}}
-    <div class="flex items-start gap-3">
-        <a href="{{ route('procurement.show', $procurementRequest) }}"
-           class="mt-0.5 inline-flex items-center justify-center w-9 h-9 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition shrink-0">
-            <i data-lucide="arrow-left" class="w-4 h-4"></i>
-        </a>
-        <div>
-            <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-gray-900 dark:text-white font-mono">
-                Edit {{ $procurementRequest->no }}
-            </h1>
-            <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">Update procurement request details</p>
-        </div>
-    </div>
-
-    {{-- ERROR ALERT --}}
-    @if ($errors->any())
-        <div class="rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/60 px-5 py-4">
-            <h3 class="text-sm font-semibold text-red-800 dark:text-red-300">
-                There are {{ $errors->count() }} errors in the form
-            </h3>
-            <ul class="mt-2 list-disc list-inside text-sm text-red-700 dark:text-red-300/90 space-y-0.5">
-                @foreach ($errors->all() as $err)
-                    <li>{{ $err }}</li>
-                @endforeach
-            </ul>
+    {{-- ════════════════════════════════════════════════════════════════ --}}
+    {{-- ALERT CATATAN REVISI (Hanya muncul jika status = revision)       --}}
+    {{-- ════════════════════════════════════════════════════════════════ --}}
+    @if($procurementRequest->status === 'revision')
+        <div class="bg-amber-50 dark:bg-amber-900/20 border-l-4 border-amber-500 p-4 rounded-r-xl shadow-sm">
+            <div class="flex items-start">
+                <div class="flex-shrink-0">
+                    <svg class="h-5 w-5 text-amber-500" fill="currentColor" viewBox="0 0 20 20">
+                        <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
+                    </svg>
+                </div>
+                <div class="ml-3 w-full">
+                    <h3 class="text-sm font-bold text-amber-800 dark:text-amber-300">Revisi Diperlukan</h3>
+                    <div class="mt-2 text-sm text-amber-700 dark:text-amber-400 bg-white dark:bg-gray-800 p-3 rounded border border-amber-200 dark:border-amber-700/50">
+                        <strong>Catatan dari Admin:</strong><br>
+                        {!! nl2br(e($procurementRequest->review_notes)) !!}
+                    </div>
+                    <p class="mt-2 text-xs text-amber-600 dark:text-amber-500">
+                        *Silakan perbaiki form di bawah ini sesuai catatan. Setelah disimpan, status akan otomatis kembali ke Pending Review.
+                    </p>
+                </div>
+            </div>
         </div>
     @endif
 
-    <form method="POST" action="{{ route('procurement.update', $procurementRequest) }}" enctype="multipart/form-data" class="space-y-6">
+    {{-- HEADER --}}
+    <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+            <a href="{{ route('procurement.show', $procurementRequest) }}" class="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-50 transition">
+                <i data-lucide="arrow-left" class="w-4 h-4"></i>
+            </a>
+            <div>
+                <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-white">Edit PR</h1>
+                <p class="text-sm text-gray-500 font-mono">{{ $procurementRequest->no }}</p>
+            </div>
+        </div>
+    </div>
+
+    {{-- FORM EDIT --}}
+    <form action="{{ route('procurement.update', $procurementRequest) }}" method="POST" enctype="multipart/form-data" class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
         @csrf
         @method('PUT')
 
-        {{-- SECTION 1: GENERAL INFORMATION --}}
-        <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
-            <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700">
-                <h2 class="text-sm font-semibold text-gray-900 dark:text-white">General Information</h2>
-                <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Basic details of the procurement request</p>
-            </header>
-            
-            <div class="p-6 space-y-5">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    <div>
-                        <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Date <span class="text-red-500">*</span></label>
-                        <input type="date" name="date" required
-                               value="{{ old('date', optional($procurementRequest->date)->format('Y-m-d')) }}"
-                               class="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
-                    </div>
-                    <div>
-                        <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Department <span class="text-red-500">*</span></label>
-                        <select name="department_id" required class="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
-                            <option value="">— Select Department —</option>
-                            @foreach($departments as $dept)
-                                <option value="{{ $dept->id }}" {{ old('department_id', $procurementRequest->department_id) == $dept->id ? 'selected' : '' }}>
-                                    {{ $dept->name }} ({{ $dept->code ?? '-' }})
-                                </option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Requested By <span class="text-red-500">*</span></label>
-                        <input type="text" name="request_by" required value="{{ old('request_by', $procurementRequest->request_by) }}"
-                               class="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
-                    </div>
-                    <div>
-                        <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Prepared By <span class="text-red-500">*</span></label>
-                        <input type="text" name="prepared_by" required value="{{ old('prepared_by', $procurementRequest->prepared_by) }}"
-                               class="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
-                    </div>
-                    <div class="md:col-span-2">
-                        <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Procurement Description <span class="text-red-500">*</span></label>
-                        <input type="text" name="description" required value="{{ old('description', $procurementRequest->description) }}"
-                               class="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
-                    </div>
-                </div>
-
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
-                    <div>
-                        <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-2 uppercase tracking-wide">Order Type</label>
-                        <div class="flex flex-wrap gap-4">
-                            @foreach(['new_order' => 'New Order', 'repeat_order' => 'Repeat Order', 'goods' => 'Goods', 'services' => 'Services'] as $key => $label)
-                                <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
-                                    <input type="radio" name="order_type" value="{{ $key }}"
-                                           {{ old('order_type', $activeOrderType) === $key ? 'checked' : '' }}
-                                           class="rounded-full border-gray-300 text-primary-600 focus:ring-primary-500">
-                                    {{ $label }}
-                                </label>
-                            @endforeach
-                        </div>
-                    </div>
-
-                    <div>
-                        <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-2 uppercase tracking-wide">
-                            Procurement Method <span class="text-red-500">*</span>
-                        </label>
-                        <div class="flex flex-wrap gap-4">
-                            @foreach(['po' => 'Purchase Order (PO)', 'cash_advance' => 'Cash Advance', 'reimbursement' => 'Reimbursement'] as $key => $label)
-                                <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
-                                    <input type="radio" name="procurement_method" value="{{ $key }}"
-                                           {{ old('procurement_method', $procurementRequest->procurement_method ?? 'po') === $key ? 'checked' : '' }}
-                                           class="rounded-full border-gray-300 text-primary-600 focus:ring-primary-500" required>
-                                    {{ $label }}
-                                </label>
-                            @endforeach
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        {{-- SECTION 2: JUSTIFICATION --}}
-        <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
-            <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700">
-                <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Requirement Details &amp; Justification</h2>
-                <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Reason and specifications requested</p>
-            </header>
-            <div class="p-6 space-y-5">
+        <div class="p-6 space-y-6">
+            {{-- BAGIAN 1: INFO UMUM --}}
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                    <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Background</label>
-                    <textarea name="background" rows="3"
-                              class="w-full rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm p-3 resize-y focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">{{ old('background', $procurementRequest->background) }}</textarea>
+                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Request Date</label>
+                    <input type="date" name="date" value="{{ old('date', $procurementRequest->date->format('Y-m-d')) }}" required class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
                 </div>
                 <div>
-                    <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Purpose</label>
-                    <textarea name="purpose" rows="3"
-                              class="w-full rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm p-3 resize-y focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">{{ old('purpose', $procurementRequest->purpose) }}</textarea>
-                </div>
-                <div>
-                    <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Required Specification</label>
-                    <textarea name="required_spec" rows="3"
-                              class="w-full rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm p-3 resize-y focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">{{ old('required_spec', $procurementRequest->required_spec) }}</textarea>
-                </div>
-
-                {{-- ═══ FIELD BARU: Usulan Vendor ═══ --}}
-                <div>
-                    <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Usulan Vendor / Link Referensi (Opsional)</label>
-                    <textarea name="vendor_suggestion" rows="3"
-                              class="w-full rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm p-3 resize-y focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors"
-                              placeholder="Contoh: Tokopedia (https://tokopedia.com/...), atau Monotaro">{{ old('vendor_suggestion', $procurementRequest->vendor_suggestion) }}</textarea>
-                    <p class="mt-1 text-[11px] text-gray-500">Anda bisa mengusulkan nama toko atau menempelkan link produk yang Anda temukan sebagai referensi untuk Admin.</p>
-                </div>
-                {{-- ══════════════════════════════════ --}}
-            </div>
-        </section>
-
-        {{-- SECTION 3: ITEMS --}}
-        <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
-            <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-                <div>
-                    <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Requested Items</h2>
-                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Requested goods or services — can be added/removed</p>
-                </div>
-                <button type="button" onclick="addItemRow()"
-                        class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors">
-                    <i data-lucide="plus" class="w-4 h-4"></i>
-                    Add Item
-                </button>
-            </header>
-
-            <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm">
-                    <thead class="bg-gray-50/80 dark:bg-gray-900/50">
-                        <tr class="border-b border-gray-200 dark:border-gray-700">
-                            <th class="py-3 px-4 text-[11px] font-semibold text-gray-600 dark:text-gray-400 uppercase w-10 text-center">No.</th>
-                            <th class="py-3 px-4 text-[11px] font-semibold text-gray-600 dark:text-gray-400 uppercase w-1/4">Item Name</th>
-                            <th class="py-3 px-4 text-[11px] font-semibold text-gray-600 dark:text-gray-400 uppercase">Requirement Note</th>
-                            <th class="py-3 px-4 text-[11px] font-semibold text-gray-600 dark:text-gray-400 uppercase w-20 text-center">Qty</th>
-                            <th class="py-3 px-4 text-[11px] font-semibold text-gray-600 dark:text-gray-400 uppercase w-20 text-center">Unit</th>
-                            <th class="py-3 px-4 text-[11px] font-semibold text-gray-600 dark:text-gray-400 uppercase w-40">Picture</th>
-                            <th class="py-3 px-4 w-10"></th>
-                        </tr>
-                    </thead>
-                    <tbody id="itemsBody" class="divide-y divide-gray-100 dark:divide-gray-700">
-                        @foreach($itemsForForm as $item)
-                            <tr class="item-row align-top">
-                                <td class="py-3 px-4 text-center"><span class="row-number text-sm font-medium text-gray-500"></span></td>
-                                <td class="py-3 px-4">
-                                    <textarea name="items[{{ $loop->index }}][item_name]" rows="2" required
-                                              class="w-full rounded-md border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm p-2 resize-y focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-colors">{{ $item->item_name }}</textarea>
-                                </td>
-                                <td class="py-3 px-4">
-                                    <textarea name="items[{{ $loop->index }}][item_requirement_note]" rows="2"
-                                              class="w-full rounded-md border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm p-2 resize-y focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-colors">{{ $item->item_requirement_note }}</textarea>
-                                </td>
-                                <td class="py-3 px-4">
-                                    <input type="number" step="0.01" name="items[{{ $loop->index }}][quantity]" value="{{ $item->quantity }}" min="0.01" required
-                                           class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm px-2 text-center focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-colors">
-                                </td>
-                                <td class="py-3 px-4">
-                                    <input type="text" name="items[{{ $loop->index }}][unit]" value="{{ $item->unit ?? 'Pcs' }}"
-                                           class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm px-2 text-center focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-colors">
-                                </td>
-                                <td class="py-3 px-4">
-                                    <input type="hidden" name="items[{{ $loop->index }}][existing_picture]" value="{{ $item->picture }}">
-                                    @if($item->picture)
-                                        <img src="{{ Storage::url($item->picture) }}" class="h-10 w-10 object-cover rounded-md border border-gray-200 dark:border-gray-600 mb-1.5">
-                                    @endif
-                                    <input type="file" name="items[{{ $loop->index }}][picture]" accept="image/*"
-                                           class="w-full text-xs text-gray-500 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-xs file:bg-gray-100 dark:file:bg-gray-700 dark:text-gray-300">
-                                </td>
-                                <td class="py-3 px-4 text-center">
-                                    <button type="button" onclick="removeItemRow(this)"
-                                            class="text-red-400 hover:text-red-600 p-1.5 rounded-md hover:bg-red-50 dark:hover:bg-red-900/30 inline-flex transition-colors">
-                                        <i data-lucide="trash-2" class="w-4 h-4"></i>
-                                    </button>
-                                </td>
-                            </tr>
+                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Division</label>
+                    <select name="department_id" required class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
+                        @foreach($departments as $dept)
+                            <option value="{{ $dept->id }}" {{ $procurementRequest->department_id == $dept->id ? 'selected' : '' }}>{{ $dept->name }}</option>
                         @endforeach
-                    </tbody>
-                </table>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Request By</label>
+                    <input type="text" name="request_by" value="{{ old('request_by', $procurementRequest->request_by) }}" required class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Prepared By</label>
+                    <input type="text" name="prepared_by" value="{{ old('prepared_by', $procurementRequest->prepared_by) }}" required class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
+                </div>
+                <div class="sm:col-span-2">
+                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Description</label>
+                    <input type="text" name="description" value="{{ old('description', $procurementRequest->description) }}" required class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
+                </div>
             </div>
 
-            <div class="p-6 border-t border-gray-100 dark:border-gray-700 bg-gray-50/30 dark:bg-gray-800/30">
-                <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Target Purchase</label>
-                <textarea name="target_purchase" rows="2"
-                          class="w-full rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm p-3 resize-y focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">{{ old('target_purchase', $procurementRequest->target_purchase) }}</textarea>
-            </div>
-        </section>
+            <hr class="border-gray-200 dark:border-gray-700">
 
-        {{-- SECTION 4: SIGNATURES --}}
-        <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
-            <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700">
-                <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Approval &amp; Signatures</h2>
-            </header>
-            <div class="p-6 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-5">
-                @foreach([
-                    ['name' => 'pic_name', 'label' => 'PIC', 'value' => $procurementRequest->pic_name],
-                    ['name' => 'ops_manager_name', 'label' => 'Ops Manager', 'value' => $procurementRequest->ops_manager_name],
-                    ['name' => 'fem_manager_name', 'label' => 'FEM Manager', 'value' => $procurementRequest->fem_manager_name],
-                    ['name' => 'coo_name', 'label' => 'COO', 'value' => $procurementRequest->coo_name],
-                ] as $sig)
-                    <div>
-                        <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">{{ $sig['label'] }}</label>
-                        <input type="text" name="{{ $sig['name'] }}" value="{{ old($sig['name'], $sig['value']) }}"
-                               class="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
+            {{-- BAGIAN 2: METODE & TYPE --}}
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Procurement Method</label>
+                    <select name="procurement_method" required class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
+                        <option value="po" {{ $procurementRequest->procurement_method === 'po' ? 'selected' : '' }}>Purchase Order (PO)</option>
+                        <option value="cash_advance" {{ $procurementRequest->procurement_method === 'cash_advance' ? 'selected' : '' }}>Cash Advance</option>
+                        <option value="reimbursement" {{ $procurementRequest->procurement_method === 'reimbursement' ? 'selected' : '' }}>Reimbursement</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Order Type</label>
+                    <select name="order_type" class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
+                        <option value="new_order" {{ $procurementRequest->is_new_order ? 'selected' : '' }}>New Order</option>
+                        <option value="repeat_order" {{ $procurementRequest->is_repeat_order ? 'selected' : '' }}>Repeat Order</option>
+                        <option value="goods" {{ $procurementRequest->is_goods ? 'selected' : '' }}>Goods</option>
+                        <option value="services" {{ $procurementRequest->is_services ? 'selected' : '' }}>Services</option>
+                    </select>
+                </div>
+            </div>
+
+            <hr class="border-gray-200 dark:border-gray-700">
+
+            {{-- BAGIAN 3: JUSTIFIKASI --}}
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Background</label>
+                    <textarea name="background" rows="3" class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">{{ old('background', $procurementRequest->background) }}</textarea>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Purpose</label>
+                    <textarea name="purpose" rows="3" class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">{{ old('purpose', $procurementRequest->purpose) }}</textarea>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Required Spec</label>
+                    <textarea name="required_spec" rows="3" class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">{{ old('required_spec', $procurementRequest->required_spec) }}</textarea>
+                </div>
+            </div>
+
+            {{-- BAGIAN 4: ITEMS (CONTOH LOOPING SEDERHANA) --}}
+            <hr class="border-gray-200 dark:border-gray-700">
+            <h3 class="text-sm font-bold text-gray-900 dark:text-white mb-2">Requested Items</h3>
+            
+            <div class="space-y-4">
+                @foreach($procurementRequest->items as $index => $item)
+                    <div class="p-4 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 relative">
+                        <input type="hidden" name="items[{{ $index }}][existing_picture]" value="{{ $item->picture }}">
+                        
+                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                            <div class="sm:col-span-5">
+                                <label class="block text-xs text-gray-500 mb-1">Item Name</label>
+                                <input type="text" name="items[{{ $index }}][item_name]" value="{{ $item->item_name }}" required class="w-full text-sm rounded-md border border-gray-300 px-2 py-1.5">
+                            </div>
+                            <div class="sm:col-span-4">
+                                <label class="block text-xs text-gray-500 mb-1">Note / Spec</label>
+                                <input type="text" name="items[{{ $index }}][item_requirement_note]" value="{{ $item->item_requirement_note }}" class="w-full text-sm rounded-md border border-gray-300 px-2 py-1.5">
+                            </div>
+                            <div class="sm:col-span-1">
+                                <label class="block text-xs text-gray-500 mb-1">Qty</label>
+                                <input type="number" step="0.01" name="items[{{ $index }}][quantity]" value="{{ $item->quantity }}" required class="w-full text-sm rounded-md border border-gray-300 px-2 py-1.5">
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label class="block text-xs text-gray-500 mb-1">Unit</label>
+                                <input type="text" name="items[{{ $index }}][unit]" value="{{ $item->unit }}" class="w-full text-sm rounded-md border border-gray-300 px-2 py-1.5">
+                            </div>
+                        </div>
+                        
+                        <div class="mt-2 text-xs">
+                            <label class="block text-gray-500 mb-1">Replace Image (Optional)</label>
+                            <input type="file" name="items[{{ $index }}][picture]" class="text-xs">
+                        </div>
                     </div>
                 @endforeach
             </div>
-        </section>
+        </div>
 
-        {{-- ACTION BAR --}}
-        <div class="sticky bottom-0 z-50 -mx-4 px-4 py-4 mt-6 bg-gradient-to-t from-slate-50 dark:from-gray-900 from-60%">
-            <div class="flex items-center justify-between rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-6 py-4 shadow-lg">
-                <p class="text-[13px] text-gray-500 dark:text-gray-400 hidden sm:block">
-                    Make sure all data is correct before saving.
-                </p>
-                <div class="flex items-center gap-3 w-full sm:w-auto">
-                    <a href="{{ route('procurement.show', $procurementRequest) }}"
-                       class="flex-1 sm:flex-none inline-flex items-center justify-center rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-6 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                        Cancel
-                    </a>
-                    <button type="submit"
-                            class="flex-1 sm:flex-none inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-700 px-6 py-2.5 text-sm font-medium text-white shadow-sm transition">
-                        Save Changes
-                    </button>
-                </div>
-            </div>
+        {{-- FOOTER BUTTONS --}}
+        <div class="px-6 py-4 bg-gray-50 dark:bg-gray-900/50 border-t border-gray-200 dark:border-gray-700 flex justify-end gap-3">
+            <a href="{{ route('procurement.show', $procurementRequest) }}" class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">Cancel</a>
+            <button type="submit" class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm flex items-center gap-2">
+                <i data-lucide="save" class="w-4 h-4"></i> Save & Resubmit
+            </button>
         </div>
     </form>
 </div>
-
-@push('scripts')
-<script>
-    let itemIndex = {{ $itemsForForm->count() }};
-
-    function updateRowNumbers() {
-        document.querySelectorAll('.item-row').forEach((row, index) => {
-            row.querySelector('.row-number').textContent = index + 1;
-        });
-    }
-
-    function addItemRow() {
-        const tbody = document.getElementById('itemsBody');
-        const tr = document.createElement('tr');
-        tr.className = 'item-row align-top';
-        
-        tr.innerHTML = `
-            <td class="py-3 px-4 text-center"><span class="row-number text-sm font-medium text-gray-500"></span></td>
-            <td class="py-3 px-4">
-                <textarea name="items[\${itemIndex}][item_name]" rows="2" required
-                          class="w-full rounded-md border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm p-2 resize-y focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-colors"></textarea>
-            </td>
-            <td class="py-3 px-4">
-                <textarea name="items[\${itemIndex}][item_requirement_note]" rows="2"
-                          class="w-full rounded-md border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm p-2 resize-y focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-colors"></textarea>
-            </td>
-            <td class="py-3 px-4">
-                <input type="number" step="0.01" name="items[\${itemIndex}][quantity]" value="1" min="0.01" required
-                       class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm px-2 text-center focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-colors">
-            </td>
-            <td class="py-3 px-4">
-                <input type="text" name="items[\${itemIndex}][unit]" value="Pcs"
-                       class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-sm px-2 text-center focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-colors">
-            </td>
-            <td class="py-3 px-4">
-                <input type="hidden" name="items[\${itemIndex}][existing_picture]" value="">
-                <input type="file" name="items[\${itemIndex}][picture]" accept="image/*"
-                       class="w-full text-xs text-gray-500 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-xs file:bg-gray-100 dark:file:bg-gray-700 dark:text-gray-300">
-            </td>
-            <td class="py-3 px-4 text-center">
-                <button type="button" onclick="removeItemRow(this)"
-                        class="text-red-400 hover:text-red-600 p-1.5 rounded-md hover:bg-red-50 dark:hover:bg-red-900/30 inline-flex transition-colors">
-                    <i data-lucide="trash-2" class="w-4 h-4"></i>
-                </button>
-            </td>
-        `;
-        tbody.appendChild(tr);
-        itemIndex++;
-        updateRowNumbers();
-        if (window.lucide) lucide.createIcons();
-    }
-
-    function removeItemRow(btn) {
-        const rows = document.querySelectorAll('.item-row');
-        if (rows.length <= 1) {
-            alert('There must be at least 1 item.');
-            return;
-        }
-        btn.closest('tr').remove();
-        updateRowNumbers();
-    }
-
-    document.addEventListener('DOMContentLoaded', updateRowNumbers);
-</script>
-@endpush
 @endsection

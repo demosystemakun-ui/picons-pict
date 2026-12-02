@@ -226,7 +226,7 @@
 
                                         {{-- Aksi Cepat: Approve (Hanya Admin) --}}
                                         @if($currStatus === 'pending' && $isAdmin)
-                                            <button type="button" onclick="openActionModal('{{ route('procurement.status', $r) }}', 'approved', '{{ $r->no }}')" class="px-2 py-1 text-[11px] font-semibold rounded bg-emerald-50 text-emerald-600 hover:bg-emerald-100 border border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800/50 transition" title="Approve Request">
+                                            <button type="button" data-action-url="{{ route('procurement.status', $r) }}" data-action-type="approved" data-doc-no="{{ $r->no }}" onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)" class="px-2 py-1 text-[11px] font-semibold rounded bg-emerald-50 text-emerald-600 hover:bg-emerald-100 border border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800/50 transition" title="Approve Request">
                                                 Approve
                                             </button>
                                         @endif
@@ -239,12 +239,22 @@
 
                                             <div id="dropdown-{{ $r->id }}" class="hidden fixed w-48 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl z-[100] py-1 text-left">
 
-                                                {{-- Revisi & Reject (Hanya Admin) --}}
+                                                {{-- Revisi & Reject (Admin & Super Admin) --}}
                                                 @if($currStatus === 'pending' && $isAdmin)
-                                                    <button type="button" onclick="openActionModal('{{ route('procurement.status', $r) }}', 'revision', '{{ $r->no }}')" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition">
+                                                    <button type="button"
+                                                            data-action-url="{{ route('procurement.status', $r) }}"
+                                                            data-action-type="revision"
+                                                            data-doc-no="{{ $r->no }}"
+                                                            onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)"
+                                                            class="w-full flex items-center gap-2 px-4 py-2 text-xs text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition">
                                                         <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Request Revision
                                                     </button>
-                                                    <button type="button" onclick="openActionModal('{{ route('procurement.status', $r) }}', 'rejected', '{{ $r->no }}')" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition">
+                                                    <button type="button"
+                                                            data-action-url="{{ route('procurement.status', $r) }}"
+                                                            data-action-type="rejected"
+                                                            data-doc-no="{{ $r->no }}"
+                                                            onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)"
+                                                            class="w-full flex items-center gap-2 px-4 py-2 text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition">
                                                         <i data-lucide="x-circle" class="w-3.5 h-3.5"></i> Reject Request
                                                     </button>
                                                     <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
@@ -252,8 +262,10 @@
 
                                                 {{-- Approve TTD (Hanya Admin — pakai Modal Custom) --}}
                                                 @if($currStatus === 'approved' && !$isAllSigned && $isAdmin)
-                                                    <button type="button"
-                                                            onclick="openSignatureModal('{{ route('procurement.approve-all-signatures', $r) }}', '{{ $r->no }}')"
+                                                        <button type="button"
+                                                            data-signature-url="{{ route('procurement.approve-all-signatures', $r) }}"
+                                                            data-doc-no="{{ $r->no }}"
+                                                            onclick="openSignatureModal(this.dataset.signatureUrl, this.dataset.docNo)"
                                                             class="w-full flex items-center gap-2 px-4 py-2 text-xs text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition">
                                                         <i data-lucide="pen-tool" class="w-3.5 h-3.5"></i> Approve TTD
                                                     </button>
@@ -269,7 +281,7 @@
 
                                                 {{-- PRINT & PDF (HANYA ADMIN) --}}
                                                 @if($isAdmin)
-                                                    <button type="button" onclick="printDirect('{{ $isFinalPR ? route('procurement.print.final', $r) : route('procurement.print', $r) }}')" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                                                    <button type="button" data-print-url="{{ $isFinalPR ? route('procurement.print.final', $r) : route('procurement.print', $r) }}" onclick="printDirect(this.dataset.printUrl)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                                                         <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print Form
                                                     </button>
                                                     <a href="{{ $isFinalPR ? route('procurement.pdf.final', $r) : route('procurement.pdf', $r) }}" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">

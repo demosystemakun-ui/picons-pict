@@ -272,6 +272,12 @@ class ProcurementRequestController extends Controller
 
         DB::beginTransaction();
         try {
+            // ✅ LOGIKA AUTO-RESET STATUS REVISI
+            if ($procurementRequest->status === 'revision') {
+                $validated['status'] = 'pending';
+                $validated['review_notes'] = null; // Bersihkan catatan lama
+            }
+
             $orderType = $request->input('order_type');
             $department = Department::findOrFail($validated['department_id']);
 
@@ -319,6 +325,13 @@ class ProcurementRequestController extends Controller
             }
 
             DB::commit();
+
+            // Pesan sukses berbeda jika ini adalah pengajuan ulang hasil revisi
+            if (isset($validated['status']) && $validated['status'] === 'pending' && $procurementRequest->wasChanged('status')) {
+                return redirect()->route('procurement.show', $procurementRequest)
+                    ->with('success', 'PR berhasil diperbaiki dan diajukan ulang ke Admin untuk direview.');
+            }
+
             return redirect()->route('procurement.show', $procurementRequest)->with('success', 'Procurement Request updated successfully.');
 
         } catch (Throwable $e) {
