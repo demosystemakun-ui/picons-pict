@@ -386,72 +386,45 @@ class VendorComparisonController extends Controller
         return back()->with('success', 'Nomor Final PR berhasil diperbarui menjadi ' . $fullNumber);
     }
 
-    public function approveFinalFormat(ProcurementRequest $procurement)
+  public function approveFinalFormat(ProcurementRequest $procurement)
     {
         $comparison = $procurement->finalComparison;
 
-        if (!$comparison || !$comparison->final_number) {
+        if (!$comparison || trim((string) $comparison->final_number) === '') {
+            $comparison = ProcurementComparison::where('procurement_request_id', $procurement->id)
+                ->whereNotNull('final_number')
+                ->whereRaw("TRIM(final_number) <> ''")
+                ->orderByDesc('is_selected')
+                ->orderByDesc('id')
+                ->first();
+        }
+
+        $resolvedFinalNumber = trim((string) ($comparison?->final_number ?? ''));
+
+        if (!$comparison || $resolvedFinalNumber === '') {
             return back()->with('error', 'Nomor Final PR belum diisi. Silakan input nomor terlebih dahulu.');
         }
+
+        $comparison->update([
+            'final_number' => $resolvedFinalNumber,
+            'is_selected'  => 1,
+        ]);
 
         if ($comparison->status === 'pending_review_final') {
             $comparison->update([
                 'status' => 'pending_final_sign',
             ]);
 
-            $this->notifyUserFormatApproved($procurement, $comparison);
+            if (method_exists($this, 'notifyUserFormatApproved')) {
+                $this->notifyUserFormatApproved($procurement, $comparison);
+            }
 
             return back()->with('success', 'Format PR Final disetujui. Silakan cetak dan minta TTD Manajer.');
         }
 
         return back()->with('error', 'Gagal Approve. Status saat ini: "' . ($comparison->status ?? 'unknown') . '".');
     }
-
-    private function notifyUserFormatApproved(ProcurementRequest $procurement, $comparison): void
-    {
-        try {
-            $user = $procurement->user;
-            if (!$user || empty($user->phone_number)) {
-                return;
-            }
-
-            $wa = new WhatsAppService();
-            $prNo = $comparison->final_number ?? $procurement->no;
-            $winnerVendor = $procurement->winnerVendor;
-
-            $pesan = "Halo *{$user->name}*,\n\n";
-            $pesan .= "Format *PR Final* Anda telah disetujui.\n\n";
-            $pesan .= "No PR Final: `{$prNo}`\n";
-            if ($winnerVendor) {
-                $pesan .= "Vendor terpilih: *{$winnerVendor->vendor_name}*\n";
-                $pesan .= "Harga: *Rp " . number_format((float) $winnerVendor->total_price, 0, ',', '.') . "*\n";
-            }
-            $pesan .= "Status: *Menunggu TTD Manajer*\n\n";
-            $pesan .= "Silakan ambil dokumen fisiknya di Admin untuk ditandatangani Manajer.";
-
-            $wa->send($user->phone_number, $pesan);
-        } catch (Throwable $e) {
-            Log::warning('WhatsApp notify user (Format Approved) failed for PR #' . $procurement->id . ': ' . $e->getMessage());
-        }
-    }
-
-    public function validateFinalSignature(ProcurementRequest $procurement)
-    {
-        $comparison = $procurement->finalComparison;
-
-        if (!$comparison || $comparison->status !== 'pending_final_sign') {
-            return back()->with('error', 'Status tidak valid untuk validasi TTD Final.');
-        }
-
-        $comparison->update([
-            'status' => 'final_approved',
-        ]);
-
-        $this->notifyUserFinalApproved($procurement, $comparison);
-
-        return back()->with('success', 'TTD Final berhasil divalidasi. Anda sekarang bisa membuat PO.');
-    }
-
+    
     private function notifyUserFinalApproved(ProcurementRequest $procurement, $comparison): void
     {
         try {
