@@ -3,14 +3,45 @@
 @section('title', 'Edit Procurement Request')
 @section('page-title', 'Edit Procurement Request')
 
-@section('content')
-<div class="max-w-4xl mx-auto space-y-6 pb-12 pt-6 px-4">
+@php
+    $signerList = collect($signers ?? []);
+    $approvalChainFields = [
+        ['name' => 'pic_name',         'label' => 'PIC'],
+        ['name' => 'ops_manager_name', 'label' => 'Ops Manager'],
+        ['name' => 'fem_manager_name', 'label' => 'FEM Manager'],
+        ['name' => 'coo_name',         'label' => 'COO'],
+    ];
 
-    {{-- ════════════════════════════════════════════════════════════════ --}}
-    {{-- ALERT CATATAN REVISI (Hanya muncul jika status = revision)       --}}
-    {{-- ════════════════════════════════════════════════════════════════ --}}
+    // Tentukan order type yang aktif
+    $activeOrderType = 'goods';
+    if ($procurementRequest->is_new_order) $activeOrderType = 'new_order';
+    elseif ($procurementRequest->is_repeat_order) $activeOrderType = 'repeat_order';
+    elseif ($procurementRequest->is_services) $activeOrderType = 'services';
+@endphp
+
+@section('content')
+<div class="max-w-5xl mx-auto pb-24">
+
+    {{-- PAGE HEADER --}}
+    <div class="flex items-start justify-between gap-4 mb-5">
+        <div>
+            <div class="flex items-center gap-2 flex-wrap">
+                <h1 class="text-lg font-semibold text-gray-900 dark:text-white">
+                    Edit Procurement Request
+                </h1>
+                <span class="text-[11px] font-medium px-2 py-0.5 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 font-mono">
+                    {{ $procurementRequest->no }}
+                </span>
+            </div>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                Review and update the details of your procurement request.
+            </p>
+        </div>
+    </div>
+
+    {{-- ✅ ALERT CATATAN REVISI (Hanya muncul jika status = revision) --}}
     @if($procurementRequest->status === 'revision')
-        <div class="bg-amber-50 dark:bg-amber-900/20 border-l-4 border-amber-500 p-4 rounded-r-xl shadow-sm">
+        <div class="mb-6 bg-amber-50 dark:bg-amber-900/20 border-l-4 border-amber-500 p-4 rounded-r-xl shadow-sm">
             <div class="flex items-start">
                 <div class="flex-shrink-0">
                     <svg class="h-5 w-5 text-amber-500" fill="currentColor" viewBox="0 0 20 20">
@@ -31,138 +62,426 @@
         </div>
     @endif
 
-    {{-- HEADER --}}
-    <div class="flex items-center justify-between">
-        <div class="flex items-center gap-3">
-            <a href="{{ route('procurement.show', $procurementRequest) }}" class="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-50 transition">
-                <i data-lucide="arrow-left" class="w-4 h-4"></i>
-            </a>
-            <div>
-                <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-white">Edit PR</h1>
-                <p class="text-sm text-gray-500 font-mono">{{ $procurementRequest->no }}</p>
+    {{-- ERROR ALERT --}}
+    @if ($errors->any())
+        <div class="mb-4 rounded-md border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-900/20 px-3.5 py-2.5">
+            <div class="flex items-start gap-2.5">
+                <svg class="h-4 w-4 flex-shrink-0 text-red-500 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.28 7.22a.75.75 0 00-1.06 1.06L8.94 10l-1.72 1.72a.75.75 0 101.06 1.06L10 11.06l1.72 1.72a.75.75 0 101.06-1.06L11.06 10l1.72-1.72a.75.75 0 00-1.06-1.06L10 8.94 8.28 7.22z" clip-rule="evenodd"/>
+                </svg>
+                <div class="text-xs">
+                    <p class="font-semibold text-red-800 dark:text-red-300">{{ $errors->count() }} validation {{ $errors->count() === 1 ? 'error' : 'errors' }}</p>
+                    <ul class="mt-1 list-disc list-inside space-y-0.5 text-red-700 dark:text-red-300/90">
+                        @foreach ($errors->all() as $error)
+                            <li>{{ $error }}</li>
+                        @endforeach
+                    </ul>
+                </div>
             </div>
         </div>
-    </div>
+    @endif
 
-    {{-- FORM EDIT --}}
-    <form action="{{ route('procurement.update', $procurementRequest) }}" method="POST" enctype="multipart/form-data" class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
+    {{-- ✅ FORM DENGAN ENCTYPE UNTUK UPLOAD GAMBAR --}}
+    <form method="POST" action="{{ route('procurement.update', $procurementRequest->id) }}" enctype="multipart/form-data" class="space-y-6">
         @csrf
         @method('PUT')
 
-        <div class="p-6 space-y-6">
-            {{-- BAGIAN 1: INFO UMUM --}}
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Request Date</label>
-                    <input type="date" name="date" value="{{ old('date', $procurementRequest->date->format('Y-m-d')) }}" required class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Division</label>
-                    <select name="department_id" required class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
-                        @foreach($departments as $dept)
-                            <option value="{{ $dept->id }}" {{ $procurementRequest->department_id == $dept->id ? 'selected' : '' }}>{{ $dept->name }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Request By</label>
-                    <input type="text" name="request_by" value="{{ old('request_by', $procurementRequest->request_by) }}" required class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Prepared By</label>
-                    <input type="text" name="prepared_by" value="{{ old('prepared_by', $procurementRequest->prepared_by) }}" required class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
-                </div>
-                <div class="sm:col-span-2">
-                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Description</label>
-                    <input type="text" name="description" value="{{ old('description', $procurementRequest->description) }}" required class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
-                </div>
+        {{-- =========================================================
+             SECTION 1 — GENERAL INFORMATION
+        ========================================================== --}}
+        <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
+            <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    General Information
+                </h2>
             </div>
 
-            <hr class="border-gray-200 dark:border-gray-700">
+            <div class="p-5 space-y-4">
+                {{-- Row 1: no + date --}}
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                    <div class="sm:col-span-7">
+                        <label for="no" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                            Reference No.
+                            @if(auth()->user()->hasAnyRole(['Super Admin', 'Admin']))
+                                <span class="text-red-500">*</span>
+                            @endif
+                        </label>
 
-            {{-- BAGIAN 2: METODE & TYPE --}}
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Procurement Method</label>
-                    <select name="procurement_method" required class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
-                        <option value="po" {{ $procurementRequest->procurement_method === 'po' ? 'selected' : '' }}>Purchase Order (PO)</option>
-                        <option value="cash_advance" {{ $procurementRequest->procurement_method === 'cash_advance' ? 'selected' : '' }}>Cash Advance</option>
-                        <option value="reimbursement" {{ $procurementRequest->procurement_method === 'reimbursement' ? 'selected' : '' }}>Reimbursement</option>
-                    </select>
+                        @if(auth()->user()->hasAnyRole(['Super Admin', 'Admin']))
+                            <input type="text" id="no" name="no"
+                                   value="{{ old('no', $procurementRequest->no) }}" required
+                                   class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                        @else
+                            <input type="text" value="{{ $procurementRequest->no }}" disabled
+                                   class="w-full h-9 rounded-md border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 text-sm px-3 cursor-not-allowed">
+                            <p class="mt-1 text-[11px] text-gray-500">Nomor PR tidak dapat diubah.</p>
+                        @endif
+                    </div>
+                    <div class="sm:col-span-5">
+                        <label for="date" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                            Date <span class="text-red-500">*</span>
+                        </label>
+                        <input type="date" id="date" name="date"
+                               value="{{ old('date', $procurementRequest->date->format('Y-m-d')) }}" required
+                               class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                    </div>
                 </div>
-                <div>
-                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Order Type</label>
-                    <select name="order_type" class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
-                        <option value="new_order" {{ $procurementRequest->is_new_order ? 'selected' : '' }}>New Order</option>
-                        <option value="repeat_order" {{ $procurementRequest->is_repeat_order ? 'selected' : '' }}>Repeat Order</option>
-                        <option value="goods" {{ $procurementRequest->is_goods ? 'selected' : '' }}>Goods</option>
-                        <option value="services" {{ $procurementRequest->is_services ? 'selected' : '' }}>Services</option>
-                    </select>
-                </div>
-            </div>
 
-            <hr class="border-gray-200 dark:border-gray-700">
+                {{-- Row 2: request_by + department + prepared_by --}}
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                    <div class="sm:col-span-4">
+                        <label for="request_by" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                            Request By <span class="text-red-500">*</span>
+                        </label>
+                        <input type="text" id="request_by" name="request_by"
+                               value="{{ old('request_by', $procurementRequest->request_by) }}" required
+                               class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                    </div>
+                    <div class="sm:col-span-4">
+                        <label for="department_id" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                            Division / Department <span class="text-red-500">*</span>
+                        </label>
+                        <select name="department_id" id="department_id" required
+                                class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none @error('department_id') border-red-500 @enderror">
+                            @foreach($departments as $dept)
+                                <option value="{{ $dept->id }}" {{ old('department_id', $procurementRequest->department_id) == $dept->id ? 'selected' : '' }}>
+                                    {{ $dept->name }} ({{ $dept->code ?? '-' }})
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('department_id')
+                            <p class="mt-1 text-[11px] text-red-500">{{ $message }}</p>
+                        @enderror
+                    </div>
+                    <div class="sm:col-span-4">
+                        <label for="prepared_by" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                            Prepared By <span class="text-red-500">*</span>
+                        </label>
+                        <input type="text" id="prepared_by" name="prepared_by"
+                               value="{{ old('prepared_by', $procurementRequest->prepared_by) }}" required
+                               class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                    </div>
+                </div>
 
-            {{-- BAGIAN 3: JUSTIFIKASI --}}
-            <div class="space-y-4">
+                {{-- Row 3: description --}}
                 <div>
-                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Background</label>
-                    <textarea name="background" rows="3" class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">{{ old('background', $procurementRequest->background) }}</textarea>
+                    <label for="description" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                        Description <span class="text-red-500">*</span>
+                    </label>
+                    <input type="text" id="description" name="description"
+                           value="{{ old('description', $procurementRequest->description) }}" required
+                           placeholder="A short summary of this procurement request"
+                           class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
                 </div>
-                <div>
-                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Purpose</label>
-                    <textarea name="purpose" rows="3" class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">{{ old('purpose', $procurementRequest->purpose) }}</textarea>
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">Required Spec</label>
-                    <textarea name="required_spec" rows="3" class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">{{ old('required_spec', $procurementRequest->required_spec) }}</textarea>
-                </div>
-            </div>
 
-            {{-- BAGIAN 4: ITEMS (CONTOH LOOPING SEDERHANA) --}}
-            <hr class="border-gray-200 dark:border-gray-700">
-            <h3 class="text-sm font-bold text-gray-900 dark:text-white mb-2">Requested Items</h3>
-            
-            <div class="space-y-4">
-                @foreach($procurementRequest->items as $index => $item)
-                    <div class="p-4 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 relative">
-                        <input type="hidden" name="items[{{ $index }}][existing_picture]" value="{{ $item->picture }}">
-                        
-                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                            <div class="sm:col-span-5">
-                                <label class="block text-xs text-gray-500 mb-1">Item Name</label>
-                                <input type="text" name="items[{{ $index }}][item_name]" value="{{ $item->item_name }}" required class="w-full text-sm rounded-md border border-gray-300 px-2 py-1.5">
-                            </div>
-                            <div class="sm:col-span-4">
-                                <label class="block text-xs text-gray-500 mb-1">Note / Spec</label>
-                                <input type="text" name="items[{{ $index }}][item_requirement_note]" value="{{ $item->item_requirement_note }}" class="w-full text-sm rounded-md border border-gray-300 px-2 py-1.5">
-                            </div>
-                            <div class="sm:col-span-1">
-                                <label class="block text-xs text-gray-500 mb-1">Qty</label>
-                                <input type="number" step="0.01" name="items[{{ $index }}][quantity]" value="{{ $item->quantity }}" required class="w-full text-sm rounded-md border border-gray-300 px-2 py-1.5">
-                            </div>
-                            <div class="sm:col-span-2">
-                                <label class="block text-xs text-gray-500 mb-1">Unit</label>
-                                <input type="text" name="items[{{ $index }}][unit]" value="{{ $item->unit }}" class="w-full text-sm rounded-md border border-gray-300 px-2 py-1.5">
-                            </div>
-                        </div>
-                        
-                        <div class="mt-2 text-xs">
-                            <label class="block text-gray-500 mb-1">Replace Image (Optional)</label>
-                            <input type="file" name="items[{{ $index }}][picture]" class="text-xs">
+                {{-- Row 4: order type + procurement method --}}
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                    <div>
+                        <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                            Order Type <span class="text-red-500">*</span>
+                        </label>
+                        <div class="grid grid-cols-2 gap-2">
+                            @foreach ([
+                                'new_order'    => 'New Order',
+                                'repeat_order' => 'Repeat Order',
+                                'goods'        => 'Goods',
+                                'services'     => 'Services',
+                            ] as $value => $text)
+                                <label class="flex cursor-pointer items-center justify-center rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 transition hover:border-primary-400 has-[:checked]:border-primary-500 has-[:checked]:bg-primary-50 has-[:checked]:text-primary-700 dark:has-[:checked]:bg-primary-900/30 dark:has-[:checked]:text-primary-300">
+                                    <input type="radio" name="order_type" value="{{ $value }}"
+                                           {{ old('order_type', $activeOrderType) === $value ? 'checked' : '' }}
+                                           class="sr-only">
+                                    {{ $text }}
+                                </label>
+                            @endforeach
                         </div>
                     </div>
-                @endforeach
-            </div>
-        </div>
 
-        {{-- FOOTER BUTTONS --}}
-        <div class="px-6 py-4 bg-gray-50 dark:bg-gray-900/50 border-t border-gray-200 dark:border-gray-700 flex justify-end gap-3">
-            <a href="{{ route('procurement.show', $procurementRequest) }}" class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">Cancel</a>
-            <button type="submit" class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm flex items-center gap-2">
-                <i data-lucide="save" class="w-4 h-4"></i> Save & Resubmit
-            </button>
+                    <div>
+                        <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                            Procurement Method <span class="text-red-500">*</span>
+                        </label>
+                        <div class="grid grid-cols-1 gap-2">
+                            @foreach ([
+                                'po'            => 'Purchase Order (PO)',
+                                'cash_advance'  => 'Cash Advance',
+                                'reimbursement' => 'Reimbursement',
+                            ] as $value => $text)
+                                <label class="flex cursor-pointer items-center rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 transition hover:border-primary-400 has-[:checked]:border-primary-500 has-[:checked]:bg-primary-50 has-[:checked]:text-primary-700 dark:has-[:checked]:bg-primary-900/30 dark:has-[:checked]:text-primary-300">
+                                    <input type="radio" name="procurement_method" value="{{ $value }}"
+                                           {{ old('procurement_method', $procurementRequest->procurement_method) === $value ? 'checked' : '' }}
+                                           class="sr-only">
+                                    {{ $text }}
+                                </label>
+                            @endforeach
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        {{-- =========================================================
+             SECTION 2 — JUSTIFICATION
+        ========================================================== --}}
+        <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
+            <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    Justification
+                </h2>
+            </div>
+
+            <div class="p-5 space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label for="background" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Background</label>
+                        <textarea id="background" name="background" rows="3" placeholder="Why do you want to purchase this?"
+                                  class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('background', $procurementRequest->background) }}</textarea>
+                    </div>
+                    <div>
+                        <label for="purpose" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Purpose</label>
+                        <textarea id="purpose" name="purpose" rows="3" placeholder="What is the impact? What happens if not purchased?"
+                                  class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('purpose', $procurementRequest->purpose) }}</textarea>
+                    </div>
+                </div>
+
+                <div>
+                    <label for="required_spec" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Required Spec</label>
+                    <textarea id="required_spec" name="required_spec" rows="3" placeholder="Detailed specification and the reason behind it"
+                              class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('required_spec', $procurementRequest->required_spec) }}</textarea>
+                </div>
+
+                <div>
+                    <label for="vendor_suggestion" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Usulan Vendor / Link Referensi (Opsional)</label>
+                    <textarea id="vendor_suggestion" name="vendor_suggestion" rows="3" placeholder="Example: PT XYZ Indonesia, Monotaro, Link Link Shopee, etc."
+                              class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-y focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('vendor_suggestion', $procurementRequest->vendor_suggestion) }}</textarea>
+                </div>
+            </div>
+        </section>
+
+        {{-- =========================================================
+             SECTION 3 — ITEM REQUEST
+        ========================================================== --}}
+        <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
+            <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    Item Request
+                </h2>
+            </div>
+
+            <div class="p-5 space-y-4">
+                <div id="manualItemContainer" class="space-y-3">
+                    {{-- LOOPING DATA ITEM YANG SUDAH ADA --}}
+                    @foreach($procurementRequest->items as $index => $item)
+                        <div class="item-row grid grid-cols-12 gap-3 items-end p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30">
+                            
+                            <input type="hidden" name="items[{{ $index }}][existing_picture]" value="{{ $item->picture }}">
+
+                            <div class="col-span-12 sm:col-span-4">
+                                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Requested Item <span class="text-red-500">*</span></label>
+                                <input type="text" name="items[{{ $index }}][item_name]" value="{{ old('items.'.$index.'.item_name', $item->item_name) }}" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                            </div>
+                            <div class="col-span-12 sm:col-span-3">
+                                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Match Requirement?</label>
+                                <input type="text" name="items[{{ $index }}][item_requirement_note]" value="{{ old('items.'.$index.'.item_requirement_note', $item->item_requirement_note) }}" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                            </div>
+                            <div class="col-span-4 sm:col-span-1">
+                                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Qty <span class="text-red-500">*</span></label>
+                                <input type="number" min="0.01" step="any" name="items[{{ $index }}][quantity]" value="{{ old('items.'.$index.'.quantity', $item->quantity) }}" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                            </div>
+                            <div class="col-span-4 sm:col-span-1">
+                                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Unit</label>
+                                <input type="text" name="items[{{ $index }}][unit]" value="{{ old('items.'.$index.'.unit', $item->unit) }}" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                            </div>
+                            <div class="col-span-4 sm:col-span-3">
+                                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Replace Image (Opt)</label>
+                                <input type="file" name="items[{{ $index }}][picture]" accept="image/*" class="w-full h-9 text-xs text-gray-500 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 dark:file:bg-gray-700 dark:file:text-gray-300">
+                                @if($item->picture)
+                                    <p class="text-[10px] text-gray-500 mt-1">Current: <a href="{{ Storage::url($item->picture) }}" target="_blank" class="text-blue-500 underline">View</a></p>
+                                @endif
+                            </div>
+                            <div class="col-span-12 sm:col-span-12 flex justify-end mt-2 sm:mt-0">
+                                @if($loop->index > 0)
+                                    <button type="button" onclick="this.closest('.item-row').remove()" class="text-xs text-rose-500 hover:text-rose-700 font-medium flex items-center gap-1">
+                                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Hapus Item
+                                    </button>
+                                @endif
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+
+                <div class="pt-2">
+                    <button type="button" onclick="addManualItem()" class="inline-flex items-center gap-1.5 text-sm font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                        Add Another Item
+                    </button>
+                </div>
+
+                <div class="pt-4 border-t border-gray-100 dark:border-gray-700">
+                    <label for="target_purchase" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                        Target to Purchase
+                    </label>
+                    <textarea id="target_purchase" name="target_purchase" rows="2" placeholder="Consider the installation schedule"
+                              class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('target_purchase', $procurementRequest->target_purchase) }}</textarea>
+                </div>
+            </div>
+        </section>
+
+        {{-- =========================================================
+             SECTION 4 — APPROVAL CHAIN (MASTER SIGNERS)
+        ========================================================== --}}
+        <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
+            <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    Approval Chain
+                </h2>
+                <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+                    Select from Master Signers or type manually if needed.
+                </p>
+            </div>
+
+            <div class="p-5">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    @foreach ($approvalChainFields as $field)
+                        @php
+                            $fieldName = $field['name'];
+                            $currentVal = old($fieldName, $procurementRequest->$fieldName);
+                        @endphp
+                        <div class="space-y-1.5">
+                            <label for="{{ $fieldName }}" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
+                                {{ $field['label'] }}
+                            </label>
+
+                            <select id="{{ $fieldName }}_select"
+                                    onchange="syncApprovalSigner(this, '{{ $fieldName }}')"
+                                    class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                                <option value="">— Select Master Signer —</option>
+                                @foreach($signerList as $signer)
+                                    @php
+                                        $signerName = $signer->name ?? '';
+                                        $signerTitle = $signer->position ?? $signer->title ?? $signer->role ?? '';
+                                        $signerLabel = $signerName . ($signerTitle ? ' — ' . $signerTitle : '');
+                                    @endphp
+                                    @if($signerName !== '')
+                                        <option value="{{ $signerName }}" {{ $currentVal === $signerName ? 'selected' : '' }}>
+                                            {{ $signerLabel }}
+                                        </option>
+                                    @endif
+                                @endforeach
+                            </select>
+
+                            <input type="text"
+                                   id="{{ $fieldName }}"
+                                   name="{{ $fieldName }}"
+                                   value="{{ $currentVal }}"
+                                   placeholder="Type {{ $field['label'] }} name..."
+                                   class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        </section>
+
+        {{-- STICKY ACTION BAR --}}
+        <div class="sticky bottom-4 z-10">
+            <div class="flex items-center justify-between gap-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-800/95 backdrop-blur px-4 py-2.5 shadow-lg">
+                <p class="hidden sm:block text-xs text-gray-500 dark:text-gray-400">
+                    Please verify all data is correct before updating.
+                </p>
+                <div class="flex items-center gap-2 w-full sm:w-auto">
+                    <a href="{{ route('procurement.show', $procurementRequest->id) }}"
+                       class="flex-1 sm:flex-none inline-flex items-center justify-center h-9 px-3.5 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                        Cancel
+                    </a>
+                    <button type="submit"
+                            class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-md bg-primary-600 hover:bg-primary-700 text-sm font-semibold text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800 transition">
+                        <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+                        </svg>
+                        Update Request
+                    </button>
+                </div>
+            </div>
         </div>
     </form>
 </div>
 @endsection
+
+@push('scripts')
+<script>
+    // Index dimulai dari jumlah item yang sudah ada (agar tidak bentrok dengan ID input)
+    let manualItemIndex = {{ $procurementRequest->items->count() }};
+
+    function syncApprovalSigner(selectEl, targetInputId) {
+        const inputEl = document.getElementById(targetInputId);
+        if (!inputEl) return;
+
+        if (selectEl.value) {
+            inputEl.value = selectEl.value;
+        }
+    }
+
+    function initApprovalSignerSync() {
+        ['pic_name', 'ops_manager_name', 'fem_manager_name', 'coo_name'].forEach((fieldId) => {
+            const inputEl = document.getElementById(fieldId);
+            const selectEl = document.getElementById(`${fieldId}_select`);
+            if (!inputEl || !selectEl) return;
+
+            inputEl.addEventListener('input', function () {
+                const matched = Array.from(selectEl.options).some(
+                    (opt) => opt.value !== '' && opt.value === inputEl.value
+                );
+                if (!matched) {
+                    selectEl.value = '';
+                }
+            });
+        });
+    }
+
+    function addManualItem() {
+        const container = document.getElementById('manualItemContainer');
+        if (!container) return;
+
+        const newRow = document.createElement('div');
+        newRow.className = 'item-row grid grid-cols-12 gap-3 items-end p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30 mt-3';
+
+        newRow.innerHTML = `
+            <div class="col-span-12 sm:col-span-4">
+                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Requested Item <span class="text-red-500">*</span></label>
+                <input type="text" name="items[\${manualItemIndex}][item_name]" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+            </div>
+            <div class="col-span-12 sm:col-span-3">
+                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Match Requirement?</label>
+                <input type="text" name="items[\${manualItemIndex}][item_requirement_note]" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+            </div>
+            <div class="col-span-4 sm:col-span-1">
+                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Qty <span class="text-red-500">*</span></label>
+                <input type="number" min="0.01" step="any" name="items[\${manualItemIndex}][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+            </div>
+            <div class="col-span-4 sm:col-span-1">
+                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Unit</label>
+                <input type="text" name="items[\${manualItemIndex}][unit]" value="Pcs" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+            </div>
+            <div class="col-span-4 sm:col-span-3">
+                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Upload Image</label>
+                <input type="file" name="items[\${manualItemIndex}][picture]" accept="image/*" class="w-full h-9 text-xs text-gray-500 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 dark:file:bg-gray-700 dark:file:text-gray-300">
+            </div>
+            <div class="col-span-12 sm:col-span-12 flex justify-end mt-2 sm:mt-0">
+                <button type="button" onclick="this.closest('.item-row').remove()" class="text-xs text-rose-500 hover:text-rose-700 font-medium flex items-center gap-1">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                    Hapus Item
+                </button>
+            </div>
+        `;
+
+        container.appendChild(newRow);
+        manualItemIndex++;
+        
+        if (window.lucide) lucide.createIcons();
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        initApprovalSignerSync();
+    });
+</script>
+@endpush
