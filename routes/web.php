@@ -206,21 +206,25 @@ Route::middleware(['auth'])->group(function () {
         Route::patch('/{procurementRequest}/approve-all-signatures', [ProcurementRequestController::class, 'approveAllSignatures'])
             ->name('approve-all-signatures');
 
+        // ✅ UBAH MENJADI Super Admin|Admin
         Route::patch('/{procurementRequest}/validate-signature', [ProcurementRequestController::class, 'validateSignature'])
             ->name('validate-signature')
-            ->middleware('role:Super Admin');
+            ->middleware('role:Super Admin|Admin');
 
+        // ✅ UBAH MENJADI Super Admin|Admin
         Route::patch('/{procurementRequest}/approve-final-format', [VendorComparisonController::class, 'approveFinalFormat'])
             ->name('approve-final-format')
-            ->middleware('role:Super Admin');
+            ->middleware('role:Super Admin|Admin');
 
+        // ✅ UBAH MENJADI Super Admin|Admin
         Route::patch('/{procurementRequest}/validate-final-signature', [VendorComparisonController::class, 'validateFinalSignature'])
             ->name('validate-final-signature')
-            ->middleware('role:Super Admin');
+            ->middleware('role:Super Admin|Admin');
 
+        // ✅ UBAH MENJADI Super Admin|Admin
         Route::patch('/{procurementRequest}/status', [ProcurementRequestController::class, 'updateStatus'])
             ->name('status')
-            ->middleware('role:Super Admin');
+            ->middleware('role:Super Admin|Admin');
 
         Route::get('/purchases',                       [PurchaseController::class, 'index'])->name('purchases.index');
         Route::get('/purchases/{purchase}',            [PurchaseController::class, 'show'])->name('purchases.show');
