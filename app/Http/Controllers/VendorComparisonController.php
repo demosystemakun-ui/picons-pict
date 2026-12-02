@@ -111,33 +111,32 @@ class VendorComparisonController extends Controller
     }
 
     private function generateFinalNumber(ProcurementRequest $procurement): string
-    {
-        $bulanRomawi = $this->getRomawi((int) date('n'));
-        $tahun       = date('Y');
+{
+    $bulanRomawi = $this->getRomawi((int) date('n'));
+    $tahun       = date('Y');
 
-        $rawCode = $procurement->no
-            ? preg_replace('/^[0-9]+\/PR\//', '', $procurement->no)
-            : 'OPS/PICT';
+    $rawCode = $procurement->no
+        ? preg_replace('/^[0-9]+\/PR\//', '', $procurement->no)
+        : 'OPS/PICT';
 
-        $prCode = preg_replace('/-(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)-\d{4}$/i', '', (string) $rawCode) ?: 'OPS/PICT';
+    $prCode = preg_replace('/-(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)-\d{4}$/i', '', (string) $rawCode) ?: 'OPS/PICT';
 
-        $lastFinal = ProcurementComparison::whereNotNull('final_number')
-            ->where('final_number', 'like', "%/PR/{$prCode}-%")
-            ->orderBy('id', 'desc')
-            ->first();
+    $lastFinal = ProcurementComparison::whereNotNull('final_number')
+        ->where('final_number', 'like', "%/PR/{$prCode}-%")
+        ->orderBy('id', 'desc')
+        ->first();
 
-        if ($lastFinal && $lastFinal->final_number) {
-            $lastNumber = (int) substr($lastFinal->final_number, 0, 2);
-            $nextNumber = $lastNumber + 1;
-        } else {
-            $nextNumber = 1;
-        }
-
-        $formattedNumber = str_pad((string) $nextNumber, 2, '0', STR_PAD_LEFT);
-
-        return $formattedNumber . '/PR/' . $prCode . '-' . $bulanRomawi . '-' . $tahun;
+    if ($lastFinal && $lastFinal->final_number) {
+        $lastNumber = (int) substr($lastFinal->final_number, 0, 2);
+        $nextNumber = $lastNumber + 1;
+    } else {
+        $nextNumber = 1;
     }
 
+    $formattedNumber = str_pad((string) $nextNumber, 2, '0', STR_PAD_LEFT);
+
+    return $formattedNumber . '/PR/' . $prCode . '-' . $bulanRomawi . '-' . $tahun;
+}
     public function storeFinalPr(Request $request, ProcurementRequest $procurement)
     {
         $user = auth()->user();
@@ -352,7 +351,7 @@ class VendorComparisonController extends Controller
         return back()->with('success', 'Nomor Final PR berhasil diperbarui menjadi ' . $fullNumber);
     }
 
-    public function approveFinalFormat(ProcurementRequest $procurement)
+   public function approveFinalFormat(ProcurementRequest $procurement)
     {
         $comparison = $procurement->finalComparison;
 
@@ -371,20 +370,22 @@ class VendorComparisonController extends Controller
             return back()->with('error', 'Nomor Final PR belum diisi. Silakan input nomor terlebih dahulu.');
         }
 
-        $comparison->update([
+        // Pastikan final_number konsisten & is_selected aktif
+        $updateData = [
             'final_number' => $resolvedFinalNumber,
             'is_selected'  => 1,
-        ]);
+        ];
 
         if ($comparison->status === 'pending_review_final') {
-            $comparison->update([
-                'status' => 'pending_final_sign',
-            ]);
+            $updateData['status'] = 'pending_final_sign';
+            $comparison->update($updateData);
 
             $this->notifyUserFormatApproved($procurement, $comparison);
 
             return back()->with('success', 'Format PR Final disetujui. Silakan cetak dan minta TTD Manajer.');
         }
+
+        $comparison->update($updateData);
 
         return back()->with('error', 'Gagal Approve. Status saat ini: "' . ($comparison->status ?? 'unknown') . '".');
     }
@@ -639,6 +640,7 @@ class VendorComparisonController extends Controller
                 $groupedVendors[$vendorKey]['tax_ppn']          += (float) ($item['tax_ppn'] ?? 0);
             }
 
+            // TAHAP 1: seleksi 1 opsi produk terbaik per jenis/kategori produk dengan SAW
             foreach ($groupedVendors as $vendorKey => &$vData) {
                 $selectedItems = $this->selectBestItemsPerCategoryWithSaw($procurement, $vData['raw_items']);
 
@@ -675,6 +677,7 @@ class VendorComparisonController extends Controller
             }
             unset($vData);
 
+            // Evaluasi status SAW per kandidat agar yang tidak lolos tidak ikut tercentang
             $recommendedNames = [];
             $rejectedNames    = [];
 
@@ -863,6 +866,7 @@ class VendorComparisonController extends Controller
                 }
             }
 
+            // TAHAP 2: evaluasi pemenang antarvendor berdasarkan total_price termurah (tie-breaker: saw_score tertinggi)
             $this->autoPickWinner($procurement);
 
             DB::commit();

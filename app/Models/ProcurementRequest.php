@@ -77,9 +77,9 @@ class ProcurementRequest extends Model
     }
 
     public function attachments()
-    {
-        return $this->hasMany(ProcurementComparisonAttachment::class)->orderBy('sort_order');
-    }
+{
+    return $this->hasMany(ProcurementComparisonAttachment::class)->orderBy('sort_order');
+}
 
     public function vendors()
     {
@@ -97,14 +97,11 @@ class ProcurementRequest extends Model
      */
     public function finalComparison()
     {
-        return $this->hasOne(ProcurementComparison::class, 'procurement_request_id')
-            ->whereNotNull('final_number')
-            ->whereRaw("TRIM(final_number) <> ''")
-            ->orderByDesc('is_selected')
-            ->orderByDesc('id');
+        return $this->hasOne(ProcurementComparison::class)
+                    ->whereNotNull('final_number');
     }
 
-    public function user()
+    public function user() 
     {
         return $this->belongsTo(\App\Models\User::class, 'user_id');
     }
@@ -124,12 +121,13 @@ class ProcurementRequest extends Model
     ═══════════════════════════════════════════════════════════════ */
     protected static function booted()
     {
-        static::saving(function ($model) {$activeType = collect([
+        static::saving(function ($model) {
+            $activeType = collect([
                 'is_new_order'    => $model->is_new_order,
                 'is_repeat_order' => $model->is_repeat_order,
                 'is_goods'        => $model->is_goods,
                 'is_services'     => $model->is_services,
-            ])->search(fn ($value) =>$value === true || $value === 1 \vert{}\vert{}$value === '1');
+            ])->search(fn ($value) => $value === true || $value === 1 || $value === '1');
 
             $model->is_new_order    = false;
             $model->is_repeat_order = false;
@@ -146,7 +144,7 @@ class ProcurementRequest extends Model
        HELPERS
     ═══════════════════════════════════════════════════════════════ */
 
-    public static function generateNumber(string $division = 'OPS', string$prefix = 'PICT'): string
+    public static function generateNumber(string $division = 'OPS', string $prefix = 'PICT'): string
     {
         $romans = [
             1  => 'I',   2  => 'II',  3  => 'III', 4  => 'IV',
@@ -155,7 +153,8 @@ class ProcurementRequest extends Model
         ];
 
         $currentMonth = (int) now()->format('n');
-        $monthRoman   =$romans[$currentMonth] ?? 'I';$year         = now()->format('Y');
+        $monthRoman   = $romans[$currentMonth] ?? 'I';
+        $year         = now()->format('Y');
 
         return "/PR/{$division}/{$prefix}-{$monthRoman}-{$year}";
     }
@@ -174,8 +173,8 @@ class ProcurementRequest extends Model
         return $query->where('status', self::STATUS_APPROVED);
     }
 
-    public function scopeForDepartment($query,$departmentId)
+    public function scopeForDepartment($query, $departmentId)
     {
-        return $query->where('department_id',$departmentId);
+        return $query->where('department_id', $departmentId);
     }
 }
