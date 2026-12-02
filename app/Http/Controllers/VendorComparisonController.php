@@ -351,23 +351,41 @@ class VendorComparisonController extends Controller
         return back()->with('success', 'Nomor Final PR berhasil diperbarui menjadi ' . $fullNumber);
     }
 
-    public function approveFinalFormat(ProcurementRequest $procurement)
+   public function approveFinalFormat(ProcurementRequest $procurement)
     {
         $comparison = $procurement->finalComparison;
 
-        if (!$comparison || !$comparison->final_number) {
+        if (!$comparison || trim((string) $comparison->final_number) === '') {
+            $comparison = ProcurementComparison::where('procurement_request_id', $procurement->id)
+                ->whereNotNull('final_number')
+                ->whereRaw("TRIM(final_number) <> ''")
+                ->orderByDesc('is_selected')
+                ->orderByDesc('id')
+                ->first();
+        }
+
+        $resolvedFinalNumber = trim((string) ($comparison?->final_number ?? ''));
+
+        if (!$comparison || $resolvedFinalNumber === '') {
             return back()->with('error', 'Nomor Final PR belum diisi. Silakan input nomor terlebih dahulu.');
         }
 
+        // Pastikan final_number konsisten & is_selected aktif
+        $updateData = [
+            'final_number' => $resolvedFinalNumber,
+            'is_selected'  => 1,
+        ];
+
         if ($comparison->status === 'pending_review_final') {
-            $comparison->update([
-                'status' => 'pending_final_sign',
-            ]);
+            $updateData['status'] = 'pending_final_sign';
+            $comparison->update($updateData);
 
             $this->notifyUserFormatApproved($procurement, $comparison);
 
             return back()->with('success', 'Format PR Final disetujui. Silakan cetak dan minta TTD Manajer.');
         }
+
+        $comparison->update($updateData);
 
         return back()->with('error', 'Gagal Approve. Status saat ini: "' . ($comparison->status ?? 'unknown') . '".');
     }
