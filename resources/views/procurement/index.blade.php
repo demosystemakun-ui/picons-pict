@@ -76,6 +76,7 @@
                             $currStatus = $r->status ?? 'pending';
                             $isAllSigned = $r->is_pic_approved && $r->is_ops_approved && $r->is_fem_approved && $r->is_coo_approved;
                             $isAdmin = auth()->user()->hasAnyRole(['Super Admin', 'Admin']);
+                            $isOwner = auth()->id() === $r->user_id;
 
                             $displayStatus = $currStatus;
                             if ($currStatus === 'approved' && $isAllSigned) {
@@ -172,8 +173,13 @@
                             <td class="px-4 py-3 text-center font-medium text-gray-900 dark:text-white">{{ $r->quantity + 0 }}</td>
 
                             <td class="px-4 py-3 text-center">
-                                <span class="inline-flex items-center px-2.5 py-1 rounded-md border text-xs font-semibold {{ $statusColors[$displayStatus] ?? $statusColors['pending'] }}">
+                                {{-- ✅ TOOLTIP UNTUK CATATAN REVISI --}}
+                                <span class="inline-flex items-center px-2.5 py-1 rounded-md border text-xs font-semibold cursor-help {{ $statusColors[$displayStatus] ?? $statusColors['pending'] }}"
+                                      @if($currStatus === 'revision' && $r->review_notes) title="Catatan Revisi: {{ $r->review_notes }}" @endif>
                                     {{ $statusLabel }}
+                                    @if($currStatus === 'revision')
+                                        <i data-lucide="info" class="w-3 h-3 ml-1"></i>
+                                    @endif
                                 </span>
                             </td>
 
@@ -219,10 +225,17 @@
                                     {{-- ═══ TOMBOL AKSI STANDAR (TAB ALL PR & TAHAP 1) ═══ --}}
                                     @else
 
-                                        {{-- Aksi Utama: View Details --}}
-                                        <a href="{{ route('procurement.show', $r) }}" class="p-1.5 text-gray-400 hover:text-slate-900 dark:hover:text-white rounded transition" title="View Details">
-                                            <i data-lucide="eye" class="w-4 h-4"></i>
-                                        </a>
+                                        {{-- ✅ TOMBOL KHUSUS REVISI UNTUK PIC --}}
+                                        @if($currStatus === 'revision' && $isOwner)
+                                            <a href="{{ route('procurement.edit', $r) }}" class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-md bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition animate-pulse" title="Perbaiki Data Sesuai Catatan Admin">
+                                                <i data-lucide="edit" class="w-3.5 h-3.5"></i> Fix Revision
+                                            </a>
+                                        @else
+                                            {{-- Aksi Utama: View Details --}}
+                                            <a href="{{ route('procurement.show', $r) }}" class="p-1.5 text-gray-400 hover:text-slate-900 dark:hover:text-white rounded transition" title="View Details">
+                                                <i data-lucide="eye" class="w-4 h-4"></i>
+                                            </a>
+                                        @endif
 
                                         {{-- Aksi Cepat: Approve (Hanya Admin) --}}
                                         @if($currStatus === 'pending' && $isAdmin)
