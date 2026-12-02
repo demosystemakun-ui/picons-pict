@@ -53,6 +53,9 @@
 
     $isFinalStage = in_array($currStatus, ['processed', 'final_approved', 'received', 'completed']);
     $isDraftNumber = str_starts_with($procurementRequest->no, 'DRAFT-');
+    
+    // ✅ Tambahkan variabel method untuk mempermudah pengecekan
+    $method = $procurementRequest->procurement_method ?? 'po';
 @endphp
 
 @section('content')
@@ -115,8 +118,6 @@
                     @endif
                 @endif
 
-                {{-- TOMBOL RESUBMIT DIHAPUS DARI SINI KARENA PIC MELAKUKANNYA VIA EDIT --}}
-
                 @if($currStatus === 'approved' && $isAllSigned)
                     <a href="{{ route('procurement.comparisons.index', $procurementRequest) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">
                         <i data-lucide="git-compare" class="w-3.5 h-3.5"></i> Select Vendor & Comparison
@@ -146,12 +147,20 @@
                 @endif
             @endif
 
-            @if($canCreateCA && (in_array($currStatus, ['processed', 'pending_review_final', 'pending_final_sign', 'final_approved', 'received']) || ($currStatus === 'approved' && $isAllSigned)))
+            {{-- ✅ PERBAIKAN: Tombol Cash Advance & Liquidation HANYA muncul jika method = 'cash_advance' --}}
+            @if($canCreateCA && $method === 'cash_advance' && (in_array($currStatus, ['processed', 'pending_review_final', 'pending_final_sign', 'final_approved', 'received']) || ($currStatus === 'approved' && $isAllSigned)))
                 <a href="{{ route('cash-advances.create', ['procurement_request_id' => $procurementRequest->id]) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-purple-200 dark:border-purple-800/60 bg-purple-50 dark:bg-purple-900/20 text-purple-700 dark:text-purple-300 hover:bg-purple-100 transition">
                     <i data-lucide="banknote" class="w-3.5 h-3.5"></i> Cash Advance
                 </a>
                 <a href="{{ route('liquidations.create', ['procurement_request_id' => $procurementRequest->id]) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition">
                     <i data-lucide="file-check-2" class="w-3.5 h-3.5"></i> Liquidation
+                </a>
+            @endif
+
+            {{-- ✅ BONUS: Tombol Reimbursement HANYA muncul jika method = 'reimbursement' (Jika Anda punya route-nya) --}}
+            @if($method === 'reimbursement' && ($currStatus === 'approved' && $isAllSigned))
+                 <a href="{{ route('reimbursement.create', ['procurement_request_id' => $procurementRequest->id]) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-teal-200 dark:border-teal-800/60 bg-teal-50 dark:bg-teal-900/20 text-teal-700 dark:text-teal-300 hover:bg-teal-100 transition">
+                    <i data-lucide="receipt" class="w-3.5 h-3.5"></i> Reimbursement
                 </a>
             @endif
 
