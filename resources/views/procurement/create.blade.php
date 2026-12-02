@@ -256,9 +256,9 @@
                         Usulan Vendor / Link Referensi (Opsional)
                     </label>
                     <textarea id="vendor_suggestion" name="vendor_suggestion" rows="3"
-                              placeholder="Contoh: Tokopedia (https://tokopedia.com/...), atau Monotaro"
+                              placeholder="Example: PT XYZ Indonesia, Monotaro, Link Link Shopee, etc."
                               class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-y focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('vendor_suggestion') }}</textarea>
-                    <p class="mt-1 text-[11px] text-gray-500">Anda bisa mengusulkan nama toko atau menempelkan link produk yang Anda temukan sebagai referensi untuk Admin.</p>
+                    <p class="mt-1 text-[11px] text-gray-500">You can suggest a store name or paste a product link you found as a reference for the Admin.</p>
                 </div>
             </div>
         </section>
