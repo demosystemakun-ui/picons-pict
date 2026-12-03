@@ -14,10 +14,12 @@
 
     $isPendingFinalReview = $statusPR2 === 'pending_review_final';
     $isPendingFinalSign   = $statusPR2 === 'pending_final_sign';
-    $isFinalApproved      = in_array($statusPR2, ['final_approved', 'received', 'completed']);
+    $isFinalApproved      = in_array($statusPR2, ['final_approved', 'received', 'completed'], true);
+    $isRevision           = in_array($statusPR2, ['revision'], true) || in_array($statusPR1, ['revision'], true);
+    $isRejected           = in_array($statusPR2, ['rejected'], true) || in_array($statusPR1, ['rejected'], true);
     $isProcessed          = $statusPR1 === 'processed';
 
-    $canShowInputForms = $statusPR1 === 'approved';
+    $canShowInputForms = in_array($statusPR1, ['approved', 'revision'], true);
     $isAdmin = auth()->user()?->hasAnyRole(['Super Admin', 'Admin']) ?? false;
 
     $rawPrSuffix = preg_replace('/^[0-9]+\/PR\//', '', trim((string) $procurement->no));
@@ -139,7 +141,7 @@
         </a>
     </div>
 
-    {{-- ═══ ALERTS ═══ --}}
+    {{-- ═══ ALERTS & DECISION NOTES ═══ --}}
     @if(session('success'))
         <div class="rounded-xl bg-emerald-50 border border-emerald-200 px-5 py-4 dark:bg-emerald-900/20 dark:border-emerald-800/60">
             <p class="text-sm font-medium text-emerald-800 dark:text-emerald-300">{{ session('success') }}</p>
@@ -148,6 +150,21 @@
     @if(session('error'))
         <div class="rounded-xl bg-rose-50 border border-rose-200 px-5 py-4 dark:bg-rose-900/20 dark:border-rose-800/60">
             <p class="text-sm font-medium text-rose-800 dark:text-rose-300">{{ session('error') }}</p>
+        </div>
+    @endif
+    @if($isRevision)
+        <div class="rounded-xl bg-amber-50 border border-amber-200 px-5 py-4 dark:bg-amber-900/20 dark:border-amber-800/60">
+            <p class="text-sm font-bold text-amber-800 dark:text-amber-300">Status Final PR: Perlu Revisi</p>
+            @if(!empty($procurement->review_notes))
+                <p class="text-sm text-amber-700 dark:text-amber-400 mt-1">Catatan: {{ $procurement->review_notes }}</p>
+            @endif
+        </div>
+    @elseif($isRejected)
+        <div class="rounded-xl bg-rose-50 border border-rose-200 px-5 py-4 dark:bg-rose-900/20 dark:border-rose-800/60">
+            <p class="text-sm font-bold text-rose-800 dark:text-rose-300">Status Final PR: Ditolak (Rejected)</p>
+            @if(!empty($procurement->review_notes))
+                <p class="text-sm text-rose-700 dark:text-rose-400 mt-1">Alasan Penolakan: {{ $procurement->review_notes }}</p>
+            @endif
         </div>
     @endif
     @if($errors->any())
@@ -463,7 +480,7 @@
                             <td class="px-4 py-4 text-center">
                                 @if($isSelected)
                                     <span class="rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">SAW Recommended</span>
-                                @elseif($statusPR1 === 'approved')
+                                @elseif(in_array($statusPR1, ['approved', 'revision'], true))
                                     <form action="{{ route('procurement.comparisons.select', [$procurement, $vendor]) }}" method="POST">
                                         @csrf @method('PATCH')
                                         <button type="submit" class="rounded-md px-2.5 py-1 text-xs font-semibold text-teal-600 hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-900/30">Select</button>
@@ -473,7 +490,7 @@
                                 @endif
                             </td>
                             <td class="px-4 py-4 text-right">
-                                @if($statusPR1 === 'approved')
+                                @if(in_array($statusPR1, ['approved', 'revision'], true))
                                     <button type="button"
                                             data-delete-url="{{ route('procurement.comparisons.destroy', [$procurement, $vendor]) }}"
                                             data-vendor-name="{{ $vendor->vendor_name }}"
@@ -723,6 +740,10 @@
                             Waiting for Final Signature
                         @elseif($isPendingFinalReview)
                             Waiting for Format Review
+                        @elseif($isRevision)
+                            Final PR Needs Revision
+                        @elseif($isRejected)
+                            Final PR Rejected
                         @else
                             Vendor Selected — Ready for Final PR
                         @endif
@@ -734,6 +755,10 @@
                             Please print the PDF, get the Manager's wet signature, then click Validate.
                         @elseif($isPendingFinalReview)
                             Input atau sesuaikan nomor Final PR lalu review format, kemudian klik Approve Format.
+                        @elseif($isRevision)
+                            Perbaiki data vendor atau Final PR sesuai catatan revisi, lalu lanjutkan ke Final PR.
+                        @elseif($isRejected)
+                            Dokumen Final PR telah ditolak.
                         @else
                             Please continue to create the Final PR Form.
                         @endif
@@ -829,7 +854,7 @@
                         <a href="{{ route('procurement.pdf.final', $procurement) }}" target="_blank" class="rounded-lg border border-teal-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30">
                             View Final PR PDF
                         </a>
-                    @else
+                    @elseif(!$isRejected)
                         <a href="{{ route('procurement.comparisons.final-pr.create', $procurement) }}"
                            class="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-indigo-600 to-purple-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:from-indigo-700 hover:to-purple-700 transition">
                             Save &amp; Continue to Final PR
