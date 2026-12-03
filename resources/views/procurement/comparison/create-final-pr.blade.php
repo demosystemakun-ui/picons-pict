@@ -374,9 +374,12 @@
 
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                         @foreach([
+                            ['name' => 'ops_mgr_name',        'label' => 'Ops. Manager',       'placeholder' => 'Cari / pilih Ops. Manager...'],
+                            ['name' => 'fem_mgr_name',        'label' => 'FEM. Manager',       'placeholder' => 'Cari / pilih FEM. Manager...'],
+                            ['name' => 'coo_name',            'label' => 'COO',                'placeholder' => 'Cari / pilih COO...'],
                             ['name' => 'accounting_mgr_name', 'label' => 'Accounting Manager', 'placeholder' => 'Cari / pilih Accounting Manager...'],
-                            ['name' => 'cfo_name', 'label' => 'CFO', 'placeholder' => 'Cari / pilih CFO...'],
-                            ['name' => 'ceo_name', 'label' => 'CEO', 'placeholder' => 'Cari / pilih CEO...'],
+                            ['name' => 'cfo_name',            'label' => 'CFO',                'placeholder' => 'Cari / pilih CFO...'],
+                            ['name' => 'ceo_name',            'label' => 'CEO',                'placeholder' => 'Cari / pilih CEO...'],
                         ] as $signerField)
                             @php
                                 $fieldName = $signerField['name'];
