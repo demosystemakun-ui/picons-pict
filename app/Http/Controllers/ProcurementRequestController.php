@@ -469,30 +469,81 @@ class ProcurementRequestController extends Controller
         return view('procurement.print', compact('procurement', 'isDraft'));
     }
 
-    public function printFinal(ProcurementRequest $procurementRequest)
+    private function buildFinalPrViewData(ProcurementRequest $procurementRequest): array
     {
-        $user = auth()->user();
-        if (!$this->canAccessProcurement($procurementRequest, $user)) {
-            abort(403, 'Unauthorized action.');
-        }
-
         $procurement = $this->mapToPrintData($procurementRequest);
+        $procurementRequest->load('vendors.items', 'winnerVendor.items', 'finalComparison', 'attachments.vendor');
 
-        $procurementRequest->load('vendors.items', 'winnerVendor', 'finalComparison', 'attachments.vendor');
-
-        $procurement['vendors'] = $procurementRequest->vendors()->get()->toArray();
+        $final  = $procurementRequest->finalComparison;
         $winner = $procurementRequest->winnerVendor;
-        $procurement['winner'] = $winner ? $winner->toArray() : null;
-        $procurement['attachments'] = $procurementRequest->attachments->toArray();
 
+        $procurement['no']          = ltrim((string) ($final?->final_number ?: $procurementRequest->no), '/');
+        $procurement['pr_awal_no']  = ltrim((string) ($procurementRequest->no ?? ''), '/');
+        $procurement['date']        = optional($final?->request_date ?? $procurementRequest->date)->format('d F Y');
+        $procurement['request_by']  = $final?->request_by ?: $procurementRequest->request_by;
+        $procurement['division']    = $final?->division ?: $procurementRequest->division;
+        $procurement['prepared_by'] = $final?->prepared_by ?: $procurementRequest->prepared_by;
+        $procurement['description'] = $final?->final_description ?: $procurementRequest->description;
+
+        $procurement['budget_type']         = $final?->budget_type ?? '';
+        $procurement['final_number']        = $final?->final_number ?? '';
+        $procurement['accounting_mgr_name'] = $final?->accounting_mgr_name ?? '';
+        $procurement['cfo_name']            = $final?->cfo_name ?? '';
+        $procurement['ceo_name']            = $final?->ceo_name ?? '';
+
+        $procurement['vendors'] = $procurementRequest->vendors()->orderBy('total_price')->get()->map(fn ($v) => [
+            'vendor_name'        => $v->vendor_name,
+            'marketplace'        => $v->marketplace,
+            'company_name'       => $v->company_name,
+            'payment_method'     => $v->payment_method,
+            'payment_bank'       => $v->payment_bank,
+            'estimated_delivery' => $v->estimated_delivery,
+            'subtotal'           => (float) $v->subtotal,
+            'shipping_cost'      => (float) $v->shipping_cost,
+            'discount_voucher'   => (float) $v->discount_voucher,
+            'tax_ppn'            => (float) $v->tax_ppn,
+            'total_before_tax'   => (float) $v->total_before_tax,
+            'total_price'        => (float) $v->total_price,
+            'tax_note'           => $v->tax_note,
+            'is_winner'          => (bool) $v->is_winner,
+            'items'              => $v->items->map(fn ($it) => [
+                'product_name' => $it->product_name,
+                'variant'      => $it->variant,
+                'sku'          => $it->sku,
+                'quantity'     => (float) $it->quantity,
+                'unit_price'   => (float) $it->unit_price,
+                'subtotal'     => (float) $it->subtotal,
+                'stock_status' => $it->stock_status,
+            ])->toArray(),
+        ])->toArray();
+
+        $procurement['winner'] = $winner ? [
+            'vendor_name'        => $winner->vendor_name,
+            'marketplace'        => $winner->marketplace,
+            'company_name'       => $winner->company_name,
+            'payment_method'     => $winner->payment_method,
+            'payment_bank'       => $winner->payment_bank,
+            'estimated_delivery' => $winner->estimated_delivery,
+            'subtotal'           => (float) $winner->subtotal,
+            'shipping_cost'      => (float) $winner->shipping_cost,
+            'discount_voucher'   => (float) $winner->discount_voucher,
+            'tax_ppn'            => (float) $winner->tax_ppn,
+            'total_before_tax'   => (float) $winner->total_before_tax,
+            'total_price'        => (float) $winner->total_price,
+            'tax_note'           => $winner->tax_note,
+            'items'              => $winner->items->map(fn ($it) => [
+                'product_name' => $it->product_name,
+                'variant'      => $it->variant,
+                'sku'          => $it->sku,
+                'quantity'     => (float) $it->quantity,
+                'unit_price'   => (float) $it->unit_price,
+                'subtotal'     => (float) $it->subtotal,
+                'stock_status' => $it->stock_status,
+            ])->toArray(),
+        ] : null;
+
+        $procurement['attachments']          = $procurementRequest->attachments->toArray();
         $procurement['reason_choose_vendor'] = $this->generateReasonText($procurementRequest);
-
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            $isDraft = true;
-        } else {
-            $statusPR2 = $procurementRequest->finalComparison?->status;
-            $isDraft = !in_array($statusPR2, ['final_approved', 'received', 'completed']);
-        }
 
         $procurement['signatures'] = [
             ['role' => 'Ops. MGR', 'name' => $procurementRequest->ops_manager_name, 'approved' => (bool) $procurementRequest->is_ops_approved],
@@ -501,10 +552,29 @@ class ProcurementRequestController extends Controller
         ];
 
         $procurement['bottom_signatures'] = [
-            ['role' => 'Accounting MGR', 'name' => $procurementRequest->finalComparison?->accounting_mgr_name, 'approved' => (bool) $procurementRequest->finalComparison?->is_accounting_approved],
-            ['role' => 'CFO',            'name' => $procurementRequest->finalComparison?->cfo_name,            'approved' => (bool) $procurementRequest->finalComparison?->is_cfo_approved],
-            ['role' => 'CEO',            'name' => $procurementRequest->finalComparison?->ceo_name,            'approved' => (bool) $procurementRequest->finalComparison?->is_ceo_approved],
+            ['role' => 'Accounting MGR', 'name' => $final?->accounting_mgr_name, 'approved' => (bool) $final?->is_accounting_approved],
+            ['role' => 'CFO',            'name' => $final?->cfo_name,            'approved' => (bool) $final?->is_cfo_approved],
+            ['role' => 'CEO',            'name' => $final?->ceo_name,            'approved' => (bool) $final?->is_ceo_approved],
         ];
+
+        return $procurement;
+    }
+
+    public function printFinal(ProcurementRequest $procurementRequest)
+    {
+        $user = auth()->user();
+        if (!$this->canAccessProcurement($procurementRequest, $user)) {
+            abort(403, 'Unauthorized action.');
+        }
+
+        $procurement = $this->buildFinalPrViewData($procurementRequest);
+
+        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
+            $isDraft = true;
+        } else {
+            $statusPR2 = $procurementRequest->finalComparison?->status;
+            $isDraft = !in_array($statusPR2, ['final_approved', 'received', 'completed']);
+        }
 
         return view('procurement.print-final', compact('procurement', 'isDraft'));
     }
@@ -553,61 +623,7 @@ class ProcurementRequestController extends Controller
             abort(403, 'Unauthorized action.');
         }
 
-        $procurement = $this->mapToPrintData($procurementRequest);
-
-        $procurementRequest->load('vendors.items', 'winnerVendor', 'finalComparison', 'attachments.vendor');
-
-        $procurement['vendors'] = $procurementRequest->vendors()->orderBy('total_price')->get()->map(fn ($v) => [
-            'vendor_name' => $v->vendor_name,
-            'marketplace' => $v->marketplace,
-            'company_name' => $v->company_name,
-            'payment_method' => $v->payment_method,
-            'payment_bank' => $v->payment_bank,
-            'estimated_delivery' => $v->estimated_delivery,
-            'subtotal' => $v->subtotal,
-            'shipping_cost' => $v->shipping_cost,
-            'discount_voucher' => $v->discount_voucher,
-            'tax_ppn' => $v->tax_ppn,
-            'total_before_tax' => $v->total_before_tax,
-            'total_price' => $v->total_price,
-            'tax_note' => $v->tax_note,
-            'is_winner' => $v->is_winner,
-            'items' => $v->items->map(fn ($it) => [
-                'product_name' => $it->product_name,
-                'variant' => $it->variant,
-                'sku' => $it->sku,
-                'quantity' => $it->quantity,
-                'unit_price' => $it->unit_price,
-                'subtotal' => $it->subtotal,
-                'stock_status' => $it->stock_status,
-            ])->toArray(),
-        ])->toArray();
-
-        $winner = $procurementRequest->winnerVendor;
-        $procurement['winner'] = $winner ? [
-            'vendor_name' => $winner->vendor_name,
-            'marketplace' => $winner->marketplace,
-            'company_name' => $winner->company_name,
-            'payment_method' => $winner->payment_method,
-            'payment_bank' => $winner->payment_bank,
-            'estimated_delivery' => $winner->estimated_delivery,
-            'subtotal' => $winner->subtotal,
-            'shipping_cost' => $winner->shipping_cost,
-            'discount_voucher' => $winner->discount_voucher,
-            'tax_ppn' => $winner->tax_ppn,
-            'total_before_tax' => $winner->total_before_tax,
-            'total_price' => $winner->total_price,
-            'tax_note' => $winner->tax_note,
-        ] : null;
-
-        $procurement['budget_type'] = $procurementRequest->finalComparison?->budget_type;
-        $procurement['accounting_mgr_name'] = $procurementRequest->finalComparison?->accounting_mgr_name;
-        $procurement['ceo_name'] = $procurementRequest->finalComparison?->ceo_name;
-        $procurement['cfo_name'] = $procurementRequest->finalComparison?->cfo_name;
-        $procurement['final_number'] = $procurementRequest->finalComparison?->final_number;
-        $procurement['attachments'] = $procurementRequest->attachments->toArray();
-
-        $procurement['reason_choose_vendor'] = $this->generateReasonText($procurementRequest);
+        $procurement = $this->buildFinalPrViewData($procurementRequest);
 
         if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
             $isDraft = true;
@@ -616,21 +632,9 @@ class ProcurementRequestController extends Controller
             $isDraft = !in_array($statusPR2, ['final_approved', 'received', 'completed']);
         }
 
-        $procurement['signatures'] = [
-            ['role' => 'Ops. MGR', 'name' => $procurementRequest->ops_manager_name, 'approved' => (bool) $procurementRequest->is_ops_approved],
-            ['role' => 'FEM. MGR', 'name' => $procurementRequest->fem_manager_name, 'approved' => (bool) $procurementRequest->is_fem_approved],
-            ['role' => 'COO',      'name' => $procurementRequest->coo_name,         'approved' => (bool) $procurementRequest->is_coo_approved],
-        ];
-
-        $procurement['bottom_signatures'] = [
-            ['role' => 'Accounting MGR', 'name' => $procurementRequest->finalComparison?->accounting_mgr_name, 'approved' => (bool) $procurementRequest->finalComparison?->is_accounting_approved],
-            ['role' => 'CFO',            'name' => $procurementRequest->finalComparison?->cfo_name,            'approved' => (bool) $procurementRequest->finalComparison?->is_cfo_approved],
-            ['role' => 'CEO',            'name' => $procurementRequest->finalComparison?->ceo_name,            'approved' => (bool) $procurementRequest->finalComparison?->is_ceo_approved],
-        ];
-
         $pdf = Pdf::loadView('procurement.pdf-final', compact('procurement', 'isDraft'))->setPaper('a4', 'portrait');
 
-        $cleanNo = preg_replace('/[^A-Za-z0-9_\-]/', '-', $procurementRequest->no);
+        $cleanNo = preg_replace('/[^A-Za-z0-9_\-]/', '-', $procurement['no'] ?? $procurementRequest->no);
         $filename = 'PR-FINAL-' . $cleanNo . '.pdf';
         $folder = 'procurement_documents/' . date('Y/m');
         $filePath = $folder . '/' . $filename;
