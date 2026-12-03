@@ -145,7 +145,7 @@ class ProcurementRequestController extends Controller
 
     public function store(Request $request)
     {
-        $user = auth()->user();
+        $user    = auth()->user();
         $isAdmin = $user->hasAnyRole(['Super Admin', 'Admin']);
 
         $rules = [
@@ -161,6 +161,7 @@ class ProcurementRequestController extends Controller
             'purpose' => 'nullable|string',
             'required_spec' => 'nullable|string',
             'vendor_suggestion' => 'nullable|string',
+            'target_purchase' => 'nullable|string',
             'pic_name' => 'nullable|string|max:255',
             'ops_manager_name' => 'nullable|string|max:255',
             'fem_manager_name' => 'nullable|string|max:255',
@@ -176,10 +177,13 @@ class ProcurementRequestController extends Controller
 
         if ($isAdmin) {
             $rules['no'] = [
-                'required', 'string',
+                'required',
+                'string',
+                'max:255',
                 function ($attribute, $value, $fail) {
-                    $existsInNo = ProcurementRequest::where('no', $value)->exists();
-                    $existsInFinal = ProcurementComparison::where('final_number', $value)->exists();
+                    $cleanValue = trim((string) $value);
+                    $existsInNo = ProcurementRequest::where('no', $cleanValue)->exists();
+                    $existsInFinal = ProcurementComparison::where('final_number', $cleanValue)->exists();
                     if ($existsInNo || $existsInFinal) {
                         $fail('Nomor PR ini sudah digunakan.');
                     }
@@ -205,7 +209,9 @@ class ProcurementRequestController extends Controller
             $validated['status'] = 'pending';
             $validated['source'] = $request->has('consumable_request_ids') ? 'consumable' : 'manual';
 
-            if (!$isAdmin || empty($validated['no'])) {
+            if ($isAdmin && !empty($validated['no'])) {
+                $validated['no'] = trim((string) $validated['no']);
+            } else {
                 $validated['no'] = 'DRAFT-' . date('Ymd') . '-' . str_pad(ProcurementRequest::whereDate('created_at', today())->count() + 1, 3, '0', STR_PAD_LEFT);
             }
 
@@ -259,11 +265,12 @@ class ProcurementRequestController extends Controller
             abort(403, 'Only Admin can edit PR number.');
         }
 
-        $fullNumber = $request->input('no_prefix') . '/PR/' . $request->input('no_suffix');
+        $fullNumber = trim((string) $request->input('no_prefix')) . '/PR/' . trim((string) $request->input('no_suffix'));
 
         $request->validate([
             'no_prefix' => [
-                'required', 'string',
+                'required',
+                'string',
                 function ($attribute, $value, $fail) use ($fullNumber, $procurementRequest) {
                     $existsInNo = ProcurementRequest::where('no', $fullNumber)->where('id', '!=', $procurementRequest->id)->exists();
                     $existsInFinal = ProcurementComparison::where('final_number', $fullNumber)->exists();
@@ -308,7 +315,10 @@ class ProcurementRequestController extends Controller
             abort(403, 'You do not have access to update this PR.');
         }
 
-        $validated = $request->validate([
+        $user    = auth()->user();
+        $isAdmin = $user->hasAnyRole(['Super Admin', 'Admin']);
+
+        $rules = [
             'date' => 'required|date',
             'department_id' => 'required|exists:departments,id',
             'requester_user_id' => 'nullable|exists:users,id',
@@ -321,6 +331,7 @@ class ProcurementRequestController extends Controller
             'purpose' => 'nullable|string',
             'required_spec' => 'nullable|string',
             'vendor_suggestion' => 'nullable|string',
+            'target_purchase' => 'nullable|string',
             'pic_name' => 'nullable|string|max:255',
             'ops_manager_name' => 'nullable|string|max:255',
             'fem_manager_name' => 'nullable|string|max:255',
@@ -332,7 +343,27 @@ class ProcurementRequestController extends Controller
             'items.*.unit' => 'nullable|string|max:50',
             'items.*.picture' => 'nullable|image|max:2048',
             'items.*.existing_picture' => 'nullable|string',
-        ]);
+        ];
+
+        if ($isAdmin) {
+            $rules['no'] = [
+                'required',
+                'string',
+                'max:255',
+                function ($attribute, $value, $fail) use ($procurementRequest) {
+                    $cleanValue = trim((string) $value);
+                    $existsInNo = ProcurementRequest::where('no', $cleanValue)
+                        ->where('id', '!=', $procurementRequest->id)
+                        ->exists();
+                    $existsInFinal = ProcurementComparison::where('final_number', $cleanValue)->exists();
+                    if ($existsInNo || $existsInFinal) {
+                        $fail('Nomor PR ini sudah digunakan.');
+                    }
+                },
+            ];
+        }
+
+        $validated = $request->validate($rules);
 
         DB::beginTransaction();
         try {
@@ -352,6 +383,12 @@ class ProcurementRequestController extends Controller
             $validated['is_repeat_order'] = ($orderType === 'repeat_order');
             $validated['is_goods'] = ($orderType === 'goods');
             $validated['is_services'] = ($orderType === 'services');
+
+            if ($isAdmin && isset($validated['no'])) {
+                $validated['no'] = trim((string) $validated['no']);
+            } else {
+                unset($validated['no']);
+            }
 
             $items = $validated['items'];
             unset($validated['requester_user_id'], $validated['order_type'], $validated['items']);
