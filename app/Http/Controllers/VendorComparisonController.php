@@ -103,11 +103,7 @@ class VendorComparisonController extends Controller
                 ->with('info', 'Final PR already exists and validated.');
         }
 
-        $relations = ['winnerVendor.items', 'department'];
-        if (method_exists($procurement, 'items')) {
-            $relations[] = 'items';
-        }
-        $procurement->load($relations);
+        $procurement->load(['winnerVendor.items', 'department']);
 
         $displayWinnerItems = $this->resolveDisplayWinnerItems($procurement);
         $suggestedFinalNumber = $this->generateFinalNumber($procurement);
@@ -137,38 +133,17 @@ class VendorComparisonController extends Controller
             return $winner->items;
         }
 
-        if (method_exists($procurement, 'items') && $procurement->items && $procurement->items->count() > 0) {
-            $prItems = $procurement->items;
-            $totalPrQty = max((float) $prItems->sum(fn ($i) => (float) ($i->quantity ?? $i->qty ?? 1)), 1.0);
-            $vendorSubtotal = (float) ($winner->subtotal ?? $winner->total_price ?? 0);
-
-            return $prItems->map(function ($prItem) use ($totalPrQty, $vendorSubtotal) {
-                $name = (string) ($prItem->item_name ?? $prItem->product_name ?? $prItem->name ?? 'Item');
-                $qty  = max((float) ($prItem->quantity ?? $prItem->qty ?? 1), 1.0);
-                $shareSubtotal = $vendorSubtotal > 0
-                    ? round(($qty / $totalPrQty) * $vendorSubtotal, 2)
-                    : ((float) ($prItem->unit_price ?? $prItem->price ?? 0) * $qty);
-                $unitPrice = $qty > 0 ? round($shareSubtotal / $qty, 2) : 0;
-
-                return (object) [
-                    'product_name' => $name,
-                    'variant'      => $prItem->variant ?? ($prItem->item_requirement_note ?? null),
-                    'quantity'     => $qty,
-                    'unit_price'   => $unitPrice,
-                    'subtotal'     => $shareSubtotal,
-                ];
-            });
-        }
-
-        if ($winner && (float) ($winner->subtotal ?? $winner->total_price ?? 0) > 0) {
-            $amount = (float) ($winner->subtotal ?? $winner->total_price);
-            return collect([(object) [
-                'product_name' => $procurement->description ?: ('Pembelian ' . $winner->vendor_name),
-                'variant'      => $winner->marketplace ?: 'Toko / Manual',
-                'quantity'     => 1,
-                'unit_price'   => $amount,
-                'subtotal'     => $amount,
-            ]]);
+        if ($winner) {
+            $amount = (float) ($winner->subtotal ?? $winner->total_price ?? 0);
+            if ($amount > 0) {
+                return collect([(object) [
+                    'product_name' => $winner->vendor_name ?: ($procurement->description ?: 'Pembelian Manual'),
+                    'variant'      => $winner->marketplace ?: 'Input Manual / Toko',
+                    'quantity'     => 1,
+                    'unit_price'   => $amount,
+                    'subtotal'     => $amount,
+                ]]);
+            }
         }
 
         return collect();
@@ -247,11 +222,7 @@ class VendorComparisonController extends Controller
 
         $validated = $request->validate($rules);
 
-        $relations = ['winnerVendor.items', 'department'];
-        if (method_exists($procurement, 'items')) {
-            $relations[] = 'items';
-        }
-        $procurement->load($relations);
+        $procurement->load(['winnerVendor.items', 'department']);
 
         DB::beginTransaction();
         try {

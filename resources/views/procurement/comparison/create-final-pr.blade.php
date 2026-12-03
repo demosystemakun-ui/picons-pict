@@ -15,32 +15,11 @@
         $itemsToShow = $displayWinnerItems;
     } elseif ($winner && $winner->items && $winner->items->count() > 0) {
         $itemsToShow = $winner->items;
-    } elseif (method_exists($procurement, 'items') && $procurement->items && $procurement->items->count() > 0) {
-        $prItems = $procurement->items;
-        $totalPrQty = max((float) $prItems->sum(fn ($i) => (float) ($i->quantity ?? $i->qty ?? 1)), 1.0);
-        $vendorSubtotal = (float) ($winner->subtotal ?? $winner->total_price ?? 0);
-
-        $itemsToShow = $prItems->map(function ($prItem) use ($totalPrQty, $vendorSubtotal) {
-            $name = (string) ($prItem->item_name ?? $prItem->product_name ?? $prItem->name ?? 'Item');
-            $qty  = max((float) ($prItem->quantity ?? $prItem->qty ?? 1), 1.0);
-            $shareSubtotal = $vendorSubtotal > 0
-                ? round(($qty / $totalPrQty) * $vendorSubtotal, 2)
-                : ((float) ($prItem->unit_price ?? $prItem->price ?? 0) * $qty);
-            $unitPrice = $qty > 0 ? round($shareSubtotal / $qty, 2) : 0;
-
-            return (object) [
-                'product_name' => $name,
-                'variant'      => $prItem->variant ?? ($prItem->item_requirement_note ?? null),
-                'quantity'     => $qty,
-                'unit_price'   => $unitPrice,
-                'subtotal'     => $shareSubtotal,
-            ];
-        });
     } elseif ($winner && (float) ($winner->subtotal ?? $winner->total_price ?? 0) > 0) {
         $amount = (float) ($winner->subtotal ?? $winner->total_price);
         $itemsToShow = collect([(object) [
-            'product_name' => $procurement->description ?: ('Pembelian ' . $winner->vendor_name),
-            'variant'      => $winner->marketplace ?: 'Toko / Manual',
+            'product_name' => $winner->vendor_name ?: ($procurement->description ?: 'Pembelian Manual'),
+            'variant'      => $winner->marketplace ?: 'Input Manual / Toko',
             'quantity'     => 1,
             'unit_price'   => $amount,
             'subtotal'     => $amount,
@@ -49,24 +28,22 @@
         $itemsToShow = collect();
     }
 
-    $signerCandidates = collect();
-    if (class_exists(\App\Models\User::class)) {
+    $resolvedSignerOptions = $signerOptions ?? [];
+    if (empty($resolvedSignerOptions) && class_exists(\App\Models\User::class)) {
         try {
-            $signerCandidates = \App\Models\User::query()
-                ->select('id', 'name', 'email')
+            $resolvedSignerOptions = \App\Models\User::query()
                 ->whereNotNull('name')
                 ->orderBy('name')
-                ->get()
-                ->map(fn ($u) => [
-                    'name' => trim((string) $u->name),
-                    'role' => 'Staff / Approver',
-                ]);
+                ->pluck('name')
+                ->map(fn ($name) => trim((string) $name))
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
         } catch (\Throwable $e) {
-            $signerCandidates = collect();
+            $resolvedSignerOptions = [];
         }
     }
-
-    $signerOptions = $signerCandidates->pluck('name')->filter()->unique()->values()->all();
 @endphp
 
 <div class="max-w-5xl mx-auto space-y-6 pb-12">
@@ -440,7 +417,7 @@
 
                                 <div id="{{ $dropdownId }}"
                                      class="hidden absolute z-30 mt-1 w-full max-h-52 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg py-1 text-sm">
-                                    @forelse($signerOptions as $optName)
+                                    @forelse($resolvedSignerOptions as $optName)
                                         <button type="button"
                                                 data-signer-option="{{ strtolower($optName) }}"
                                                 onclick="selectSignerOption('{{ $fieldName }}', @js($optName))"
@@ -465,7 +442,7 @@
         <section class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
             <header class="px-6 py-4 border-b border-gray-100 bg-gray-50/50">
                 <h2 class="text-sm font-semibold text-gray-900">Winner Items</h2>
-                <p class="text-xs text-gray-500">{{ $itemsToShow->count() }} item(s) — otomatis dari vendor pemenang / PR</p>
+                <p class="text-xs text-gray-500">{{ $itemsToShow->count() }} item(s) — otomatis dari vendor pemenang</p>
             </header>
 
             <div class="overflow-x-auto">
