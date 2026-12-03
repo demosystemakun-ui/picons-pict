@@ -730,7 +730,7 @@
             </div>
         @endif
 
-        @if($hasVendors && $procurement->winnerVendor)
+        @if($hasVendors)
             <footer class="px-6 py-5 border-t border-gray-100 dark:border-gray-700 bg-gradient-to-r from-teal-50/50 to-emerald-50/50 dark:from-teal-900/10 dark:to-emerald-900/10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
                 <div>
                     <div class="text-sm font-semibold text-gray-900 dark:text-white">
@@ -744,8 +744,10 @@
                             Final PR Needs Revision
                         @elseif($isRejected)
                             Final PR Rejected
-                        @else
+                        @elseif($procurement->winnerVendor)
                             Vendor Selected — Ready for Final PR
+                        @else
+                            Vendors Added — Ready for Final PR
                         @endif
                     </div>
                     <div class="text-xs text-gray-600 dark:text-gray-400">
@@ -1003,7 +1005,7 @@
             : 'Are you sure you want to delete this vendor?';
 
         modal?.classList.remove('hidden');
-        document.body.style.overflow = 'hidden';
+        document.body.style.overflow = '';
     }
 
     function closeDeleteVendorModal() {
