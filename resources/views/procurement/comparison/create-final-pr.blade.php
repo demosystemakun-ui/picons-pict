@@ -29,21 +29,6 @@
     }
 
     $resolvedSignerOptions = $signerOptions ?? [];
-    if (empty($resolvedSignerOptions) && class_exists(\App\Models\User::class)) {
-        try {
-            $resolvedSignerOptions = \App\Models\User::query()
-                ->whereNotNull('name')
-                ->orderBy('name')
-                ->pluck('name')
-                ->map(fn ($name) => trim((string) $name))
-                ->filter()
-                ->unique()
-                ->values()
-                ->all();
-        } catch (\Throwable $e) {
-            $resolvedSignerOptions = [];
-        }
-    }
 @endphp
 
 <div class="max-w-5xl mx-auto space-y-6 pb-12">
