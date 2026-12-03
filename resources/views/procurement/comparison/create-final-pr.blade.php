@@ -29,6 +29,12 @@
     }
 
     $resolvedSignerOptions = $signerOptions ?? [];
+
+    $existingFinalNo = $procurement->finalComparison?->final_number ?? null;
+    $defaultFinalNumber = old('final_number')
+        ?? ($existingFinalNo ?: ($suggestedFinalNumber ?? ('01/PR/' . preg_replace('/^[0-9]+\/PR\//', '', $procurement->no))));
+    $defaultPrefix = substr((string) $defaultFinalNumber, 0, 2);
+    $suffixPart = preg_replace('/^[0-9]+\/PR\//', '', (string) $defaultFinalNumber);
 @endphp
 
 <div class="max-w-5xl mx-auto space-y-6 pb-12">
@@ -300,13 +306,7 @@
                     </div>
                 </div>
 
-                {{-- BARIS 4: FINAL PR NUMBER --}}
-                @php
-                    $defaultFinalNumber = old('final_number')
-                        ?? ($suggestedFinalNumber ?? ('01/PR/' . preg_replace('/^[0-9]+\/PR\//', '', $procurement->no)));
-                    $defaultPrefix = substr($defaultFinalNumber, 0, 2);
-                    $suffixPart = preg_replace('/^[0-9]+\/PR\//', '', $defaultFinalNumber);
-                @endphp
+                {{-- BARIS 4: FINAL PR NUMBER (INPUT MANUAL + SARAN OTOMATIS) --}}
                 <div>
                     <label class="block text-xs font-semibold text-gray-700 mb-1.5">
                         Final PR Number
@@ -316,24 +316,33 @@
                     </label>
 
                     @if($isAdmin)
-                        <div class="flex items-center w-full rounded-lg border border-gray-300 bg-white focus-within:border-teal-500 focus-within:ring-1 focus-within:ring-teal-500 overflow-hidden @error('final_number') border-rose-400 @enderror">
-                            <input type="text" id="final_number_prefix"
-                                   value="{{ $defaultPrefix }}"
-                                   maxlength="2"
-                                   class="w-16 text-center border-none text-sm px-2 py-2 font-mono focus:ring-0 focus:outline-none"
-                                   oninput="updateFinalNumber()">
+                        <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+                            <div class="flex items-center sm:w-56 rounded-lg border border-gray-300 bg-white focus-within:border-teal-500 focus-within:ring-1 focus-within:ring-teal-500 overflow-hidden @error('final_number') border-rose-400 @enderror">
+                                <input type="text" id="final_number_prefix"
+                                       value="{{ $defaultPrefix }}"
+                                       maxlength="2"
+                                       class="w-14 text-center border-none text-sm px-2 py-2 font-mono focus:ring-0 focus:outline-none"
+                                       oninput="syncFinalNumberFromPrefix()">
+                                <span class="text-sm font-mono text-gray-500 bg-gray-50 px-2.5 py-2 border-l border-gray-200 truncate" id="final_number_suffix">/PR/{{ $suffixPart }}</span>
+                            </div>
 
-                            <span class="text-sm font-mono text-gray-500 bg-gray-50 px-3 py-2 border-l border-gray-200 w-full" id="final_number_suffix">/PR/{{ $suffixPart }}</span>
+                            <input type="text"
+                                   name="final_number"
+                                   id="final_number_full"
+                                   value="{{ $defaultFinalNumber }}"
+                                   maxlength="100"
+                                   placeholder="Input manual atau otomatis, mis. 04/PR/OPS/PICT-XII-2026"
+                                   class="flex-1 rounded-lg border border-gray-300 bg-white text-sm px-3 py-2 font-mono focus:border-teal-500 focus:ring-1 focus:ring-teal-500 @error('final_number') border-rose-400 @enderror"
+                                   oninput="syncPrefixFromFinalNumber()"
+                                   required>
                         </div>
 
-                        <input type="hidden" name="final_number" id="final_number_full" value="{{ $defaultFinalNumber }}">
-
-                        <p class="mt-1.5 text-xs text-gray-500">Isi 2 digit nomor urut di depan. Format bulan Romawi dan tahun otomatis mengikuti saran sistem.</p>
+                        <p class="mt-1.5 text-xs text-gray-500">Bisa diinput manual langsung di kolom nomor Final PR atau diubah 2 digit nomor urut di depan (saran otomatis: <span class="font-mono">{{ $suggestedFinalNumber }}</span>).</p>
                         @error('final_number')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                     @else
-                        <div class="flex items-center w-full rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/20 px-3 py-2">
+                        <div class="flex items-center w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
                             <svg class="w-4 h-4 text-amber-500 mr-2 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                            <span class="text-sm text-amber-700 dark:text-amber-300">Nomor Final PR akan diisi oleh Admin saat proses review.</span>
+                            <span class="text-sm text-amber-700">Nomor Final PR akan diisi oleh Admin saat proses review.</span>
                         </div>
                     @endif
                 </div>
@@ -616,19 +625,30 @@
         }
     });
 
-    function updateFinalNumber() {
+    function syncFinalNumberFromPrefix() {
         const prefixInput = document.getElementById('final_number_prefix');
-        const hiddenInput = document.getElementById('final_number_full');
+        const fullInput   = document.getElementById('final_number_full');
         const suffixEl    = document.getElementById('final_number_suffix');
 
-        if (!prefixInput || !hiddenInput || !suffixEl) return;
+        if (!prefixInput || !fullInput || !suffixEl) return;
 
         let prefix = prefixInput.value.replace(/\D/g, '');
         if (prefix.length > 2) prefix = prefix.slice(0, 2);
         prefixInput.value = prefix;
 
         const suffixText = suffixEl.innerText.trim();
-        hiddenInput.value = prefix + suffixText;
+        fullInput.value = prefix + suffixText;
+    }
+
+    function syncPrefixFromFinalNumber() {
+        const prefixInput = document.getElementById('final_number_prefix');
+        const fullInput   = document.getElementById('final_number_full');
+        if (!prefixInput || !fullInput) return;
+
+        const match = fullInput.value.trim().match(/^(\d{1,2})/);
+        if (match) {
+            prefixInput.value = match[1].padStart(2, '0');
+        }
     }
 
     function openSaveFinalPrModal() {
@@ -732,10 +752,6 @@
         };
     })();
     @endif
-
-    document.addEventListener('DOMContentLoaded', () => {
-        updateFinalNumber();
-    });
 
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
