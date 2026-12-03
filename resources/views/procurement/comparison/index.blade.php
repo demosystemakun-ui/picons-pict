@@ -20,6 +20,19 @@
     $canShowInputForms = $statusPR1 === 'approved';
     $isAdmin = auth()->user()?->hasAnyRole(['Super Admin', 'Admin']) ?? false;
 
+    $rawPrSuffix = preg_replace('/^[0-9]+\/PR\//', '', trim((string) $procurement->no));
+    $cleanPrSuffix = preg_replace('/(?:-(?:I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)-\d{4})+$/i', '', (string) $rawPrSuffix);
+    $cleanPrSuffix = trim((string) $cleanPrSuffix, " -\t\n\r\0\x0B") ?: 'OPS/PICT';
+    $defaultReviewSuffix = $cleanPrSuffix . '-' . (function ($m) {
+        $map = [1 => 'I', 2 => 'II', 3 => 'III', 4 => 'IV', 5 => 'V', 6 => 'VI', 7 => 'VII', 8 => 'VIII', 9 => 'IX', 10 => 'X', 11 => 'XI', 12 => 'XII'];
+        return $map[$m] ?? 'XII';
+    })((int) date('n')) . '-' . date('Y');
+
+    $existingFinalNumber = $procurement->finalComparison?->final_number ?? '';
+    $existingFinalPrefix = preg_match('/^(\d{1,2})/', (string) $existingFinalNumber, $mPrefix)
+        ? str_pad($mPrefix[1], 2, '0', STR_PAD_LEFT)
+        : '';
+
     $invoiceAttachments = $attachmentsCollection->filter(fn ($a) => ($a->attachment_type ?? 'invoice') === 'invoice');
     $productAttachments = $attachmentsCollection->filter(fn ($a) => ($a->attachment_type ?? 'invoice') === 'product');
 
@@ -701,7 +714,7 @@
         @endif
 
         @if($hasVendors && $procurement->winnerVendor)
-            <footer class="px-6 py-5 border-t border-gray-100 dark:border-gray-700 bg-gradient-to-r from-teal-50/50 to-emerald-50/50 dark:from-teal-900/10 dark:to-emerald-900/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <footer class="px-6 py-5 border-t border-gray-100 dark:border-gray-700 bg-gradient-to-r from-teal-50/50 to-emerald-50/50 dark:from-teal-900/10 dark:to-emerald-900/10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
                 <div>
                     <div class="text-sm font-semibold text-gray-900 dark:text-white">
                         @if($isFinalApproved)
@@ -720,50 +733,57 @@
                         @elseif($isPendingFinalSign)
                             Please print the PDF, get the Manager's wet signature, then click Validate.
                         @elseif($isPendingFinalReview)
-                            Please review the Final PR format, then click Approve Format.
+                            Input atau sesuaikan nomor Final PR lalu review format, kemudian klik Approve Format.
                         @else
                             Please continue to create the Final PR Form.
                         @endif
                     </div>
                 </div>
 
-                <div class="flex flex-wrap items-center gap-2">
+                <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 w-full lg:w-auto justify-end">
                     @if($isPendingFinalReview)
-                        @if($isAdmin && empty($procurement->finalComparison?->final_number))
-                            <form action="{{ route('procurement.comparisons.update-final-number', $procurement) }}" method="POST" class="flex items-center gap-2">
+                        @if($isAdmin)
+                            <form id="reviewFinalNumberForm" action="{{ route('procurement.comparisons.update-final-number', $procurement) }}" method="POST" class="flex flex-wrap items-center gap-2">
                                 @csrf
                                 @method('PATCH')
-                                <div class="flex items-center rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 overflow-hidden focus-within:ring-2 focus-within:ring-teal-500">
-                                    <input type="text" name="no_prefix" required placeholder="15"
-                                           class="w-16 text-center border-none text-sm px-2 py-2 font-mono focus:ring-0 focus:outline-none">
-                                    <span class="text-sm font-mono text-gray-500 bg-gray-50 dark:bg-gray-800 px-3 py-2 border-l border-gray-200 dark:border-gray-700">
-                                        /PR/{{ preg_replace('/^[0-9]+\/PR\//', '', $procurement->no) }}
+                                <div class="flex items-center rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 overflow-hidden focus-within:ring-2 focus-within:ring-teal-500">
+                                    <input type="text"
+                                           id="reviewNoPrefixInput"
+                                           name="no_prefix"
+                                           value="{{ old('no_prefix', $existingFinalPrefix) }}"
+                                           maxlength="2"
+                                           required
+                                           placeholder="01"
+                                           oninput="this.value = this.value.replace(/\D/g, '').slice(0, 2)"
+                                           class="w-14 text-center border-none bg-transparent text-sm px-2 py-2 font-mono font-semibold text-gray-900 dark:text-white focus:ring-0 focus:outline-none">
+                                    <span class="text-xs sm:text-sm font-mono text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800 px-3 py-2 border-l border-gray-200 dark:border-gray-700">
+                                        /PR/{{ $defaultReviewSuffix }}
                                     </span>
                                 </div>
-                                <input type="hidden" name="no_suffix" value="{{ preg_replace('/^[0-9]+\/PR\//', '', $procurement->no) }}">
-                                <button type="submit" class="rounded-lg bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-700 shadow-sm whitespace-nowrap">
+                                <input type="hidden" name="no_suffix" value="{{ $defaultReviewSuffix }}">
+                                <button type="submit" class="rounded-lg bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-700 shadow-sm whitespace-nowrap transition">
                                     Simpan Nomor
                                 </button>
                             </form>
-                        @elseif($isAdmin && !empty($procurement->finalComparison?->final_number))
-                            <a href="{{ route('procurement.print.final', $procurement) }}" target="_blank" class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700">
+
+                            <a href="{{ route('procurement.print.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                                 Print Draft
                             </a>
-                            <a href="{{ route('procurement.pdf.final', $procurement) }}" target="_blank" class="inline-flex items-center gap-1.5 rounded-lg border border-teal-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30">
+                            <a href="{{ route('procurement.pdf.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30 transition">
                                 PDF Draft
                             </a>
 
                             <button type="button"
                                     data-confirm-url="{{ route('procurement.approve-final-format', $procurement) }}"
                                     data-modal-title="Approve Final PR Format"
-                                    data-modal-message="Are you sure the Final PR format is correct?"
+                                    data-modal-message="Are you sure the Final PR format and number are correct?"
                                     data-modal-btn="Approve Format"
                                     data-modal-theme="emerald"
-                                    onclick="openComparisonConfirmModal(this.dataset)"
-                                    class="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 shadow-sm">
+                                    onclick="handleApproveFormatClick(this.dataset)"
+                                    class="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 shadow-sm transition">
                                 Approve Format
                             </button>
-                        @elseif(!$isAdmin)
+                        @else
                             <div class="flex items-center gap-2 text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 px-3 py-2 rounded-lg text-xs font-medium border border-amber-200 dark:border-amber-800/50">
                                 Waiting for Admin to input number &amp; review format.
                             </div>
@@ -881,6 +901,41 @@
 @push('scripts')
 <script>
     let vendorIndex = {{ count($initialVendors ?? []) }};
+
+    function handleApproveFormatClick(dataset) {
+        const prefixInput = document.getElementById('reviewNoPrefixInput');
+        const updateForm  = document.getElementById('reviewFinalNumberForm');
+        const currentSavedPrefix = @json($existingFinalPrefix);
+
+        if (prefixInput && updateForm) {
+            const cleanPrefix = (prefixInput.value || '').replace(/\D/g, '').slice(0, 2);
+            if (!cleanPrefix) {
+                alert('Silakan isi nomor urut Final PR terlebih dahulu sebelum Approve Format.');
+                prefixInput.focus();
+                return;
+            }
+            const padded = cleanPrefix.padStart(2, '0');
+            if (padded !== currentSavedPrefix) {
+                const formData = new FormData(updateForm);
+                formData.set('no_prefix', padded);
+                fetch(updateForm.action, {
+                    method: 'POST',
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Accept': 'text/html,application/json'
+                    },
+                    body: formData
+                }).then(() => {
+                    openComparisonConfirmModal(dataset);
+                }).catch(() => {
+                    openComparisonConfirmModal(dataset);
+                });
+                return;
+            }
+        }
+
+        openComparisonConfirmModal(dataset);
+    }
 
     function openComparisonConfirmModal(dataset) {
         const modal = document.getElementById('comparisonConfirmModal');
