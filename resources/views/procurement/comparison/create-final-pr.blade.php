@@ -218,8 +218,8 @@
     <form id="finalPrForm" action="{{ route('procurement.comparisons.final-pr.store', $procurement) }}" method="POST" class="space-y-6">
         @csrf
 
-        <section class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-            <header class="px-6 py-4 border-b border-gray-100 bg-gradient-to-r from-teal-50 to-emerald-50/50 flex items-center gap-3">
+        <section class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-visible">
+            <header class="px-6 py-4 rounded-t-2xl border-b border-gray-100 bg-gradient-to-r from-teal-50 to-emerald-50/50 flex items-center gap-3">
                 <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-100 text-teal-600">
                     <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
@@ -416,7 +416,7 @@
                                 </div>
 
                                 <div id="{{ $dropdownId }}"
-                                     class="hidden absolute z-30 mt-1 w-full max-h-52 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg py-1 text-sm">
+                                     class="hidden absolute z-50 mt-1 w-full max-h-52 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg py-1 text-sm">
                                     @forelse($resolvedSignerOptions as $optName)
                                         <button type="button"
                                                 data-signer-option="{{ strtolower($optName) }}"
