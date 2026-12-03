@@ -30,8 +30,10 @@
         'services'     => false,
     ];
 
-    $items     = $procurement['purchase_items'] ?? [];
-    $itemCount = max(count($items), 1);
+    $items      = array_values($procurement['purchase_items'] ?? []);
+    $rowCount   = max((int) ceil(count($items) / 2), 4);
+    $leftItems  = array_slice($items, 0, $rowCount);
+    $rightItems = array_slice($items, $rowCount);
 
     $signatures = $procurement['signatures'] ?? [
         ['role' => 'PIC',         'name' => ''],
@@ -178,10 +180,11 @@
         line-height: 1.25;
     }
     .item-cell {
-        vertical-align: top !important;
-        padding: 5px 6px !important;
+        vertical-align: middle !important;
+        padding: 4px 6px !important;
         font-size: 10px;
         line-height: 1.3;
+        height: 22px;
     }
     .target-body {
         height: 48px;
@@ -194,8 +197,8 @@
     .qty {
         text-align: center;
         vertical-align: middle !important;
-        font-weight: bold;
-        font-size: 11px;
+        font-weight: normal;
+        font-size: 10.5px;
     }
 
     .chk {
@@ -326,34 +329,49 @@
             </tr>
         @endforeach
 
-        {{-- ─── PURCHASE ITEMS ─── --}}
+        {{-- ─── PURCHASE ITEMS (2 COLUMNS: TOP-TO-BOTTOM LEFT, THEN RIGHT) ─── --}}
         <tr>
-            <th colspan="2" style="text-align: center; font-weight: normal; width: 44%;">
-                Request purchase item
-            </th>
-            <th colspan="2" style="text-align: center; font-weight: normal; width: 40%;">
-                (Is it match to our requirement?)
-            </th>
-            <th style="text-align: center; font-weight: normal; width: 16%;">
-                Quantity
-            </th>
-        </tr>
+            <td colspan="5" style="padding: 0; border: 1px solid #000;">
+                <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                    <tr>
+                        <td colspan="4" style="text-align: center; font-style: italic; font-size: 9px; border: none; border-bottom: 1px solid #000; padding: 3px 6px;">
+                            (Is it match to our requirement?)
+                        </td>
+                    </tr>
+                    <tr>
+                        <th style="width: 40%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
+                        <th style="width: 10%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Quantity</th>
+                        <th style="width: 40%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
+                        <th style="width: 10%; text-align: center; font-weight: normal; border: none; border-bottom: 1px solid #000; padding: 4px 6px;">Quantity</th>
+                    </tr>
+                    @for($i = 0; $i < $rowCount; $i++)
+                        @php
+                            $left  = $leftItems[$i] ?? null;
+                            $right = $rightItems[$i] ?? null;
+                            $isLastRow = ($i === $rowCount - 1);
+                            $bottomBorder = $isLastRow ? 'border-bottom: none;' : 'border-bottom: 1px solid #000;';
+                        @endphp
+                        <tr>
+                            {{-- Kolom Kiri --}}
+                            <td class="item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
+                                {{ $left ? ($left['item'] ?? '-') : '' }}
+                            </td>
+                            <td class="qty" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
+                                {{ $left !== null ? (int) ($left['quantity'] ?? 0) : '' }}
+                            </td>
 
-        @forelse($items as $item)
-            <tr>
-                {{-- Nama item: merge kolom 1+2 (colspan 4) --}}
-                <td colspan="4" class="item-cell">
-                    {{ $item['item'] ?? '-' }}
-                </td>
-                {{-- Quantity di kolom 5 --}}
-                <td class="qty">{{ (int) $item['quantity'] }}</td>
-            </tr>
-        @empty
-            <tr>
-                <td colspan="4" class="item-cell">&nbsp;</td>
-                <td class="qty">&nbsp;</td>
-            </tr>
-        @endforelse
+                            {{-- Kolom Kanan --}}
+                            <td class="item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
+                                {{ $right ? ($right['item'] ?? '-') : '' }}
+                            </td>
+                            <td class="qty" style="border: none; {{ $bottomBorder }}">
+                                {{ $right !== null ? (int) ($right['quantity'] ?? 0) : '' }}
+                            </td>
+                        </tr>
+                    @endfor
+                </table>
+            </td>
+        </tr>
 
         {{-- TARGET PURCHASE --}}
         <tr>
@@ -365,7 +383,7 @@
         </tr>
     </table>
 
-     {{-- SIGNATURES --}}
+    {{-- SIGNATURES --}}
     <table class="sign-table">
         <tr>
             @foreach ($signatures as $sign)
@@ -378,7 +396,7 @@
                     <div class="sig-box">
                         <div class="sig-space" style="position: relative;">
                             {{ $name }}
-                            
+
                             {{-- TAMPILKAN STEMPEL APPROVED JIKA SUDAH VALIDASI --}}
                             @if($isApproved)
                                 <div style="margin-top: 6px; font-size: 8.5px; color: #15803d; font-weight: bold; letter-spacing: 0.5px;">
