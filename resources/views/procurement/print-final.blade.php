@@ -260,7 +260,7 @@
                         <tr>
                             <td class="sig-space">
                                 {{ $sig['name'] ?? '' }}
-                                @if(!empty($sig['approved']))
+                                @if(!empty($sig['approved']) && empty($isDraft))
                                     <div class="sig-ok">[ APPROVED ]</div>
                                 @endif
                             </td>
@@ -317,7 +317,7 @@
             @foreach($bottomSignatures as $sig)
                 <td class="sig-box-body" style="width: 20%;">
                     {{ $sig['name'] ?? '' }}
-                    @if(!empty($sig['approved']))
+                    @if(!empty($sig['approved']) && empty($isDraft))
                         <div class="sig-ok">[ APPROVED ]</div>
                     @endif
                 </td>
