@@ -76,7 +76,9 @@
                             $currStatus = $r->status ?? 'pending';
                             $isAllSigned = $r->is_pic_approved && $r->is_ops_approved && $r->is_fem_approved && $r->is_coo_approved;
                             $isAdmin = auth()->user()->hasAnyRole(['Super Admin', 'Admin']);
-                            $isOwner = auth()->id() === $r->user_id;
+                            $isOwner = auth()->id() === $r->user_id
+                                || (filled(auth()->user()->name) && mb_strtolower(trim((string) auth()->user()->name)) === mb_strtolower(trim((string) $r->request_by)));
+                            $canViewDraftDoc = $isAdmin || ($currStatus === 'pending' && $isOwner);
 
                             $displayStatus = $currStatus;
                             if ($currStatus === 'approved' && $isAllSigned) {
@@ -292,13 +294,22 @@
                                                     </a>
                                                 @endif
 
-                                                {{-- PRINT & PDF (HANYA ADMIN) --}}
-                                                @if($isAdmin)
-                                                    <button type="button" data-print-url="{{ $isFinalPR ? route('procurement.print.final', $r) : route('procurement.print', $r) }}" onclick="printDirect(this.dataset.printUrl)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                                                        <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print Form
+                                                {{-- PRINT & PDF (Admin semua status; User saat status Pending Review / Draft) --}}
+                                                @if($canViewDraftDoc)
+                                                    @php
+                                                        $isDraftDoc = !$isAdmin && $currStatus === 'pending';
+                                                        $printRoute = (!$isAdmin && $currStatus === 'pending')
+                                                            ? route('procurement.print', $r)
+                                                            : ($isFinalPR ? route('procurement.print.final', $r) : route('procurement.print', $r));
+                                                        $pdfRoute = (!$isAdmin && $currStatus === 'pending')
+                                                            ? route('procurement.pdf', $r)
+                                                            : ($isFinalPR ? route('procurement.pdf.final', $r) : route('procurement.pdf', $r));
+                                                    @endphp
+                                                    <button type="button" data-print-url="{{ $printRoute }}" onclick="printDirect(this.dataset.printUrl)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                                                        <i data-lucide="printer" class="w-3.5 h-3.5"></i> {{ $isDraftDoc ? 'Print Draft' : 'Print Form' }}
                                                     </button>
-                                                    <a href="{{ $isFinalPR ? route('procurement.pdf.final', $r) : route('procurement.pdf', $r) }}" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                                                        <i data-lucide="file-down" class="w-3.5 h-3.5"></i> Download PDF
+                                                    <a href="{{ $pdfRoute }}" target="_blank" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                                                        <i data-lucide="file-down" class="w-3.5 h-3.5"></i> {{ $isDraftDoc ? 'Download PDF Draft' : 'Download PDF' }}
                                                     </a>
                                                 @endif
 
