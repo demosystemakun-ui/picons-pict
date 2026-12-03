@@ -11,6 +11,10 @@
     $winnerRev  = (int) ($winner->review_count ?? 0);
     $isAdmin = auth()->user()?->hasAnyRole(['Super Admin', 'Admin']) ?? false;
 
+    // Scan screenshot hanya relevan kalau vendor pemenang BELUM dipilih
+    $hasWinner = !is_null($winner);
+    $showScanSection = $isAdmin && !$hasWinner;
+
     if (isset($displayWinnerItems) && $displayWinnerItems instanceof \Illuminate\Support\Collection) {
         $itemsToShow = $displayWinnerItems;
     } elseif ($winner && $winner->items && $winner->items->count() > 0) {
@@ -74,8 +78,8 @@
         </div>
     @endif
 
-    {{-- ═══ SCAN VENDOR SCREENSHOTS WITH AI (HANYA ADMIN & SUPER ADMIN) ═══ --}}
-    @if($isAdmin)
+    {{-- ═══ SCAN VENDOR SCREENSHOTS WITH AI (ADMIN & SUPER ADMIN, HANYA JIKA BELUM ADA WINNER) ═══ --}}
+    @if($showScanSection)
         <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
             <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gradient-to-r from-emerald-50/70 to-teal-50/40 dark:from-emerald-900/20 dark:to-teal-900/10 flex flex-wrap items-center justify-between gap-3">
                 <div class="flex items-center gap-3">
@@ -793,7 +797,7 @@
         document.body.style.overflow = '';
     }
 
-    @if($isAdmin)
+    @if($showScanSection)
     (function () {
         const fileInput = document.getElementById('aiScreenshotInput');
         const labelEl = document.getElementById('aiSelectedFilesLabel');
