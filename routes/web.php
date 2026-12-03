@@ -10,7 +10,7 @@ use App\Http\Controllers\ItemController;
 use App\Http\Controllers\InventoryStockController;
 use App\Http\Controllers\ProcurementRequestController;
 use App\Http\Controllers\ReimbursementController;
-use App\Http\Controllers\ReportController; // ═══ TAMBAHKAN INI ═══
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SignerController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\VendorController;
@@ -162,9 +162,9 @@ Route::middleware(['auth'])->group(function () {
 
         Route::get('/', [ProcurementRequestController::class, 'index'])->name('index');
 
+        // Dibuka untuk semua user login (jika ingin batasi lagi nanti, tambahkan ->middleware('role:Super Admin|Admin'))
         Route::get('/comparisons-list', [VendorComparisonController::class, 'globalIndex'])
-            ->name('comparisons.global')
-            ->middleware('role:Super Admin|Admin');
+            ->name('comparisons.global');
 
         Route::get('/create', [ProcurementRequestController::class, 'create'])->name('create');
         Route::post('/', [ProcurementRequestController::class, 'store'])->name('store');
@@ -173,10 +173,8 @@ Route::middleware(['auth'])->group(function () {
             ->name('update-number')
             ->middleware('role:Super Admin|Admin');
 
-        Route::prefix('/{procurement}/comparisons')->name('comparisons.')
-            ->middleware('role:Super Admin|Admin')
-            ->group(function () {
-
+        // Input & kelola Vendor Comparison dibuka untuk semua user login
+        Route::prefix('/{procurement}/comparisons')->name('comparisons.')->group(function () {
             Route::get('/',  [VendorComparisonController::class, 'index'])->name('index');
             Route::get('/print-evidence', [VendorComparisonController::class, 'printEvidence'])->name('print-evidence');
             Route::post('/', [VendorComparisonController::class, 'store'])->name('store');
@@ -206,22 +204,18 @@ Route::middleware(['auth'])->group(function () {
         Route::patch('/{procurementRequest}/approve-all-signatures', [ProcurementRequestController::class, 'approveAllSignatures'])
             ->name('approve-all-signatures');
 
-        // ✅ UBAH MENJADI Super Admin|Admin
         Route::patch('/{procurementRequest}/validate-signature', [ProcurementRequestController::class, 'validateSignature'])
             ->name('validate-signature')
             ->middleware('role:Super Admin|Admin');
 
-        // ✅ UBAH MENJADI Super Admin|Admin
         Route::patch('/{procurementRequest}/approve-final-format', [VendorComparisonController::class, 'approveFinalFormat'])
             ->name('approve-final-format')
             ->middleware('role:Super Admin|Admin');
 
-        // ✅ UBAH MENJADI Super Admin|Admin
         Route::patch('/{procurementRequest}/validate-final-signature', [VendorComparisonController::class, 'validateFinalSignature'])
             ->name('validate-final-signature')
             ->middleware('role:Super Admin|Admin');
 
-        // ✅ UBAH MENJADI Super Admin|Admin
         Route::patch('/{procurementRequest}/status', [ProcurementRequestController::class, 'updateStatus'])
             ->name('status')
             ->middleware('role:Super Admin|Admin');
@@ -247,7 +241,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('reimbursement/{reimbursement}/approve', [ReimbursementController::class, 'approve'])->name('reimbursement.approve');
 
     /* ─────────────────────────────────────────────
-       REPORTS (TAMBAHAN BARU)
+       REPORTS
     ───────────────────────────────────────────── */
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
 });
