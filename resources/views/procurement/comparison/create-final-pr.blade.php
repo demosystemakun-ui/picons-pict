@@ -42,14 +42,14 @@
     {{-- ═══ HEADER ═══ --}}
     <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
-            <h1 class="text-2xl font-semibold tracking-tight text-gray-900">Create Final PR</h1>
-            <p class="mt-1 text-sm text-gray-500">
-                PR Awal: <span class="font-mono font-medium text-gray-700">{{ $procurement->no }}</span>
+            <h1 class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">Create Final PR</h1>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                PR Awal: <span class="font-mono font-medium text-gray-700 dark:text-gray-300">{{ $procurement->no }}</span>
                 — {{ $procurement->description }}
             </p>
         </div>
         <a href="{{ route('procurement.comparisons.index', $procurement) }}"
-           class="inline-flex items-center gap-1.5 self-start rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-xs font-medium text-gray-700 shadow-sm hover:bg-gray-50 transition">
+           class="inline-flex items-center gap-1.5 self-start rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3.5 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition">
             <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
             </svg>
@@ -59,14 +59,14 @@
 
     {{-- ═══ ALERTS ═══ --}}
     @if(session('error'))
-        <div class="rounded-xl bg-rose-50 border border-rose-200 px-5 py-4">
-            <p class="text-sm font-medium text-rose-800">{{ session('error') }}</p>
+        <div class="rounded-xl bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800/60 px-5 py-4">
+            <p class="text-sm font-medium text-rose-800 dark:text-rose-300">{{ session('error') }}</p>
         </div>
     @endif
     @if($errors->any())
-        <div class="rounded-xl bg-rose-50 border border-rose-200 px-5 py-4">
-            <p class="text-sm font-bold text-rose-800 mb-1">Ada kesalahan pengisian form:</p>
-            <ul class="text-sm text-rose-700 space-y-0.5">
+        <div class="rounded-xl bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800/60 px-5 py-4">
+            <p class="text-sm font-bold text-rose-800 dark:text-rose-300 mb-1">Ada kesalahan pengisian form:</p>
+            <ul class="text-sm text-rose-700 dark:text-rose-400 space-y-0.5">
                 @foreach($errors->all() as $error)
                     <li>• {{ $error }}</li>
                 @endforeach
@@ -76,20 +76,20 @@
 
     {{-- ═══ SCAN VENDOR SCREENSHOTS WITH AI (HANYA ADMIN & SUPER ADMIN) ═══ --}}
     @if($isAdmin)
-        <section class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-            <header class="px-6 py-4 border-b border-gray-100 bg-gradient-to-r from-emerald-50/70 to-teal-50/40 flex flex-wrap items-center justify-between gap-3">
+        <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
+            <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gradient-to-r from-emerald-50/70 to-teal-50/40 dark:from-emerald-900/20 dark:to-teal-900/10 flex flex-wrap items-center justify-between gap-3">
                 <div class="flex items-center gap-3">
-                    <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600">
+                    <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400">
                         <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
                         </svg>
                     </div>
                     <div>
-                        <h2 class="text-sm font-semibold text-gray-900">Scan Vendor Screenshots with AI</h2>
-                        <p class="text-xs text-gray-500">Upload atau paste (Ctrl + V) screenshot nota/checkout &amp; halaman barang sebagai lampiran dan bahan evaluasi SAW</p>
+                        <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Scan Vendor Screenshots with AI</h2>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Upload atau paste (Ctrl + V) screenshot nota/checkout &amp; halaman barang sebagai lampiran dan bahan evaluasi SAW</p>
                     </div>
                 </div>
-                <span class="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
+                <span class="inline-flex items-center rounded-full border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-900/30 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                     AI Gemini Vision + Multi-Criteria SAW
                 </span>
             </header>
@@ -98,28 +98,28 @@
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
                     <div id="aiDropzone"
                          onclick="document.getElementById('aiScreenshotInput').click()"
-                         class="lg:col-span-8 cursor-pointer rounded-xl border-2 border-dashed border-teal-300/80 bg-teal-50/20 hover:bg-teal-50/50 transition p-8 flex flex-col items-center justify-center text-center">
-                        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600 mb-3">
+                         class="lg:col-span-8 cursor-pointer rounded-xl border-2 border-dashed border-teal-300/80 dark:border-teal-700 bg-teal-50/20 dark:bg-teal-900/10 hover:bg-teal-50/50 dark:hover:bg-teal-900/20 transition p-8 flex flex-col items-center justify-center text-center">
+                        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400 mb-3">
                             <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                             </svg>
                         </div>
-                        <p class="text-sm font-semibold text-gray-800">Click to select or paste screenshots with Ctrl + V (nota &amp; barang)</p>
-                        <p class="text-xs text-gray-500 mt-1">JPG, JPEG, PNG, WEBP (max 5 MB/file) — multiple files &amp; Ctrl + V allowed</p>
-                        <p id="aiSelectedFilesLabel" class="text-xs font-medium text-teal-700 mt-2 hidden"></p>
+                        <p class="text-sm font-semibold text-gray-800 dark:text-gray-100">Click to select or paste screenshots with Ctrl + V (nota &amp; barang)</p>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">JPG, JPEG, PNG, WEBP (max 5 MB/file) — multiple files &amp; Ctrl + V allowed</p>
+                        <p id="aiSelectedFilesLabel" class="text-xs font-medium text-teal-700 dark:text-teal-400 mt-2 hidden"></p>
                         <input type="file" id="aiScreenshotInput" name="screenshots[]" accept=".jpg,.jpeg,.png,.webp" multiple class="hidden">
                     </div>
 
-                    <div class="lg:col-span-4 rounded-xl border border-gray-200 bg-gray-50/50 p-4 flex flex-col justify-between">
+                    <div class="lg:col-span-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/30 p-4 flex flex-col justify-between">
                         <div>
-                            <label for="screenshotType" class="block text-xs font-semibold text-gray-800 mb-2">Jenis Lampiran Screenshot</label>
-                            <select id="screenshotType" class="w-full rounded-lg border-gray-300 bg-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
+                            <label for="screenshotType" class="block text-xs font-semibold text-gray-800 dark:text-gray-200 mb-2">Jenis Lampiran Screenshot</label>
+                            <select id="screenshotType" class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
                                 <option value="auto">Auto Detect (Nota / Barang)</option>
                                 <option value="invoice">Nota / Checkout</option>
                                 <option value="product">Halaman Barang</option>
                             </select>
                         </div>
-                        <p class="text-xs text-gray-500 mt-3 leading-relaxed">
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-3 leading-relaxed">
                             Seleksi SAW per produk berlaku untuk gabungan 1 kali proses scan. Jika ada scan berikutnya dengan produk sejenis, scan baru diproses sebagai batch tersendiri.
                         </p>
                     </div>
@@ -144,60 +144,60 @@
     @endif
 
     {{-- ═══ INFO PR & WINNER ═══ --}}
-    <section class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-        <header class="px-6 py-4 border-b border-gray-100 bg-gradient-to-r from-indigo-50 to-purple-50/50 flex items-center gap-3">
-            <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-100 text-indigo-600">
+    <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
+        <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gradient-to-r from-indigo-50 to-purple-50/50 dark:from-indigo-900/20 dark:to-purple-900/10 flex items-center gap-3">
+            <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400">
                 <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
             </div>
             <div>
-                <h2 class="text-sm font-semibold text-gray-900">Procurement Request Info</h2>
-                <p class="text-xs text-gray-500">Data dari PR Awal &amp; vendor pemenang (SAW multi-kriteria)</p>
+                <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Procurement Request Info</h2>
+                <p class="text-xs text-gray-500 dark:text-gray-400">Data dari PR Awal &amp; vendor pemenang (SAW multi-kriteria)</p>
             </div>
         </header>
         <div class="p-6 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 text-sm">
             <dl class="space-y-2.5">
                 <div class="flex justify-between gap-4">
-                    <dt class="text-gray-500">PR Number</dt>
-                    <dd class="font-semibold text-gray-900 font-mono">{{ $procurement->no }}</dd>
+                    <dt class="text-gray-500 dark:text-gray-400">PR Number</dt>
+                    <dd class="font-semibold text-gray-900 dark:text-white font-mono">{{ $procurement->no }}</dd>
                 </div>
                 <div class="flex justify-between gap-4">
-                    <dt class="text-gray-500">Description</dt>
-                    <dd class="text-gray-700 text-right">{{ $procurement->description }}</dd>
+                    <dt class="text-gray-500 dark:text-gray-400">Description</dt>
+                    <dd class="text-gray-700 dark:text-gray-300 text-right">{{ $procurement->description }}</dd>
                 </div>
                 <div class="flex justify-between gap-4">
-                    <dt class="text-gray-500">Department</dt>
-                    <dd class="text-gray-700">{{ $procurement->department->name ?? '-' }}</dd>
+                    <dt class="text-gray-500 dark:text-gray-400">Department</dt>
+                    <dd class="text-gray-700 dark:text-gray-300">{{ $procurement->department->name ?? '-' }}</dd>
                 </div>
                 <div class="flex justify-between gap-4">
-                    <dt class="text-gray-500">Request Date</dt>
-                    <dd class="text-gray-700">{{ $procurement->created_at?->format('d/m/Y') ?? '-' }}</dd>
+                    <dt class="text-gray-500 dark:text-gray-400">Request Date</dt>
+                    <dd class="text-gray-700 dark:text-gray-300">{{ $procurement->created_at?->format('d/m/Y') ?? '-' }}</dd>
                 </div>
             </dl>
             <dl class="space-y-2.5">
                 <div class="flex justify-between gap-4">
-                    <dt class="text-gray-500">Winner Vendor</dt>
-                    <dd class="font-semibold text-emerald-600">
-                        {{ $winner->vendor_name }}
-                        <span class="ml-1 text-xs font-medium text-amber-600">· ★ {{ number_format($winnerStar, 1) }}</span>
+                    <dt class="text-gray-500 dark:text-gray-400">Winner Vendor</dt>
+                    <dd class="font-semibold text-emerald-600 dark:text-emerald-400">
+                        {{ $winner?->vendor_name ?? '-' }}
+                        <span class="ml-1 text-xs font-medium text-amber-600 dark:text-amber-400">· ★ {{ number_format($winnerStar, 1) }}</span>
                     </dd>
                 </div>
                 <div class="flex justify-between gap-4">
-                    <dt class="text-gray-500">Marketplace / Toko</dt>
-                    <dd class="text-gray-700">{{ $winner->marketplace ?? '-' }}</dd>
+                    <dt class="text-gray-500 dark:text-gray-400">Marketplace / Toko</dt>
+                    <dd class="text-gray-700 dark:text-gray-300">{{ $winner?->marketplace ?? '-' }}</dd>
                 </div>
                 <div class="flex justify-between gap-4">
-                    <dt class="text-gray-500">Total Price</dt>
-                    <dd class="font-bold text-emerald-600">Rp {{ number_format($winner->total_price, 0, ',', '.') }}</dd>
+                    <dt class="text-gray-500 dark:text-gray-400">Total Price</dt>
+                    <dd class="font-bold text-emerald-600 dark:text-emerald-400">Rp {{ number_format((float) ($winner?->total_price ?? 0), 0, ',', '.') }}</dd>
                 </div>
                 <div class="flex justify-between gap-4">
-                    <dt class="text-gray-500">Est. Delivery</dt>
-                    <dd class="text-gray-700">{{ $winner->estimated_delivery ?? '-' }}</dd>
+                    <dt class="text-gray-500 dark:text-gray-400">Est. Delivery</dt>
+                    <dd class="text-gray-700 dark:text-gray-300">{{ $winner?->estimated_delivery ?? '-' }}</dd>
                 </div>
                 <div class="flex justify-between gap-4">
-                    <dt class="text-gray-500">Terjual &amp; Penilaian</dt>
-                    <dd class="text-gray-700 font-medium">
+                    <dt class="text-gray-500 dark:text-gray-400">Terjual &amp; Penilaian</dt>
+                    <dd class="text-gray-700 dark:text-gray-300 font-medium">
                         {{ number_format($winnerSold, 0, ',', '.') }} terjual · {{ number_format($winnerRev, 0, ',', '.') }} penilaian
                     </dd>
                 </div>
@@ -209,16 +209,16 @@
     <form id="finalPrForm" action="{{ route('procurement.comparisons.final-pr.store', $procurement) }}" method="POST" class="space-y-6">
         @csrf
 
-        <section class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-visible">
-            <header class="px-6 py-4 rounded-t-2xl border-b border-gray-100 bg-gradient-to-r from-teal-50 to-emerald-50/50 flex items-center gap-3">
-                <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-100 text-teal-600">
+        <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-visible">
+            <header class="px-6 py-4 rounded-t-2xl border-b border-gray-100 dark:border-gray-700 bg-gradient-to-r from-teal-50 to-emerald-50/50 dark:from-teal-900/20 dark:to-emerald-900/10 flex items-center gap-3">
+                <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-100 dark:bg-teal-900/50 text-teal-600 dark:text-teal-400">
                     <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                     </svg>
                 </div>
                 <div>
-                    <h2 class="text-sm font-semibold text-gray-900">Final PR Data</h2>
-                    <p class="text-xs text-gray-500">Lengkapi data untuk generate Final PR PDF</p>
+                    <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Final PR Data</h2>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">Simpan sebagai draft untuk validasi format terlebih dahulu sebelum lanjut ke tanda tangan dan PO</p>
                 </div>
             </header>
 
@@ -227,22 +227,22 @@
                 {{-- BARIS 1: DATE & BUDGET TYPE --}}
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">
+                        <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                             Date <span class="text-rose-500">*</span>
                         </label>
                         <input type="date" name="request_date"
                                value="{{ old('request_date', date('Y-m-d')) }}"
-                               class="w-full rounded-lg border-gray-300 text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('request_date') border-rose-400 @enderror"
+                               class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('request_date') border-rose-400 @enderror"
                                required>
                         @error('request_date')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                     </div>
 
                     <div>
-                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">
+                        <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                             Budget Type <span class="text-rose-500">*</span>
                         </label>
                         <select name="budget_type"
-                                class="w-full rounded-lg border-gray-300 text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('budget_type') border-rose-400 @enderror"
+                                class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('budget_type') border-rose-400 @enderror"
                                 required>
                             <option value="">-- Select --</option>
                             <option value="Budgeted"     {{ old('budget_type') === 'Budgeted' ? 'selected' : '' }}>Budgeted</option>
@@ -255,25 +255,25 @@
                 {{-- BARIS 2: REQUEST BY & DIVISION --}}
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">
+                        <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                             Request By <span class="text-rose-500">*</span>
                         </label>
                         <input type="text" name="request_by"
                                value="{{ old('request_by', $procurement->request_by) }}"
                                placeholder="e.g. drjandak"
-                               class="w-full rounded-lg border-gray-300 text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('request_by') border-rose-400 @enderror"
+                               class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('request_by') border-rose-400 @enderror"
                                required>
                         @error('request_by')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                     </div>
 
                     <div>
-                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">
+                        <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                             Division <span class="text-rose-500">*</span>
                         </label>
                         <input type="text" name="division"
                                value="{{ old('division', $procurement->division) }}"
                                placeholder="e.g. HRGA"
-                               class="w-full rounded-lg border-gray-300 text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('division') border-rose-400 @enderror"
+                               class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('division') border-rose-400 @enderror"
                                required>
                         @error('division')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                     </div>
@@ -282,25 +282,25 @@
                 {{-- BARIS 3: PREPARED BY & FINAL DESCRIPTION --}}
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">
+                        <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                             Prepared By <span class="text-rose-500">*</span>
                         </label>
                         <input type="text" name="prepared_by"
                                value="{{ old('prepared_by', $procurement->prepared_by) }}"
                                placeholder="e.g. adadadad"
-                               class="w-full rounded-lg border-gray-300 text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('prepared_by') border-rose-400 @enderror"
+                               class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('prepared_by') border-rose-400 @enderror"
                                required>
                         @error('prepared_by')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                     </div>
 
                     <div>
-                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">
+                        <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                             Final Description <span class="text-rose-500">*</span>
                         </label>
                         <input type="text" name="final_description"
                                value="{{ old('final_description', $procurement->description) }}"
                                maxlength="255"
-                               class="w-full rounded-lg border-gray-300 text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('final_description') border-rose-400 @enderror"
+                               class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('final_description') border-rose-400 @enderror"
                                required>
                         @error('final_description')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                     </div>
@@ -308,7 +308,7 @@
 
                 {{-- BARIS 4: FINAL PR NUMBER (INPUT MANUAL + SARAN OTOMATIS) --}}
                 <div>
-                    <label class="block text-xs font-semibold text-gray-700 mb-1.5">
+                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                         Final PR Number
                         @if($isAdmin)
                             <span class="text-rose-500">*</span>
@@ -317,13 +317,13 @@
 
                     @if($isAdmin)
                         <div class="flex flex-col sm:flex-row sm:items-center gap-2">
-                            <div class="flex items-center sm:w-56 rounded-lg border border-gray-300 bg-white focus-within:border-teal-500 focus-within:ring-1 focus-within:ring-teal-500 overflow-hidden @error('final_number') border-rose-400 @enderror">
+                            <div class="flex items-center sm:w-56 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 focus-within:border-teal-500 focus-within:ring-1 focus-within:ring-teal-500 overflow-hidden @error('final_number') border-rose-400 @enderror">
                                 <input type="text" id="final_number_prefix"
                                        value="{{ $defaultPrefix }}"
                                        maxlength="2"
-                                       class="w-14 text-center border-none text-sm px-2 py-2 font-mono focus:ring-0 focus:outline-none"
+                                       class="w-14 text-center border-none bg-transparent text-gray-900 dark:text-white text-sm px-2 py-2 font-mono focus:ring-0 focus:outline-none"
                                        oninput="syncFinalNumberFromPrefix()">
-                                <span class="text-sm font-mono text-gray-500 bg-gray-50 px-2.5 py-2 border-l border-gray-200 truncate" id="final_number_suffix">/PR/{{ $suffixPart }}</span>
+                                <span class="text-sm font-mono text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800 px-2.5 py-2 border-l border-gray-200 dark:border-gray-700 truncate" id="final_number_suffix">/PR/{{ $suffixPart }}</span>
                             </div>
 
                             <input type="text"
@@ -332,37 +332,39 @@
                                    value="{{ $defaultFinalNumber }}"
                                    maxlength="100"
                                    placeholder="Input manual atau otomatis, mis. 04/PR/OPS/PICT-XII-2026"
-                                   class="flex-1 rounded-lg border border-gray-300 bg-white text-sm px-3 py-2 font-mono focus:border-teal-500 focus:ring-1 focus:ring-teal-500 @error('final_number') border-rose-400 @enderror"
+                                   class="flex-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 font-mono focus:border-teal-500 focus:ring-1 focus:ring-teal-500 @error('final_number') border-rose-400 @enderror"
                                    oninput="syncPrefixFromFinalNumber()"
                                    required>
                         </div>
 
-                        <p class="mt-1.5 text-xs text-gray-500">Bisa diinput manual langsung di kolom nomor Final PR atau diubah 2 digit nomor urut di depan (saran otomatis: <span class="font-mono">{{ $suggestedFinalNumber }}</span>).</p>
+                        <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                            Bisa diinput manual langsung di kolom nomor Final PR atau diubah 2 digit nomor urut di depan (saran otomatis: <span class="font-mono">{{ $suggestedFinalNumber ?? $defaultFinalNumber }}</span>).
+                        </p>
                         @error('final_number')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                     @else
-                        <div class="flex items-center w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+                        <div class="flex items-center w-full rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-900/20 px-3 py-2">
                             <svg class="w-4 h-4 text-amber-500 mr-2 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                            <span class="text-sm text-amber-700">Nomor Final PR akan diisi oleh Admin saat proses review.</span>
+                            <span class="text-sm text-amber-700 dark:text-amber-300">Nomor Final PR akan diisi oleh Admin saat proses review.</span>
                         </div>
                     @endif
                 </div>
 
                 {{-- REASON CHOOSE VENDOR (OPSIONAL) --}}
                 <div>
-                    <label class="block text-xs font-semibold text-gray-700 mb-1.5">
+                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                         Reason Choose Vendor (Optional)
                     </label>
                     <textarea name="reason_choose_vendor" rows="3" maxlength="2000"
                               placeholder="Biarkan kosong jika ingin sistem membuat alasan otomatis."
-                              class="w-full rounded-lg border-gray-300 text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('reason_choose_vendor') border-rose-400 @enderror">{{ old('reason_choose_vendor') }}</textarea>
-                    <p class="mt-1 text-[11px] text-gray-500">Sistem akan otomatis membuat alasan pemilihan vendor jika kolom ini dikosongkan.</p>
+                              class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('reason_choose_vendor') border-rose-400 @enderror">{{ old('reason_choose_vendor') }}</textarea>
+                    <p class="mt-1 text-[11px] text-gray-500 dark:text-gray-400">Sistem akan otomatis membuat alasan pemilihan vendor jika kolom ini dikosongkan.</p>
                     @error('reason_choose_vendor')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                 </div>
 
                 {{-- APPROVER NAMES (SEARCHABLE SELECT) --}}
-                <div class="pt-2 border-t border-gray-100">
+                <div class="pt-2 border-t border-gray-100 dark:border-gray-700">
                     <div class="flex items-center justify-between gap-2 mb-3">
-                        <h3 class="text-xs font-semibold text-gray-700 uppercase tracking-wide">Approver Names (Searchable Select)</h3>
+                        <h3 class="text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wide">Approver Names (Searchable Select)</h3>
                         <span class="text-[11px] text-gray-400">Ketik untuk mencari atau pilih signer</span>
                     </div>
 
@@ -379,7 +381,7 @@
                                 $inputId = 'signerInput_' . $fieldName;
                             @endphp
                             <div class="relative signer-search-wrapper" data-field="{{ $fieldName }}">
-                                <label for="{{ $inputId }}" class="block text-xs font-medium text-gray-600 mb-1.5">{{ $signerField['label'] }}</label>
+                                <label for="{{ $inputId }}" class="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1.5">{{ $signerField['label'] }}</label>
                                 <div class="relative flex items-center">
                                     <input type="text"
                                            id="{{ $inputId }}"
@@ -387,7 +389,7 @@
                                            value="{{ $oldVal }}"
                                            autocomplete="off"
                                            placeholder="{{ $signerField['placeholder'] }}"
-                                           class="w-full rounded-lg border border-gray-300 bg-white text-sm pl-3 pr-14 py-2 focus:border-teal-500 focus:ring-1 focus:ring-teal-500"
+                                           class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm pl-3 pr-14 py-2 focus:border-teal-500 focus:ring-1 focus:ring-teal-500"
                                            onfocus="openSignerDropdown('{{ $fieldName }}')"
                                            oninput="filterSignerDropdown('{{ $fieldName }}')">
 
@@ -410,12 +412,12 @@
                                 </div>
 
                                 <div id="{{ $dropdownId }}"
-                                     class="hidden absolute z-50 mt-1 w-full max-h-52 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg py-1 text-sm">
+                                     class="hidden absolute z-50 mt-1 w-full max-h-52 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg py-1 text-sm">
                                     @forelse($resolvedSignerOptions as $optName)
                                         <button type="button"
                                                 data-signer-option="{{ strtolower($optName) }}"
                                                 onclick="selectSignerOption('{{ $fieldName }}', @js($optName))"
-                                                class="w-full text-left px-3 py-2 text-xs text-gray-700 hover:bg-teal-50 hover:text-teal-700 transition flex items-center justify-between">
+                                                class="w-full text-left px-3 py-2 text-xs text-gray-700 dark:text-gray-200 hover:bg-teal-50 dark:hover:bg-teal-900/30 hover:text-teal-700 dark:hover:text-teal-300 transition flex items-center justify-between">
                                             <span class="font-medium">{{ $optName }}</span>
                                             <span class="text-[10px] text-gray-400">Signer</span>
                                         </button>
@@ -433,24 +435,24 @@
         </section>
 
         {{-- ═══ WINNER ITEMS (READ-ONLY) ═══ --}}
-        <section class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-            <header class="px-6 py-4 border-b border-gray-100 bg-gray-50/50">
-                <h2 class="text-sm font-semibold text-gray-900">Winner Items</h2>
-                <p class="text-xs text-gray-500">{{ $itemsToShow->count() }} item(s) — otomatis dari vendor pemenang</p>
+        <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
+            <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/30">
+                <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Winner Items</h2>
+                <p class="text-xs text-gray-500 dark:text-gray-400">{{ $itemsToShow->count() }} item(s) — otomatis dari vendor pemenang</p>
             </header>
 
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-sm">
                     <thead>
-                        <tr class="border-b border-gray-100 bg-gray-50/80">
-                            <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 w-12">No</th>
-                            <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500">Product</th>
-                            <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 text-center">Qty</th>
-                            <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 text-right">Unit Price</th>
-                            <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 text-right">Subtotal</th>
+                        <tr class="border-b border-gray-100 dark:border-gray-700 bg-gray-50/80 dark:bg-gray-900/50">
+                            <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 w-12">No</th>
+                            <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400">Product</th>
+                            <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-center">Qty</th>
+                            <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-right">Unit Price</th>
+                            <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-right">Subtotal</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-gray-100">
+                    <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                         @forelse($itemsToShow as $i => $item)
                             @php
                                 $qtyVal = (float) ($item->quantity ?? $item->qty ?? 1);
@@ -458,43 +460,43 @@
                                 $subtotalVal = (float) ($item->subtotal ?? ($qtyVal * $unitPriceVal));
                             @endphp
                             <tr>
-                                <td class="px-5 py-3 text-gray-500">{{ $i + 1 }}</td>
+                                <td class="px-5 py-3 text-gray-500 dark:text-gray-400">{{ $i + 1 }}</td>
                                 <td class="px-5 py-3">
-                                    <div class="font-medium text-gray-900">{{ $item->product_name ?? $item->item_name ?? '-' }}</div>
+                                    <div class="font-medium text-gray-900 dark:text-white">{{ $item->product_name ?? $item->item_name ?? '-' }}</div>
                                     @if(!empty($item->variant))
-                                        <div class="text-xs text-gray-500">{{ $item->variant }}</div>
+                                        <div class="text-xs text-gray-500 dark:text-gray-400">{{ $item->variant }}</div>
                                     @endif
                                 </td>
-                                <td class="px-5 py-3 text-center">{{ $qtyVal }}</td>
-                                <td class="px-5 py-3 text-right">Rp {{ number_format($unitPriceVal, 0, ',', '.') }}</td>
-                                <td class="px-5 py-3 text-right font-medium">Rp {{ number_format($subtotalVal, 0, ',', '.') }}</td>
+                                <td class="px-5 py-3 text-center text-gray-700 dark:text-gray-300">{{ $qtyVal }}</td>
+                                <td class="px-5 py-3 text-right text-gray-700 dark:text-gray-300">Rp {{ number_format($unitPriceVal, 0, ',', '.') }}</td>
+                                <td class="px-5 py-3 text-right font-medium text-gray-900 dark:text-white">Rp {{ number_format($subtotalVal, 0, ',', '.') }}</td>
                             </tr>
                         @empty
-                            <tr><td colspan="5" class="px-6 py-12 text-center text-gray-500">No items</td></tr>
+                            <tr><td colspan="5" class="px-6 py-12 text-center text-gray-500 dark:text-gray-400">No items</td></tr>
                         @endforelse
                     </tbody>
-                    <tfoot class="bg-gray-50/80">
-                        <tr class="border-t border-gray-200">
-                            <th colspan="4" class="px-5 py-2 text-right text-xs font-semibold text-gray-600 uppercase">Subtotal</th>
-                            <th class="px-5 py-2 text-right text-sm font-medium">Rp {{ number_format($winner->subtotal, 0, ',', '.') }}</th>
+                    <tfoot class="bg-gray-50/80 dark:bg-gray-900/50">
+                        <tr class="border-t border-gray-200 dark:border-gray-700">
+                            <th colspan="4" class="px-5 py-2 text-right text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase">Subtotal</th>
+                            <th class="px-5 py-2 text-right text-sm font-medium text-gray-900 dark:text-white">Rp {{ number_format((float) ($winner?->subtotal ?? 0), 0, ',', '.') }}</th>
                         </tr>
                         <tr>
-                            <th colspan="4" class="px-5 py-2 text-right text-xs font-semibold text-gray-600 uppercase">Shipping</th>
-                            <th class="px-5 py-2 text-right text-sm font-medium">Rp {{ number_format($winner->shipping_cost, 0, ',', '.') }}</th>
+                            <th colspan="4" class="px-5 py-2 text-right text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase">Shipping</th>
+                            <th class="px-5 py-2 text-right text-sm font-medium text-gray-900 dark:text-white">Rp {{ number_format((float) ($winner?->shipping_cost ?? 0), 0, ',', '.') }}</th>
                         </tr>
-                        @if($winner->discount_voucher > 0)
+                        @if(($winner?->discount_voucher ?? 0) > 0)
                         <tr>
-                            <th colspan="4" class="px-5 py-2 text-right text-xs font-semibold text-gray-600 uppercase">Discount</th>
-                            <th class="px-5 py-2 text-right text-sm font-medium text-rose-600">- Rp {{ number_format($winner->discount_voucher, 0, ',', '.') }}</th>
+                            <th colspan="4" class="px-5 py-2 text-right text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase">Discount</th>
+                            <th class="px-5 py-2 text-right text-sm font-medium text-rose-600 dark:text-rose-400">- Rp {{ number_format((float) $winner->discount_voucher, 0, ',', '.') }}</th>
                         </tr>
                         @endif
                         <tr>
-                            <th colspan="4" class="px-5 py-2 text-right text-xs font-semibold text-gray-600 uppercase">Tax (PPN)</th>
-                            <th class="px-5 py-2 text-right text-sm font-medium">Rp {{ number_format($winner->tax_ppn, 0, ',', '.') }}</th>
+                            <th colspan="4" class="px-5 py-2 text-right text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase">Tax (PPN)</th>
+                            <th class="px-5 py-2 text-right text-sm font-medium text-gray-900 dark:text-white">Rp {{ number_format((float) ($winner?->tax_ppn ?? 0), 0, ',', '.') }}</th>
                         </tr>
-                        <tr class="border-t-2 border-gray-300">
-                            <th colspan="4" class="px-5 py-3 text-right text-xs font-bold text-gray-900 uppercase">Total</th>
-                            <th class="px-5 py-3 text-right text-base font-bold text-emerald-600">Rp {{ number_format($winner->total_price, 0, ',', '.') }}</th>
+                        <tr class="border-t-2 border-gray-300 dark:border-gray-600">
+                            <th colspan="4" class="px-5 py-3 text-right text-xs font-bold text-gray-900 dark:text-white uppercase">Total</th>
+                            <th class="px-5 py-3 text-right text-base font-bold text-emerald-600 dark:text-emerald-400">Rp {{ number_format((float) ($winner?->total_price ?? 0), 0, ',', '.') }}</th>
                         </tr>
                     </tfoot>
                 </table>
@@ -504,7 +506,7 @@
         {{-- ═══ ACTION ═══ --}}
         <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <a href="{{ route('procurement.comparisons.index', $procurement) }}"
-               class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition">
+               class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2.5 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -538,32 +540,34 @@
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
                     </svg>
-                    Save Data
+                    Save Draft
                 </button>
             </div>
         </div>
     </form>
 </div>
 
-{{-- SAVE FINAL PR CONFIRMATION MODAL --}}
+{{-- SAVE FINAL PR DRAFT CONFIRMATION MODAL --}}
 <div id="saveFinalPrModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
     <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeSaveFinalPrModal()"></div>
     <div class="relative z-10 flex items-center justify-center min-h-full p-4">
-        <div class="bg-white rounded-xl max-w-md w-full p-5 shadow-2xl border border-gray-200">
+        <div class="bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-5 shadow-2xl border border-gray-200 dark:border-gray-700">
             <div class="flex items-start gap-3 mb-4">
-                <div class="flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-emerald-100 text-emerald-600">
+                <div class="flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400">
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
                     </svg>
                 </div>
                 <div class="min-w-0">
-                    <h3 class="text-base font-bold text-gray-900">Save Final PR Data</h3>
-                    <p class="text-xs text-gray-500 mt-0.5">Are you sure you want to save this Final PR data? PDF will be generated after approval.</p>
+                    <h3 class="text-base font-bold text-gray-900 dark:text-white">Simpan Draft Final PR</h3>
+                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                        Data Final PR akan disimpan sebagai draft untuk divalidasi formatnya terlebih dahulu (tidak langsung ke PO).
+                    </p>
                 </div>
             </div>
             <div class="flex justify-end gap-2 pt-2">
-                <button type="button" onclick="closeSaveFinalPrModal()" class="px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition">Cancel</button>
-                <button type="button" onclick="submitFinalPrForm()" class="px-3 py-1.5 text-sm font-medium rounded-md text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition">Save Data</button>
+                <button type="button" onclick="closeSaveFinalPrModal()" class="px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">Cancel</button>
+                <button type="button" onclick="submitFinalPrForm()" class="px-3 py-1.5 text-sm font-medium rounded-md text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition">Simpan Draft</button>
             </div>
         </div>
     </div>
@@ -577,7 +581,7 @@
         <form id="finalPrDecisionForm"
               action="{{ route('procurement.comparisons.final-pr.decision', $procurement) }}"
               method="POST"
-              class="bg-white rounded-xl max-w-md w-full p-5 shadow-2xl border border-gray-200 space-y-4">
+              class="bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-5 shadow-2xl border border-gray-200 dark:border-gray-700 space-y-4">
             @csrf
             <input type="hidden" name="decision" id="finalPrDecisionType" value="revision">
 
@@ -588,15 +592,15 @@
                     </svg>
                 </div>
                 <div class="min-w-0">
-                    <h3 id="finalPrDecisionTitle" class="text-base font-bold text-gray-900">Revisi Final PR</h3>
-                    <p id="finalPrDecisionDesc" class="text-xs text-gray-500 mt-0.5">
+                    <h3 id="finalPrDecisionTitle" class="text-base font-bold text-gray-900 dark:text-white">Revisi Final PR</h3>
+                    <p id="finalPrDecisionDesc" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                         Kembalikan proses ke perbandingan vendor / revisi data Final PR.
                     </p>
                 </div>
             </div>
 
             <div>
-                <label for="finalPrDecisionNotes" class="block text-xs font-semibold text-gray-700 mb-1.5">
+                <label for="finalPrDecisionNotes" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                     Catatan <span class="text-rose-500">*</span>
                 </label>
                 <textarea id="finalPrDecisionNotes"
@@ -604,14 +608,14 @@
                           rows="3"
                           maxlength="1000"
                           placeholder="Tuliskan alasan revisi atau penolakan Final PR..."
-                          class="w-full rounded-lg border-gray-300 text-sm px-3 py-2 focus:border-amber-500 focus:ring-amber-500"
+                          class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-amber-500 focus:ring-amber-500"
                           required></textarea>
             </div>
 
             <div class="flex justify-end gap-2 pt-1">
                 <button type="button"
                         onclick="closeFinalPrDecisionModal()"
-                        class="px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition">
+                        class="px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                     Cancel
                 </button>
                 <button type="submit"
