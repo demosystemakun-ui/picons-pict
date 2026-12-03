@@ -27,6 +27,7 @@ class GeminiVisionService
     private ?string $fallbackModel;
     private int $timeoutSeconds;
     private int $connectTimeoutSeconds;
+    private ?string $proxy; // TAMBAHAN: Properti untuk Proxy
 
     public function __construct()
     {
@@ -36,7 +37,7 @@ class GeminiVisionService
             ?? config('services.gemini.vision_model')
             ?? env('GEMINI_MODEL')
             ?? env('GEMINI_VISION_MODEL')
-            ?? 'gemini-3.6-flash'
+            ?? 'gemini-1.5-flash' // Note: ganti jika Anda yakin model 3.6 sudah rilis
         );
 
         $fallback = (string) (config('services.gemini.fallback_model') ?? env('GEMINI_FALLBACK_MODEL', ''));
@@ -45,6 +46,9 @@ class GeminiVisionService
         $this->timeoutSeconds        = max((int) (config('services.gemini.timeout') ?? env('GEMINI_TIMEOUT', 35)), 10);
         $this->connectTimeoutSeconds = max((int) (config('services.gemini.connect_timeout') ?? env('GEMINI_CONNECT_TIMEOUT', 10)), 5);
         $this->baseUrl               = 'https://generativelanguage.googleapis.com/v1beta/models';
+        
+        // TAMBAHAN: Ambil konfigurasi proxy dari config atau .env
+        $this->proxy                 = config('services.gemini.proxy') ?? env('GEMINI_PROXY', null);
     }
 
     /**
@@ -80,15 +84,23 @@ class GeminiVisionService
             $url            = $this->url($this->model);
             $timeout        = $this->timeoutSeconds;
             $connectTimeout = $this->connectTimeoutSeconds;
+            $proxy          = $this->proxy; // Ambil proxy
 
-            $responses = Http::pool(function (Pool $pool) use ($payloads, $url, $timeout, $connectTimeout) {
+            // MODIFIKASI: Tambahkan proxy ke dalam Pool
+            $responses = Http::pool(function (Pool $pool) use ($payloads, $url, $timeout, $connectTimeout, $proxy) {
                 $requests = [];
                 foreach ($payloads as $n => $payload) {
-                    $requests[] = $pool->as((string) $n)
+                    $req = $pool->as((string) $n)
                         ->connectTimeout($connectTimeout)
                         ->timeout($timeout)
-                        ->withHeaders(['x-goog-api-key' => $this->apiKey])
-                        ->post($url, $payload);
+                        ->withHeaders(['x-goog-api-key' => $this->apiKey]);
+                    
+                    // Jika proxy di-set, tambahkan options
+                    if ($proxy) {
+                        $req->withOptions(['proxy' => $proxy]);
+                    }
+
+                    $requests[] = $req->post($url, $payload);
                 }
                 return $requests;
             });
@@ -280,13 +292,20 @@ class GeminiVisionService
 
             for ($attempt = 1; $attempt <= $maxRetries; $attempt++) {
                 try {
-                    $response = Http::connectTimeout($this->connectTimeoutSeconds)
+                    // MODIFIKASI: Buat request HTTP dengan proxy
+                    $request = Http::connectTimeout($this->connectTimeoutSeconds)
                         ->timeout($this->timeoutSeconds)
                         ->withHeaders([
                             'Content-Type'   => 'application/json',
                             'x-goog-api-key' => $this->apiKey,
-                        ])
-                        ->post($this->url($currentModel), $payload);
+                        ]);
+
+                    if ($this->proxy) {
+                        $request->withOptions(['proxy' => $this->proxy]);
+                    }
+
+                    $response = $request->post($this->url($currentModel), $payload);
+
                 } catch (\Throwable $e) {
                     Log::warning("Koneksi Gemini gagal (Model: {$currentModel}, Attempt: {$attempt}): " . $e->getMessage());
                     $lastException = new \RuntimeException($e->getMessage(), 0, $e);
@@ -303,6 +322,11 @@ class GeminiVisionService
                     $body    = $response->json() ?: $response->body();
                     $status  = $response->status();
                     $message = data_get($body, 'error.message') ?? 'Gemini API gagal: ' . $status;
+
+                    // Error lokasi geografis TIDAK BOLEH di-retry, langsung lempar error.
+                    if (str_contains(strtolower((string)$message), 'location is not supported')) {
+                        throw new \RuntimeException('Gagal: IP Address server/proxy Anda tidak didukung oleh Google Gemini.');
+                    }
 
                     $retryable = in_array($status, [429, 500, 503], true)
                         || str_contains(strtolower((string) $message), 'high demand');
