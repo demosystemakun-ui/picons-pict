@@ -7,6 +7,7 @@ use App\Models\ProcurementRequest;
 use App\Models\ConsumableRequest;
 use App\Models\ProcurementComparison;
 use App\Models\Signer;
+use App\Models\User;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -33,6 +34,69 @@ class ProcurementRequestController extends Controller
             ->get();
     }
 
+    private function userOptions()
+    {
+        return User::with('department')
+            ->orderBy('name')
+            ->get();
+    }
+
+    private function canAccessProcurement(ProcurementRequest $procurementRequest, User $user): bool
+    {
+        if ($user->hasAnyRole(['Super Admin', 'Admin'])) {
+            return true;
+        }
+
+        if ($user->hasRole('Admin Departemen')) {
+            return (int) $procurementRequest->department_id === (int) $user->department_id;
+        }
+
+        if ((int) $procurementRequest->user_id === (int) $user->id) {
+            return true;
+        }
+
+        $cleanUserName = mb_strtolower(trim((string) $user->name));
+        $cleanReqBy    = mb_strtolower(trim((string) $procurementRequest->request_by));
+
+        return $cleanUserName !== '' && $cleanUserName === $cleanReqBy;
+    }
+
+    private function resolveRequester(Request $request, ?int $fallbackUserId = null, ?string $fallbackRequestBy = null): array
+    {
+        $authUser = auth()->user();
+        $isAdmin  = $authUser?->hasAnyRole(['Super Admin', 'Admin']) ?? false;
+
+        $selectedUser = null;
+        if ($request->filled('requester_user_id')) {
+            $selectedUser = User::find((int) $request->input('requester_user_id'));
+        }
+
+        $rawRequestBy = trim((string) $request->input('request_by', ''));
+
+        if (!$selectedUser && $rawRequestBy !== '') {
+            $selectedUser = User::whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($rawRequestBy)])->first();
+        }
+
+        if ($selectedUser) {
+            return [
+                'user_id'    => (int) $selectedUser->id,
+                'request_by' => $rawRequestBy !== '' ? $rawRequestBy : (string) $selectedUser->name,
+            ];
+        }
+
+        if (!$isAdmin && $authUser) {
+            return [
+                'user_id'    => (int) $authUser->id,
+                'request_by' => $rawRequestBy !== '' ? $rawRequestBy : (string) $authUser->name,
+            ];
+        }
+
+        return [
+            'user_id'    => $fallbackUserId ?? ($authUser?->id ? (int) $authUser->id : null),
+            'request_by' => $rawRequestBy !== '' ? $rawRequestBy : (string) ($fallbackRequestBy ?? ''),
+        ];
+    }
+
     public function index(Request $request)
     {
         $user  = auth()->user();
@@ -43,7 +107,14 @@ class ProcurementRequestController extends Controller
         } elseif ($user->hasRole('Admin Departemen')) {
             $query->where('department_id', $user->department_id);
         } else {
-            $query->where('user_id', $user->id);
+            $cleanName = trim((string) $user->name);
+            $query->where(function ($sub) use ($user, $cleanName) {
+                $sub->where('user_id', $user->id);
+
+                if ($cleanName !== '') {
+                    $sub->orWhereRaw('LOWER(TRIM(request_by)) = ?', [mb_strtolower($cleanName)]);
+                }
+            });
         }
 
         if ($request->filled('stage')) {
@@ -66,9 +137,10 @@ class ProcurementRequestController extends Controller
         $suggestedNo = ProcurementRequest::generateNumber();
         $departments = Department::orderBy('name')->get();
         $signers     = $this->signerOptions();
+        $users       = $this->userOptions();
         $prefill     = session('prefill_pr_data');
 
-        return view('procurement.create', compact('suggestedNo', 'departments', 'signers', 'prefill'));
+        return view('procurement.create', compact('suggestedNo', 'departments', 'signers', 'users', 'prefill'));
     }
 
     public function store(Request $request)
@@ -79,7 +151,8 @@ class ProcurementRequestController extends Controller
         $rules = [
             'date' => 'required|date',
             'department_id' => 'required|exists:departments,id',
-            'request_by' => 'required|string|max:255',
+            'requester_user_id' => 'nullable|exists:users,id',
+            'request_by' => 'required_without:requester_user_id|nullable|string|max:255',
             'prepared_by' => 'required|string|max:255',
             'description' => 'required|string|max:255',
             'procurement_method' => 'required|in:po,cash_advance,reimbursement',
@@ -98,7 +171,7 @@ class ProcurementRequestController extends Controller
             'items.*.quantity' => 'required_with:items|numeric|min:0.01',
             'items.*.unit' => 'nullable|string|max:50',
             'consumable_request_ids' => 'nullable|array',
-            'consumable_request_ids.*' => 'exists:consumable_requests,id'
+            'consumable_request_ids.*' => 'exists:consumable_requests,id',
         ];
 
         if ($isAdmin) {
@@ -120,8 +193,10 @@ class ProcurementRequestController extends Controller
         try {
             $orderType  = $request->input('order_type');
             $department = Department::findOrFail($validated['department_id']);
+            $requester  = $this->resolveRequester($request);
 
-            $validated['user_id'] = auth()->id();
+            $validated['user_id'] = $requester['user_id'];
+            $validated['request_by'] = $requester['request_by'];
             $validated['division'] = $department->name;
             $validated['is_new_order'] = ($orderType === 'new_order');
             $validated['is_repeat_order'] = ($orderType === 'repeat_order');
@@ -148,7 +223,7 @@ class ProcurementRequestController extends Controller
             $validated['item_requirement_note'] = count($itemsData) > 1 ? '(Multiple Items - View Details)' : ($itemsData[0]['item_requirement_note'] ?? null);
             $validated['quantity'] = collect($itemsData)->sum('quantity');
 
-            unset($validated['order_type'], $validated['items'], $validated['consumable_request_ids']);
+            unset($validated['requester_user_id'], $validated['order_type'], $validated['items'], $validated['consumable_request_ids']);
 
             $procurementRequest = ProcurementRequest::create($validated);
 
@@ -205,50 +280,39 @@ class ProcurementRequestController extends Controller
 
     public function show(ProcurementRequest $procurementRequest)
     {
-        $user = auth()->user();
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurementRequest->department_id !== $user->department_id) abort(403, 'You do not have access to PRs from other departments.');
-            } else {
-                if ($procurementRequest->user_id !== $user->id) abort(403, 'You do not have access to this PR.');
-            }
+        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
+            abort(403, 'You do not have access to this PR.');
         }
+
         $procurementRequest->load('items', 'vendors', 'winnerVendor', 'finalComparison', 'attachments');
         return view('procurement.show', compact('procurementRequest'));
     }
 
     public function edit(ProcurementRequest $procurementRequest)
     {
-        $user = auth()->user();
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurementRequest->department_id !== $user->department_id) abort(403, 'You do not have access to edit PRs from other departments.');
-            } else {
-                if ($procurementRequest->user_id !== $user->id) abort(403, 'You do not have access to edit this PR.');
-            }
+        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
+            abort(403, 'You do not have access to edit this PR.');
         }
+
         $procurementRequest->load('items');
         $departments = Department::orderBy('name')->get();
         $signers     = $this->signerOptions();
+        $users       = $this->userOptions();
 
-        return view('procurement.edit', compact('procurementRequest', 'departments', 'signers'));
+        return view('procurement.edit', compact('procurementRequest', 'departments', 'signers', 'users'));
     }
 
     public function update(Request $request, ProcurementRequest $procurementRequest)
     {
-        $user = auth()->user();
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurementRequest->department_id !== $user->department_id) abort(403, 'You do not have access to update PRs from other departments.');
-            } else {
-                if ($procurementRequest->user_id !== $user->id) abort(403, 'You do not have access to update this PR.');
-            }
+        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
+            abort(403, 'You do not have access to update this PR.');
         }
 
         $validated = $request->validate([
             'date' => 'required|date',
             'department_id' => 'required|exists:departments,id',
-            'request_by' => 'required|string|max:255',
+            'requester_user_id' => 'nullable|exists:users,id',
+            'request_by' => 'required_without:requester_user_id|nullable|string|max:255',
             'prepared_by' => 'required|string|max:255',
             'description' => 'required|string|max:255',
             'procurement_method' => 'required|in:po,cash_advance,reimbursement',
@@ -272,15 +336,17 @@ class ProcurementRequestController extends Controller
 
         DB::beginTransaction();
         try {
-            // ✅ LOGIKA AUTO-RESET STATUS REVISI
             if ($procurementRequest->status === 'revision') {
                 $validated['status'] = 'pending';
-                $validated['review_notes'] = null; // Bersihkan catatan lama
+                $validated['review_notes'] = null;
             }
 
-            $orderType = $request->input('order_type');
+            $orderType  = $request->input('order_type');
             $department = Department::findOrFail($validated['department_id']);
+            $requester  = $this->resolveRequester($request, $procurementRequest->user_id, $procurementRequest->request_by);
 
+            $validated['user_id'] = $requester['user_id'];
+            $validated['request_by'] = $requester['request_by'];
             $validated['division'] = $department->name;
             $validated['is_new_order'] = ($orderType === 'new_order');
             $validated['is_repeat_order'] = ($orderType === 'repeat_order');
@@ -288,7 +354,7 @@ class ProcurementRequestController extends Controller
             $validated['is_services'] = ($orderType === 'services');
 
             $items = $validated['items'];
-            unset($validated['order_type'], $validated['items']);
+            unset($validated['requester_user_id'], $validated['order_type'], $validated['items']);
 
             $validated['item_name'] = count($items) > 1 ? '(Multiple Items - See Attachment Details)' : $items[0]['item_name'];
             $validated['item_requirement_note'] = count($items) > 1 ? '(Multiple Items - See Attachment Details)' : ($items[0]['item_requirement_note'] ?? null);
@@ -326,7 +392,6 @@ class ProcurementRequestController extends Controller
 
             DB::commit();
 
-            // Pesan sukses berbeda jika ini adalah pengajuan ulang hasil revisi
             if (isset($validated['status']) && $validated['status'] === 'pending' && $procurementRequest->wasChanged('status')) {
                 return redirect()->route('procurement.show', $procurementRequest)
                     ->with('success', 'PR berhasil diperbaiki dan diajukan ulang ke Admin untuk direview.');
@@ -342,14 +407,10 @@ class ProcurementRequestController extends Controller
 
     public function destroy(ProcurementRequest $procurementRequest)
     {
-        $user = auth()->user();
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurementRequest->department_id !== $user->department_id) abort(403, 'You do not have access to delete PRs from other departments.');
-            } else {
-                if ($procurementRequest->user_id !== $user->id) abort(403, 'You do not have access to delete this PR.');
-            }
+        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
+            abort(403, 'You do not have access to delete this PR.');
         }
+
         foreach ($procurementRequest->items as $item) {
             if ($item->picture && Storage::disk('supabase-procurement_request')->exists($item->picture)) {
                 Storage::disk('supabase-procurement_request')->delete($item->picture);
@@ -362,14 +423,10 @@ class ProcurementRequestController extends Controller
 
     public function print(ProcurementRequest $procurementRequest)
     {
-        $user = auth()->user();
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurementRequest->department_id !== $user->department_id) abort(403, 'Unauthorized action.');
-            } else {
-                if ($procurementRequest->user_id !== $user->id) abort(403, 'Unauthorized action.');
-            }
+        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
+            abort(403, 'Unauthorized action.');
         }
+
         $procurement = $this->mapToPrintData($procurementRequest);
         $isDraft = $procurementRequest->status === 'pending';
         return view('procurement.print', compact('procurement', 'isDraft'));
@@ -378,12 +435,8 @@ class ProcurementRequestController extends Controller
     public function printFinal(ProcurementRequest $procurementRequest)
     {
         $user = auth()->user();
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurementRequest->department_id !== $user->department_id) abort(403, 'Unauthorized action.');
-            } else {
-                if ($procurementRequest->user_id !== $user->id) abort(403, 'Unauthorized action.');
-            }
+        if (!$this->canAccessProcurement($procurementRequest, $user)) {
+            abort(403, 'Unauthorized action.');
         }
 
         $procurement = $this->mapToPrintData($procurementRequest);
@@ -421,14 +474,10 @@ class ProcurementRequestController extends Controller
 
     public function pdf(ProcurementRequest $procurementRequest)
     {
-        $user = auth()->user();
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurementRequest->department_id !== $user->department_id) abort(403, 'Unauthorized action.');
-            } else {
-                if ($procurementRequest->user_id !== $user->id) abort(403, 'Unauthorized action.');
-            }
+        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
+            abort(403, 'Unauthorized action.');
         }
+
         $procurement = $this->mapToPrintData($procurementRequest);
         $isDraft = $procurementRequest->status === 'pending';
 
@@ -463,12 +512,8 @@ class ProcurementRequestController extends Controller
     public function pdfFinal(ProcurementRequest $procurementRequest)
     {
         $user = auth()->user();
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurementRequest->department_id !== $user->department_id) abort(403, 'Unauthorized action.');
-            } else {
-                if ($procurementRequest->user_id !== $user->id) abort(403, 'Unauthorized action.');
-            }
+        if (!$this->canAccessProcurement($procurementRequest, $user)) {
+            abort(403, 'Unauthorized action.');
         }
 
         $procurement = $this->mapToPrintData($procurementRequest);
@@ -646,13 +691,8 @@ class ProcurementRequestController extends Controller
 
     public function updateStatus(Request $request, ProcurementRequest $procurementRequest)
     {
-        $user = auth()->user();
-        if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
-            if ($user->hasRole('Admin Departemen')) {
-                if ($procurementRequest->department_id !== $user->department_id) abort(403, 'You cannot process PRs from other departments.');
-            } else {
-                if ($procurementRequest->user_id !== $user->id) abort(403, 'You cannot process this PR.');
-            }
+        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
+            abort(403, 'You cannot process this PR.');
         }
 
         $validated = $request->validate([
@@ -748,7 +788,7 @@ class ProcurementRequestController extends Controller
         try {
             $wa = new WhatsAppService();
             $prNo = $pr->no;
-            $pemohon = auth()->user()->name ?? 'Staff';
+            $pemohon = $pr->request_by ?: (auth()->user()->name ?? 'Staff');
 
             $admins = \App\Models\User::role(['Super Admin', 'Admin'])->get();
 

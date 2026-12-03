@@ -4,6 +4,7 @@
 @section('page-title', 'Edit Procurement Request')
 
 @php
+    $userList = collect($users ?? []);
     $signerList = collect($signers ?? []);
     $approvalChainFields = [
         ['name' => 'pic_name',         'label' => 'PIC'],
@@ -12,11 +13,18 @@
         ['name' => 'coo_name',         'label' => 'COO'],
     ];
 
-    // Tentukan order type yang aktif
     $activeOrderType = 'goods';
     if ($procurementRequest->is_new_order) $activeOrderType = 'new_order';
     elseif ($procurementRequest->is_repeat_order) $activeOrderType = 'repeat_order';
     elseif ($procurementRequest->is_services) $activeOrderType = 'services';
+
+    $initialRequestBy = old('request_by', $procurementRequest->request_by);
+    $initialRequesterUserId = old(
+        'requester_user_id',
+        $procurementRequest->user_id
+            ?? optional($userList->first(fn ($u) => mb_strtolower(trim($u->name)) === mb_strtolower(trim((string) $initialRequestBy))))->id
+            ?? ''
+    );
 @endphp
 
 @section('content')
@@ -39,7 +47,7 @@
         </div>
     </div>
 
-    {{-- ✅ ALERT CATATAN REVISI (Hanya muncul jika status = revision) --}}
+    {{-- ALERT CATATAN REVISI --}}
     @if($procurementRequest->status === 'revision')
         <div class="mb-6 bg-amber-50 dark:bg-amber-900/20 border-l-4 border-amber-500 p-4 rounded-r-xl shadow-sm">
             <div class="flex items-start">
@@ -81,7 +89,6 @@
         </div>
     @endif
 
-    {{-- ✅ FORM DENGAN ENCTYPE UNTUK UPLOAD GAMBAR --}}
     <form method="POST" action="{{ route('procurement.update', $procurementRequest->id) }}" enctype="multipart/form-data" class="space-y-6">
         @csrf
         @method('PUT')
@@ -127,16 +134,53 @@
                     </div>
                 </div>
 
-                {{-- Row 2: request_by + department + prepared_by --}}
+                {{-- Row 2: request_by (searchable select) + department + prepared_by --}}
                 <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
-                    <div class="sm:col-span-4">
-                        <label for="request_by" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                    <div class="sm:col-span-4 relative" id="requesterSearchWrapper">
+                        <label for="request_by_search" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
                             Request By <span class="text-red-500">*</span>
                         </label>
-                        <input type="text" id="request_by" name="request_by"
-                               value="{{ old('request_by', $procurementRequest->request_by) }}" required
-                               class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                        <input type="hidden" id="requester_user_id" name="requester_user_id" value="{{ $initialRequesterUserId }}">
+                        <input type="hidden" id="request_by" name="request_by" value="{{ $initialRequestBy }}">
+
+                        <div class="relative">
+                            <input type="text" id="request_by_search"
+                                   value="{{ $initialRequestBy }}"
+                                   placeholder="Cari nama user..."
+                                   autocomplete="off" required
+                                   class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 pr-7 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                            <button type="button" id="request_by_clear" title="Clear"
+                                    class="hidden absolute inset-y-0 right-2 flex items-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-xs">
+                                &times;
+                            </button>
+                        </div>
+
+                        <div id="request_by_dropdown"
+                             class="hidden absolute z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 shadow-lg">
+                            @foreach($userList as $u)
+                                <button type="button"
+                                        class="requester-option w-full px-3 py-2 text-left text-xs hover:bg-primary-50 dark:hover:bg-gray-700 flex items-center justify-between gap-2 border-b border-gray-100 dark:border-gray-700/60 last:border-b-0"
+                                        data-id="{{ $u->id }}"
+                                        data-name="{{ $u->name }}"
+                                        data-dept-id="{{ $u->department_id ?? '' }}"
+                                        data-search="{{ mb_strtolower($u->name . ' ' . ($u->department->name ?? '') . ' ' . ($u->email ?? '')) }}">
+                                    <span class="font-medium text-gray-900 dark:text-gray-100 truncate">{{ $u->name }}</span>
+                                    @if(!empty($u->department?->name))
+                                        <span class="text-[10px] text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 rounded flex-shrink-0">
+                                            {{ $u->department->name }}
+                                        </span>
+                                    @endif
+                                </button>
+                            @endforeach
+                            <div id="request_by_empty" class="hidden px-3 py-2 text-[11px] text-gray-500 dark:text-gray-400">
+                                User tidak ditemukan. Nama yang diketik tetap dipakai.
+                            </div>
+                        </div>
+                        <p class="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
+                            History otomatis masuk ke akun user terpilih.
+                        </p>
                     </div>
+
                     <div class="sm:col-span-4">
                         <label for="department_id" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
                             Division / Department <span class="text-red-500">*</span>
@@ -153,6 +197,7 @@
                             <p class="mt-1 text-[11px] text-red-500">{{ $message }}</p>
                         @enderror
                     </div>
+
                     <div class="sm:col-span-4">
                         <label for="prepared_by" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
                             Prepared By <span class="text-red-500">*</span>
@@ -270,10 +315,8 @@
 
             <div class="p-5 space-y-4">
                 <div id="manualItemContainer" class="space-y-3">
-                    {{-- LOOPING DATA ITEM YANG SUDAH ADA --}}
                     @foreach($procurementRequest->items as $index => $item)
                         <div class="item-row grid grid-cols-12 gap-3 items-end p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30">
-                            
                             <input type="hidden" name="items[{{ $index }}][existing_picture]" value="{{ $item->picture }}">
 
                             <div class="col-span-12 sm:col-span-4">
@@ -409,8 +452,103 @@
 
 @push('scripts')
 <script>
-    // Index dimulai dari jumlah item yang sudah ada (agar tidak bentrok dengan ID input)
     let manualItemIndex = {{ $procurementRequest->items->count() }};
+
+    function initRequesterSearchSelect() {
+        const wrapper     = document.getElementById('requesterSearchWrapper');
+        const searchInput = document.getElementById('request_by_search');
+        const userIdInput = document.getElementById('requester_user_id');
+        const reqByInput  = document.getElementById('request_by');
+        const dropdown    = document.getElementById('request_by_dropdown');
+        const clearBtn    = document.getElementById('request_by_clear');
+        const emptyState  = document.getElementById('request_by_empty');
+        const options     = Array.from(document.querySelectorAll('#request_by_dropdown .requester-option'));
+        const deptSelect  = document.getElementById('department_id');
+
+        if (!wrapper || !searchInput || !userIdInput || !reqByInput || !dropdown) return;
+
+        function toggleClear() {
+            if (!clearBtn) return;
+            clearBtn.classList.toggle('hidden', searchInput.value.trim() === '');
+        }
+
+        function filterList(keyword) {
+            const q = keyword.trim().toLowerCase();
+            let visible = 0;
+
+            options.forEach((opt) => {
+                const text = opt.getAttribute('data-search') || '';
+                const matched = q === '' || text.includes(q);
+                opt.classList.toggle('hidden', !matched);
+                if (matched) visible++;
+            });
+
+            if (emptyState) {
+                emptyState.classList.toggle('hidden', visible > 0);
+            }
+        }
+
+        function openMenu() {
+            filterList(searchInput.value);
+            dropdown.classList.remove('hidden');
+        }
+
+        function closeMenu() {
+            dropdown.classList.add('hidden');
+        }
+
+        searchInput.addEventListener('focus', openMenu);
+
+        searchInput.addEventListener('input', function () {
+            const val = this.value;
+            reqByInput.value = val;
+
+            const exact = options.find(
+                (opt) => (opt.getAttribute('data-name') || '').trim().toLowerCase() === val.trim().toLowerCase()
+            );
+            userIdInput.value = exact ? (exact.getAttribute('data-id') || '') : '';
+
+            toggleClear();
+            openMenu();
+        });
+
+        options.forEach((opt) => {
+            opt.addEventListener('click', function () {
+                const id     = this.getAttribute('data-id') || '';
+                const name   = this.getAttribute('data-name') || '';
+                const deptId = this.getAttribute('data-dept-id') || '';
+
+                userIdInput.value = id;
+                reqByInput.value  = name;
+                searchInput.value = name;
+
+                if (deptId && deptSelect) {
+                    deptSelect.value = deptId;
+                    deptSelect.dispatchEvent(new Event('change'));
+                }
+
+                toggleClear();
+                closeMenu();
+            });
+        });
+
+        clearBtn?.addEventListener('click', function () {
+            userIdInput.value = '';
+            reqByInput.value  = '';
+            searchInput.value = '';
+            toggleClear();
+            openMenu();
+            searchInput.focus();
+        });
+
+        document.addEventListener('click', function (e) {
+            if (!wrapper.contains(e.target)) {
+                closeMenu();
+            }
+        });
+
+        toggleClear();
+    }
 
     function syncApprovalSigner(selectEl, targetInputId) {
         const inputEl = document.getElementById(targetInputId);
@@ -476,11 +614,12 @@
 
         container.appendChild(newRow);
         manualItemIndex++;
-        
+
         if (window.lucide) lucide.createIcons();
     }
 
     document.addEventListener('DOMContentLoaded', function () {
+        initRequesterSearchSelect();
         initApprovalSignerSync();
     });
 </script>
