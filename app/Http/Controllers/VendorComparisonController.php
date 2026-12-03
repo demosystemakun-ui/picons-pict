@@ -7,9 +7,11 @@ use App\Models\ProcurementComparison;
 use App\Models\ProcurementComparisonAttachment;
 use App\Models\ProcurementRequest;
 use App\Models\ProcurementVendor;
+use App\Models\User;
 use App\Services\GeminiVisionService;
 use App\Services\WhatsAppService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -26,8 +28,6 @@ class VendorComparisonController extends Controller
 
     public function index(ProcurementRequest $procurement)
     {
-        $user = auth()->user();
-
         $currentStatus = $procurement->finalComparison?->status ?? $procurement->status;
 
         if (!in_array($currentStatus, ['approved', 'processed', 'pending_review_final', 'pending_final_sign', 'final_approved'], true)) {
@@ -103,11 +103,75 @@ class VendorComparisonController extends Controller
                 ->with('info', 'Final PR already exists and validated.');
         }
 
-        $procurement->load('winnerVendor.items', 'department');
+        $relations = ['winnerVendor.items', 'department'];
+        if (method_exists($procurement, 'items')) {
+            $relations[] = 'items';
+        }
+        $procurement->load($relations);
 
+        $displayWinnerItems = $this->resolveDisplayWinnerItems($procurement);
         $suggestedFinalNumber = $this->generateFinalNumber($procurement);
 
-        return view('procurement.comparison.create-final-pr', compact('procurement', 'suggestedFinalNumber'));
+        $signerOptions = User::query()
+            ->whereNotNull('name')
+            ->orderBy('name')
+            ->pluck('name')
+            ->map(fn ($name) => trim((string) $name))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        return view('procurement.comparison.create-final-pr', compact(
+            'procurement',
+            'suggestedFinalNumber',
+            'displayWinnerItems',
+            'signerOptions'
+        ));
+    }
+
+    private function resolveDisplayWinnerItems(ProcurementRequest $procurement): Collection
+    {
+        $winner = $procurement->winnerVendor;
+        if ($winner && $winner->items && $winner->items->count() > 0) {
+            return $winner->items;
+        }
+
+        if (method_exists($procurement, 'items') && $procurement->items && $procurement->items->count() > 0) {
+            $prItems = $procurement->items;
+            $totalPrQty = max((float) $prItems->sum(fn ($i) => (float) ($i->quantity ?? $i->qty ?? 1)), 1.0);
+            $vendorSubtotal = (float) ($winner->subtotal ?? $winner->total_price ?? 0);
+
+            return $prItems->map(function ($prItem) use ($totalPrQty, $vendorSubtotal) {
+                $name = (string) ($prItem->item_name ?? $prItem->product_name ?? $prItem->name ?? 'Item');
+                $qty  = max((float) ($prItem->quantity ?? $prItem->qty ?? 1), 1.0);
+                $shareSubtotal = $vendorSubtotal > 0
+                    ? round(($qty / $totalPrQty) * $vendorSubtotal, 2)
+                    : ((float) ($prItem->unit_price ?? $prItem->price ?? 0) * $qty);
+                $unitPrice = $qty > 0 ? round($shareSubtotal / $qty, 2) : 0;
+
+                return (object) [
+                    'product_name' => $name,
+                    'variant'      => $prItem->variant ?? ($prItem->item_requirement_note ?? null),
+                    'quantity'     => $qty,
+                    'unit_price'   => $unitPrice,
+                    'subtotal'     => $shareSubtotal,
+                ];
+            });
+        }
+
+        if ($winner && (float) ($winner->subtotal ?? $winner->total_price ?? 0) > 0) {
+            $amount = (float) ($winner->subtotal ?? $winner->total_price);
+            return collect([(object) [
+                'product_name' => $procurement->description ?: ('Pembelian ' . $winner->vendor_name),
+                'variant'      => $winner->marketplace ?: 'Toko / Manual',
+                'quantity'     => 1,
+                'unit_price'   => $amount,
+                'subtotal'     => $amount,
+            ]]);
+        }
+
+        return collect();
     }
 
     private function generateFinalNumber(ProcurementRequest $procurement): string
@@ -183,6 +247,12 @@ class VendorComparisonController extends Controller
 
         $validated = $request->validate($rules);
 
+        $relations = ['winnerVendor.items', 'department'];
+        if (method_exists($procurement, 'items')) {
+            $relations[] = 'items';
+        }
+        $procurement->load($relations);
+
         DB::beginTransaction();
         try {
             $procurement->update([
@@ -233,16 +303,15 @@ class VendorComparisonController extends Controller
                         'notes'                  => 'Otomatis dibuat dari PR: ' . ($finalData->final_number ?? 'DRAFT'),
                     ]);
 
-                    if ($procurement->winnerVendor) {
-                        foreach ($procurement->winnerVendor->items as $item) {
-                            $ca->items()->create([
-                                'item_description' => $item->product_name,
-                                'qty'              => $item->quantity,
-                                'unit'             => 'Pcs',
-                                'price'            => $item->unit_price,
-                                'purpose'          => 'Pembelian dari vendor ' . $procurement->winnerVendor->vendor_name,
-                            ]);
-                        }
+                    $caSourceItems = $this->resolveDisplayWinnerItems($procurement);
+                    foreach ($caSourceItems as $item) {
+                        $ca->items()->create([
+                            'item_description' => $item->product_name ?? $item->item_name ?? '-',
+                            'qty'              => $item->quantity ?? $item->qty ?? 1,
+                            'unit'             => 'Pcs',
+                            'price'            => $item->unit_price ?? $item->price ?? 0,
+                            'purpose'          => 'Pembelian dari vendor ' . $procurement->winnerVendor->vendor_name,
+                        ]);
                     }
                 }
             }
@@ -268,7 +337,7 @@ class VendorComparisonController extends Controller
             $wa = new WhatsAppService();
             $prNo = $finalData->final_number ?? $procurement->no;
 
-            $admins = \App\Models\User::role(['Super Admin', 'Admin'])->get();
+            $admins = User::role(['Super Admin', 'Admin'])->get();
 
             foreach ($admins as $admin) {
                 if (!empty($admin->phone_number)) {
@@ -865,7 +934,6 @@ class VendorComparisonController extends Controller
                 }
             }
 
-            // Evaluasi pemenang antarvendor berdasarkan total_price termurah (tie-breaker: saw_score tertinggi)
             $this->autoPickWinner($procurement);
 
             DB::commit();
