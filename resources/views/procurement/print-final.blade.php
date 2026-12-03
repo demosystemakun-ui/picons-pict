@@ -51,9 +51,58 @@
     }
     body .fpr .bold-underline-title { font-size: 2.1em; }
 
+    /* ═══ LAMPIRAN PAGE BREAK & STYLING ═══ */
+    .attachment-section {
+        page-break-before: always;
+        break-before: page;
+        width: 100%;
+        margin-top: 24px;
+    }
+    .attachment-header {
+        border-bottom: 1.5px solid #000;
+        padding-bottom: 6px;
+        margin-bottom: 14px;
+    }
+    .attachment-header h2 {
+        margin: 0 0 4px 0;
+        font-size: 15px;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+    }
+    .attachment-header p {
+        margin: 0;
+        font-size: 11px;
+        color: #333;
+    }
+    .attachment-card {
+        border: 1px solid #000;
+        margin-bottom: 16px;
+        page-break-inside: avoid;
+        break-inside: avoid;
+    }
+    .attachment-card-title {
+        background: #f3f4f6;
+        border-bottom: 1px solid #000;
+        padding: 6px 10px;
+        font-weight: bold;
+        font-size: 11px;
+    }
+    .attachment-card-body {
+        padding: 10px;
+        text-align: center;
+    }
+    .attachment-card-body img {
+        max-width: 100%;
+        max-height: 220mm;
+        width: auto;
+        height: auto;
+        display: inline-block;
+    }
+
     @media print {
         html, body { background: #fff; }
         .sheet { box-shadow: none; margin: 0 auto; width: 100%; max-width: none; }
+        .attachment-section { margin-top: 0; }
     }
 
     @media screen {
@@ -102,10 +151,11 @@
         }
     }
 
-    $p       = $procurement;
-    $vendors = collect($p['vendors'] ?? [])->values();
-    $winner  = $p['winner'] ?? null;
-    $budget  = strtolower(trim((string) ($p['budget_type'] ?? '')));
+    $p           = $procurement;
+    $vendors     = collect($p['vendors'] ?? [])->values();
+    $winner      = $p['winner'] ?? null;
+    $budget      = strtolower(trim((string) ($p['budget_type'] ?? '')));
+    $attachments = collect($p['attachments'] ?? [])->values();
 
     $money    = fn ($n) => number_format((float) $n, 0, ',', '.');
     $taxLabel = fn ($v) => ((float) ($v['tax_ppn'] ?? 0)) > 0 ? 'Including Tax' : 'Exclude Tax';
@@ -337,19 +387,91 @@
             <td></td>
         </tr>
     </table>
+
+    {{-- ═══ LAMPIRAN SCREENSHOT BUKTI PERBANDINGAN VENDOR ═══ --}}
+    @if($attachments->isNotEmpty())
+        <div class="attachment-section">
+            <div class="attachment-header">
+                <h2>Lampiran Bukti Perbandingan Vendor</h2>
+                <p>
+                    <strong>No. Final PR:</strong> {{ $p['no'] ?? '-' }}
+                    &nbsp;|&nbsp;
+                    <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }}
+                    &nbsp;|&nbsp;
+                    <strong>Total Lampiran:</strong> {{ $attachments->count() }} file
+                </p>
+            </div>
+
+            @foreach($attachments as $idx => $att)
+                @php
+                    $typeRaw = strtolower((string) ($att['attachment_type'] ?? $att['category'] ?? $att['type'] ?? ''));
+                    $typeLabel = match ($typeRaw) {
+                        'checkout', 'nota', 'receipt', 'invoice' => 'Nota / Checkout',
+                        'product', 'barang', 'item'              => 'Barang / Produk',
+                        default                                  => ($typeRaw !== '' ? ucfirst($typeRaw) : 'Lampiran'),
+                    };
+                    $vendorName = $att['vendor']['company_name']
+                        ?? $att['vendor']['vendor_name']
+                        ?? $att['vendor_name']
+                        ?? null;
+                    $imgSrc = $att['image_url'] ?? $att['data_uri'] ?? null;
+                @endphp
+
+                <div class="attachment-card">
+                    <div class="attachment-card-title">
+                        Lampiran {{ $idx + 1 }} — {{ $typeLabel }}
+                        @if(!empty($vendorName))
+                            ({{ $vendorName }})
+                        @endif
+                    </div>
+                    <div class="attachment-card-body">
+                        @if($imgSrc)
+                            <img src="{{ $imgSrc }}" alt="Lampiran {{ $idx + 1 }}">
+                        @else
+                            <div style="padding: 20px; color: #777; font-style: italic;">
+                                Gambar lampiran tidak dapat dimuat.
+                            </div>
+                        @endif
+                    </div>
+                </div>
+            @endforeach
+        </div>
+    @endif
 </div>
 </div>
 
-{{-- AUTO PRINT --}}
+{{-- AUTO PRINT (TUNGGU SEMUA GAMBAR SELESAI DIMUAT) --}}
 <script>
     (function () {
         const returnUrl = document.referrer || null;
 
-        window.addEventListener('load', function () {
-            setTimeout(function () {
-                window.print();
-            }, 300);
-        });
+        function waitForImagesAndPrint() {
+            const images = Array.from(document.querySelectorAll('img'));
+            const pending = images.filter(img => !img.complete);
+
+            if (pending.length === 0) {
+                setTimeout(() => window.print(), 300);
+                return;
+            }
+
+            let loaded = 0;
+            const done = () => {
+                loaded++;
+                if (loaded >= pending.length) {
+                    setTimeout(() => window.print(), 300);
+                }
+            };
+
+            pending.forEach(img => {
+                img.addEventListener('load', done, { once: true });
+                img.addEventListener('error', done, { once: true });
+            });
+
+            // Fallback maksimal 4 detik agar dialog print tetap muncul meski ada gambar lambat
+            setTimeout(() => window.print(), 4000);
+        }
+
+        window.addEventListener('load', waitForImagesAndPrint);
 
         window.addEventListener('afterprint', function () {
             setTimeout(function () {

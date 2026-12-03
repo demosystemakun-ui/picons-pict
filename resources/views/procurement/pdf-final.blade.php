@@ -42,6 +42,50 @@
         position: relative;
         font-size: 9.5px;
     }
+
+    /* ═══ LAMPIRAN PAGE BREAK & STYLING ═══ */
+    .attachment-section {
+        page-break-before: always;
+        width: 100%;
+    }
+    .attachment-header {
+        border-bottom: 1.5px solid #000;
+        padding-bottom: 6px;
+        margin-bottom: 12px;
+    }
+    .attachment-header h2 {
+        margin: 0 0 3px 0;
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+    }
+    .attachment-header p {
+        margin: 0;
+        font-size: 9px;
+        color: #333;
+    }
+    .attachment-card {
+        border: 1px solid #000;
+        margin-bottom: 14px;
+        page-break-inside: avoid;
+    }
+    .attachment-card-title {
+        background: #f3f4f6;
+        border-bottom: 1px solid #000;
+        padding: 5px 8px;
+        font-weight: bold;
+        font-size: 9.5px;
+    }
+    .attachment-card-body {
+        padding: 8px;
+        text-align: center;
+    }
+    .attachment-card-body img {
+        max-width: 100%;
+        max-height: 620px;
+        width: auto;
+        height: auto;
+    }
 </style>
 </head>
 <body>
@@ -84,10 +128,11 @@
         }
     }
 
-    $p       = $procurement;
-    $vendors = collect($p['vendors'] ?? [])->values();
-    $winner  = $p['winner'] ?? null;
-    $budget  = strtolower(trim((string) ($p['budget_type'] ?? '')));
+    $p           = $procurement;
+    $vendors     = collect($p['vendors'] ?? [])->values();
+    $winner      = $p['winner'] ?? null;
+    $budget      = strtolower(trim((string) ($p['budget_type'] ?? '')));
+    $attachments = collect($p['attachments'] ?? [])->values();
 
     $money    = fn ($n) => number_format((float) $n, 0, ',', '.');
     $taxLabel = fn ($v) => ((float) ($v['tax_ppn'] ?? 0)) > 0 ? 'Including Tax' : 'Exclude Tax';
@@ -319,6 +364,56 @@
             <td></td>
         </tr>
     </table>
+
+    {{-- ═══ LAMPIRAN SCREENSHOT BUKTI PERBANDINGAN VENDOR ═══ --}}
+    @if($attachments->isNotEmpty())
+        <div class="attachment-section">
+            <div class="attachment-header">
+                <h2>Lampiran Bukti Perbandingan Vendor</h2>
+                <p>
+                    <strong>No. Final PR:</strong> {{ $p['no'] ?? '-' }}
+                    &nbsp;|&nbsp;
+                    <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }}
+                    &nbsp;|&nbsp;
+                    <strong>Total Lampiran:</strong> {{ $attachments->count() }} file
+                </p>
+            </div>
+
+            @foreach($attachments as $idx => $att)
+                @php
+                    $typeRaw = strtolower((string) ($att['attachment_type'] ?? $att['category'] ?? $att['type'] ?? ''));
+                    $typeLabel = match ($typeRaw) {
+                        'checkout', 'nota', 'receipt', 'invoice' => 'Nota / Checkout',
+                        'product', 'barang', 'item'              => 'Barang / Produk',
+                        default                                  => ($typeRaw !== '' ? ucfirst($typeRaw) : 'Lampiran'),
+                    };
+                    $vendorName = $att['vendor']['company_name']
+                        ?? $att['vendor']['vendor_name']
+                        ?? $att['vendor_name']
+                        ?? null;
+                    $imgSrc = $att['data_uri'] ?? null;
+                @endphp
+
+                <div class="attachment-card">
+                    <div class="attachment-card-title">
+                        Lampiran {{ $idx + 1 }} — {{ $typeLabel }}
+                        @if(!empty($vendorName))
+                            ({{ $vendorName }})
+                        @endif
+                    </div>
+                    <div class="attachment-card-body">
+                        @if($imgSrc)
+                            <img src="{{ $imgSrc }}" alt="Lampiran {{ $idx + 1 }}">
+                        @else
+                            <div style="padding: 20px; color: #777; font-style: italic;">
+                                Gambar lampiran tidak dapat dimuat.
+                            </div>
+                        @endif
+                    </div>
+                </div>
+            @endforeach
+        </div>
+    @endif
 </div>
 </div>
 

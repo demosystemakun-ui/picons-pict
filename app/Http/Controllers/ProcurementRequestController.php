@@ -486,6 +486,60 @@ class ProcurementRequestController extends Controller
             ->first();
     }
 
+    private function resolveAttachmentPublicUrl(array $att): ?string
+    {
+        $path = $att['file_path'] ?? $att['path'] ?? $att['image_path'] ?? $att['url'] ?? null;
+        if (!$path) {
+            return null;
+        }
+
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return $path;
+        }
+
+        $projectId = 'thlvvgolwryzhdxjgyvz';
+        $bucket    = env('SUPABASE_PROCUREMENT_REQUEST_BUCKET', 'procurement_request');
+
+        return "https://{$projectId}.supabase.co/storage/v1/object/public/{$bucket}/" . ltrim($path, '/');
+    }
+
+    private function resolveAttachmentDataUri(array $att): ?string
+    {
+        $path = $att['file_path'] ?? $att['path'] ?? $att['image_path'] ?? $att['url'] ?? null;
+        if (!$path) {
+            return null;
+        }
+
+        try {
+            $bucket = env('SUPABASE_PROCUREMENT_REQUEST_BUCKET', 'procurement_request');
+            if (str_contains($path, "/{$bucket}/")) {
+                $path = explode("/{$bucket}/", $path, 2)[1];
+            }
+
+            if (!str_starts_with($path, 'http://') && !str_starts_with($path, 'https://')) {
+                $disk = Storage::disk('supabase-procurement_request');
+                if ($disk->exists($path)) {
+                    $binary = $disk->get($path);
+                    $mime   = $disk->mimeType($path) ?: 'image/jpeg';
+                    return 'data:' . $mime . ';base64,' . base64_encode($binary);
+                }
+            }
+
+            if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+                $binary = @file_get_contents($path);
+                if ($binary !== false) {
+                    $finfo = new \finfo(FILEINFO_MIME_TYPE);
+                    $mime  = $finfo->buffer($binary) ?: 'image/jpeg';
+                    return 'data:' . $mime . ';base64,' . base64_encode($binary);
+                }
+            }
+        } catch (Throwable $e) {
+            Log::warning('Gagal memuat gambar lampiran untuk PDF Final PR: ' . $e->getMessage());
+        }
+
+        return null;
+    }
+
     private function buildFinalPrViewData(ProcurementRequest $procurementRequest): array
     {
         $procurement = $this->mapToPrintData($procurementRequest);
@@ -559,7 +613,13 @@ class ProcurementRequestController extends Controller
             ])->toArray(),
         ] : null;
 
-        $procurement['attachments']          = $procurementRequest->attachments->toArray();
+        $procurement['attachments'] = $procurementRequest->attachments->map(function ($att) {
+            $arr = $att->toArray();
+            $arr['data_uri']  = $this->resolveAttachmentDataUri($arr);
+            $arr['image_url'] = $this->resolveAttachmentPublicUrl($arr);
+            return $arr;
+        })->toArray();
+
         $procurement['reason_choose_vendor'] = $this->generateReasonText($procurementRequest);
 
         $procurement['signatures'] = [
