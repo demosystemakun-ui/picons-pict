@@ -241,13 +241,27 @@
                     </div>
                 </div>
 
+                {{-- REQUIRED SPEC: dropdown label + nilai, bisa tambah baris --}}
                 <div>
-                    <label for="required_spec" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-                        Required Spec
-                    </label>
-                    <textarea id="required_spec" name="required_spec" rows="3"
-                              placeholder="Detailed specification and the reason behind it"
-                              class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('required_spec', $prefill['required_spec'] ?? '') }}</textarea>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
+                            Required Spec <span class="text-gray-400 font-normal">(opsional)</span>
+                        </label>
+                        <button type="button" onclick="addSpecRow()"
+                                class="inline-flex items-center gap-1 text-xs font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                            Tambah Baris
+                        </button>
+                    </div>
+
+                    <div id="specRows" class="space-y-2"></div>
+
+                    <p class="mt-1.5 text-[11px] text-gray-500">
+                        Pilih label lalu isi nilainya. Label yang sudah dipakai otomatis hilang dari pilihan. Pilih "Lainnya" untuk menulis label sendiri.
+                    </p>
+
+                    {{-- Nilai akhir yang dikirim ke server (format: "Label : Nilai" per baris) --}}
+                    <textarea id="required_spec" name="required_spec" style="display:none">{{ old('required_spec', $prefill['required_spec'] ?? '') }}</textarea>
                 </div>
 
                 {{-- FIELD BARU: Usulan Vendor --}}
@@ -501,8 +515,199 @@
         manualItemIndex++;
     }
 
+    // ====== REQUIRED SPEC (dropdown label + nilai, bisa tambah baris) ======
+    const SPEC_LABELS = [
+        'Brand', 'Type', 'Model', 'Capacity', 'Frequency', 'Material', 'Dimension',
+        'Color', 'Power', 'Voltage', 'Current', 'Weight', 'Size', 'Length', 'Width',
+        'Height', 'Thickness', 'Warranty', 'Standard / Certification', 'Origin / Country'
+    ];
+    const SPEC_CUSTOM = 'Lainnya (ketik sendiri)';
+
+    function specInputClass() {
+        return 'w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none';
+    }
+
+    function getRowLabel(row) {
+        if (row.dataset.custom === '1') {
+            return row.querySelector('.spec-custom-label').value.trim();
+        }
+        return row.dataset.label || '';
+    }
+
+    function syncRequiredSpec() {
+        const lines = [];
+        document.querySelectorAll('#specRows .spec-row').forEach((row) => {
+            const label = getRowLabel(row);
+            const value = row.querySelector('.spec-value').value.trim();
+            if (!value) return;
+            lines.push(label ? (label + ' : ' + value) : value);
+        });
+        const target = document.getElementById('required_spec');
+        if (target) target.value = lines.join('\n');
+    }
+
+    function renderSpecList(row) {
+        const list = row.querySelector('.spec-list');
+        const q = row.querySelector('.spec-search').value.trim().toLowerCase();
+
+        const used = Array.from(document.querySelectorAll('#specRows .spec-row'))
+            .filter((r) => r !== row && r.dataset.custom !== '1' && r.dataset.label)
+            .map((r) => r.dataset.label);
+
+        const items = SPEC_LABELS.filter((l) => !used.includes(l) && l.toLowerCase().includes(q));
+
+        let html = items.map((l) =>
+            '<li data-label="' + l.replace(/"/g, '&quot;') + '" class="spec-item px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-primary-50 dark:hover:bg-gray-700 cursor-pointer">' + l + '</li>'
+        ).join('');
+
+        if (SPEC_CUSTOM.toLowerCase().includes(q) || q === '' || items.length === 0) {
+            html += '<li data-custom="1" class="spec-item px-3 py-2 text-sm font-medium text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-gray-700 cursor-pointer border-t border-gray-100 dark:border-gray-700">' + SPEC_CUSTOM + '</li>';
+        }
+
+        list.innerHTML = html;
+    }
+
+    function setRowLabel(row, label, isCustom) {
+        const text = row.querySelector('.spec-label-text');
+        const custom = row.querySelector('.spec-custom-label');
+
+        if (isCustom) {
+            row.dataset.custom = '1';
+            row.dataset.label = '';
+            custom.classList.remove('hidden');
+            if (label) custom.value = label;
+            text.textContent = 'Lainnya';
+            text.classList.remove('text-gray-400');
+            if (!label) custom.focus();
+        } else {
+            row.dataset.custom = '0';
+            row.dataset.label = label || '';
+            custom.classList.add('hidden');
+            custom.value = '';
+            text.textContent = label || '-- Pilih Label --';
+            text.classList.toggle('text-gray-400', !label);
+        }
+        syncRequiredSpec();
+    }
+
+    function closeAllSpecPanels() {
+        document.querySelectorAll('#specRows .spec-panel').forEach((p) => p.classList.add('hidden'));
+    }
+
+    function addSpecRow(label = '', value = '') {
+        const wrap = document.getElementById('specRows');
+        if (!wrap) return;
+
+        const row = document.createElement('div');
+        row.className = 'spec-row grid grid-cols-12 gap-2 items-start';
+        row.dataset.label = '';
+        row.dataset.custom = '0';
+
+        row.innerHTML = `
+            <div class="col-span-12 sm:col-span-4 relative">
+                <button type="button" class="spec-label-btn w-full h-9 flex items-center justify-between gap-2 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 text-gray-900 dark:text-gray-100 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                    <span class="spec-label-text truncate text-gray-400">-- Pilih Label --</span>
+                    <svg class="w-4 h-4 flex-shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                </button>
+                <input type="text" placeholder="Tulis nama label..." class="spec-custom-label hidden mt-1.5 ${specInputClass()}">
+                <div class="spec-panel hidden absolute z-30 left-0 top-10 w-64 max-w-[85vw] rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 shadow-lg">
+                    <div class="p-2">
+                        <input type="text" placeholder="Cari label..." class="spec-search w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2.5 focus:outline-none focus:border-primary-500">
+                    </div>
+                    <ul class="spec-list max-h-52 overflow-y-auto pb-1"></ul>
+                </div>
+            </div>
+            <div class="col-span-10 sm:col-span-7">
+                <input type="text" placeholder="Nilai (contoh: 220V)" class="spec-value ${specInputClass()}">
+            </div>
+            <div class="col-span-2 sm:col-span-1 flex justify-center pt-1">
+                <button type="button" class="spec-remove p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-md transition" title="Hapus baris">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+        `;
+
+        wrap.appendChild(row);
+
+        const btn    = row.querySelector('.spec-label-btn');
+        const panel  = row.querySelector('.spec-panel');
+        const search = row.querySelector('.spec-search');
+        const list   = row.querySelector('.spec-list');
+        const valEl  = row.querySelector('.spec-value');
+        const custom = row.querySelector('.spec-custom-label');
+
+        btn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            const wasHidden = panel.classList.contains('hidden');
+            closeAllSpecPanels();
+            if (wasHidden) {
+                search.value = '';
+                renderSpecList(row);
+                panel.classList.remove('hidden');
+                search.focus();
+            }
+        });
+
+        panel.addEventListener('click', (e) => e.stopPropagation());
+        search.addEventListener('input', () => renderSpecList(row));
+
+        list.addEventListener('click', function (e) {
+            const li = e.target.closest('.spec-item');
+            if (!li) return;
+            if (li.dataset.custom === '1') {
+                setRowLabel(row, '', true);
+            } else {
+                setRowLabel(row, li.dataset.label, false);
+            }
+            panel.classList.add('hidden');
+            valEl.focus();
+        });
+
+        valEl.addEventListener('input', syncRequiredSpec);
+        custom.addEventListener('input', syncRequiredSpec);
+
+        row.querySelector('.spec-remove').addEventListener('click', function () {
+            row.remove();
+            if (!document.querySelector('#specRows .spec-row')) addSpecRow();
+            syncRequiredSpec();
+        });
+
+        if (label) {
+            if (SPEC_LABELS.includes(label)) {
+                setRowLabel(row, label, false);
+            } else {
+                setRowLabel(row, label, true);
+            }
+        }
+        if (value) valEl.value = value;
+        syncRequiredSpec();
+    }
+
+    function initRequiredSpec() {
+        const target = document.getElementById('required_spec');
+        if (!target) return;
+
+        const raw = (target.value || '').split('\n').map((l) => l.trim()).filter(Boolean);
+
+        if (raw.length === 0) {
+            addSpecRow();
+        } else {
+            raw.forEach((line) => {
+                const m = line.match(/^([^:]{1,40}?)\s*:\s*(.+)$/);
+                if (m) addSpecRow(m[1].trim(), m[2].trim());
+                else addSpecRow('', line);
+            });
+        }
+
+        document.addEventListener('click', closeAllSpecPanels);
+
+        const form = target.closest('form');
+        if (form) form.addEventListener('submit', syncRequiredSpec);
+    }
+
     document.addEventListener('DOMContentLoaded', function () {
         initApprovalSignerSync();
+        initRequiredSpec();
     });
 </script>
 @endpush
