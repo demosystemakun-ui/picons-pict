@@ -469,12 +469,24 @@ class ProcurementRequestController extends Controller
         return view('procurement.print', compact('procurement', 'isDraft'));
     }
 
+    private function resolveFinalComparisonRecord(ProcurementRequest $procurementRequest): ?ProcurementComparison
+    {
+        if ($procurementRequest->finalComparison) {
+            return $procurementRequest->finalComparison;
+        }
+
+        return ProcurementComparison::where('procurement_request_id', $procurementRequest->id)
+            ->orderByDesc('is_selected')
+            ->orderByDesc('id')
+            ->first();
+    }
+
     private function buildFinalPrViewData(ProcurementRequest $procurementRequest): array
     {
         $procurement = $this->mapToPrintData($procurementRequest);
         $procurementRequest->load('vendors.items', 'winnerVendor.items', 'finalComparison', 'attachments.vendor');
 
-        $final  = $procurementRequest->finalComparison;
+        $final  = $this->resolveFinalComparisonRecord($procurementRequest);
         $winner = $procurementRequest->winnerVendor;
 
         $procurement['no']          = ltrim((string) ($final?->final_number ?: $procurementRequest->no), '/');
@@ -485,7 +497,7 @@ class ProcurementRequestController extends Controller
         $procurement['prepared_by'] = $final?->prepared_by ?: $procurementRequest->prepared_by;
         $procurement['description'] = $final?->final_description ?: $procurementRequest->description;
 
-        $procurement['budget_type']         = $final?->budget_type ?? '';
+        $procurement['budget_type']         = $final?->budget_type ?: ($procurementRequest->budget_type ?? '');
         $procurement['final_number']        = $final?->final_number ?? '';
         $procurement['accounting_mgr_name'] = $final?->accounting_mgr_name ?? '';
         $procurement['cfo_name']            = $final?->cfo_name ?? '';
@@ -568,12 +580,13 @@ class ProcurementRequestController extends Controller
         }
 
         $procurement = $this->buildFinalPrViewData($procurementRequest);
+        $final = $this->resolveFinalComparisonRecord($procurementRequest);
 
         if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
             $isDraft = true;
         } else {
-            $statusPR2 = $procurementRequest->finalComparison?->status;
-            $isDraft = !in_array($statusPR2, ['final_approved', 'received', 'completed']);
+            $statusPR2 = $final?->status;
+            $isDraft = !in_array($statusPR2, ['final_approved', 'received', 'completed'], true);
         }
 
         return view('procurement.print-final', compact('procurement', 'isDraft'));
@@ -624,12 +637,13 @@ class ProcurementRequestController extends Controller
         }
 
         $procurement = $this->buildFinalPrViewData($procurementRequest);
+        $final = $this->resolveFinalComparisonRecord($procurementRequest);
 
         if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
             $isDraft = true;
         } else {
-            $statusPR2 = $procurementRequest->finalComparison?->status;
-            $isDraft = !in_array($statusPR2, ['final_approved', 'received', 'completed']);
+            $statusPR2 = $final?->status;
+            $isDraft = !in_array($statusPR2, ['final_approved', 'received', 'completed'], true);
         }
 
         $pdf = Pdf::loadView('procurement.pdf-final', compact('procurement', 'isDraft'))->setPaper('a4', 'portrait');
@@ -674,20 +688,27 @@ class ProcurementRequestController extends Controller
 
     public function validateFinalSignature(Request $request, ProcurementRequest $procurementRequest)
     {
+        $comparison = $this->resolveFinalComparisonRecord($procurementRequest);
+
         $request->validate([
             'final_number' => [
-                'required', 'string',
+                'nullable',
+                'string',
+                'max:100',
                 function ($attribute, $value, $fail) use ($procurementRequest) {
+                    if ($value === null || trim((string) $value) === '') {
+                        return;
+                    }
                     $existsInFinal = ProcurementComparison::where('final_number', $value)
                         ->where('procurement_request_id', '!=', $procurementRequest->id)
                         ->exists();
                     $existsInNo = ProcurementRequest::where('no', $value)->exists();
-                    if ($existsInFinal || $existsInNo) $fail('Nomor Final PR ini sudah digunakan.');
+                    if ($existsInFinal || $existsInNo) {
+                        $fail('Nomor Final PR ini sudah digunakan.');
+                    }
                 },
             ],
         ]);
-
-        $comparison = $procurementRequest->finalComparison;
 
         if (!$comparison || $comparison->status !== 'pending_final_sign') {
             return back()->with('error', 'PR Final can only be validated after Format Review is approved.');
@@ -697,18 +718,21 @@ class ProcurementRequestController extends Controller
             return back()->with('error', 'No winning vendor. Please select a vendor first.');
         }
 
+        $finalNumber = trim((string) ($request->input('final_number') ?: $comparison->final_number ?: $procurementRequest->no));
+
         $comparison->update([
-            'status' => 'final_approved',
-            'final_number' => $request->input('final_number'),
+            'status'       => 'final_approved',
+            'final_number' => $finalNumber,
+            'is_selected'  => 1,
         ]);
 
         $procurementRequest->update([
-            'review_notes' => 'PR Final signed by Manager. Final Number: ' . $request->input('final_number'),
+            'review_notes' => 'PR Final signed by Manager. Final Number: ' . $finalNumber,
         ]);
 
         $this->sendWhatsAppNotification($procurementRequest, 'final_approved');
 
-        return redirect()->route('procurement.pdf.final', $procurementRequest)->with('success', 'PR Final validated with number: ' . $request->input('final_number'));
+        return redirect()->route('procurement.pdf.final', $procurementRequest)->with('success', 'PR Final validated with number: ' . $finalNumber);
     }
 
     public function updateSignatureStatus(Request $request, ProcurementRequest $procurementRequest)
@@ -741,7 +765,7 @@ class ProcurementRequestController extends Controller
             'review_notes' => 'nullable|string|max:1000',
         ]);
 
-        $comparison = $procurementRequest->finalComparison;
+        $comparison = $this->resolveFinalComparisonRecord($procurementRequest);
 
         if ($comparison) {
             $allowedTransitions = [
@@ -757,7 +781,7 @@ class ProcurementRequestController extends Controller
                 return back()->with('error', "Status PR Final tidak bisa diubah dari {$currentStatus} ke {$validated['status']}.");
             }
 
-            $comparison->update(['status' => $validated['status']]);
+            $comparison->update(['status' => $validated['status'], 'is_selected' => 1]);
 
         } else {
             $allowedTransitions = [
@@ -803,7 +827,7 @@ class ProcurementRequestController extends Controller
             }
 
             $wa   = new WhatsAppService();
-            $prNo = $pr->finalComparison?->final_number ?? $pr->no;
+            $prNo = $this->resolveFinalComparisonRecord($pr)?->final_number ?? $pr->no;
 
             $messages = [
                 'approved'       => "Halo {$user->name}, PR Anda ({$prNo}) telah *disetujui* oleh Admin. Silakan ambil dokumen fisik di Admin.",
@@ -852,8 +876,10 @@ class ProcurementRequestController extends Controller
 
     private function generateReasonText(ProcurementRequest $procurementRequest): string
     {
-        if (!empty($procurementRequest->finalComparison?->reason_choose_vendor)) {
-            return $procurementRequest->finalComparison->reason_choose_vendor;
+        $final = $this->resolveFinalComparisonRecord($procurementRequest);
+
+        if (!empty($final?->reason_choose_vendor)) {
+            return $final->reason_choose_vendor;
         }
 
         $winner = $procurementRequest->winnerVendor;
@@ -879,6 +905,7 @@ class ProcurementRequestController extends Controller
     private function mapToPrintData(ProcurementRequest $model): array
     {
         $model->loadMissing('items', 'finalComparison');
+        $final = $this->resolveFinalComparisonRecord($model);
         $specBlocks = [];
         $itemCount = $model->items->count();
 
@@ -899,15 +926,15 @@ class ProcurementRequestController extends Controller
         $autoSpec = !empty($specBlocks) ? implode("\n\n", $specBlocks) : '';
         $requiredSpec = !empty($model->required_spec) ? $model->required_spec : $autoSpec;
 
-        $printDate = $model->finalComparison?->request_date ?? $model->date;
+        $printDate = $final?->request_date ?? $model->date;
 
         return [
-            'no' => ltrim($model->finalComparison?->final_number ?? $model->no ?? '', '/'),
+            'no' => ltrim($final?->final_number ?? $model->no ?? '', '/'),
             'date' => optional($printDate)->format('d F Y'),
-            'request_by' => $model->request_by,
-            'division' => $model->division,
-            'prepared_by' => $model->prepared_by,
-            'description' => $model->description,
+            'request_by' => $final?->request_by ?? $model->request_by,
+            'division' => $final?->division ?? $model->division,
+            'prepared_by' => $final?->prepared_by ?? $model->prepared_by,
+            'description' => $final?->final_description ?? $model->description,
             'order_type' => [
                 'new_order' => (bool) $model->is_new_order,
                 'repeat_order' => (bool) $model->is_repeat_order,
