@@ -210,7 +210,6 @@ class VendorComparisonController extends Controller
                 'status'               => 'pending_review_final',
             ]);
 
-            // FIX: nomor final tidak boleh NULL (non-admin / input kosong => dibuat otomatis)
             if ($isAdmin && !empty($validated['final_number'])) {
                 $finalData->final_number = $validated['final_number'];
             } elseif (empty($finalData->final_number)) {
@@ -357,7 +356,6 @@ class VendorComparisonController extends Controller
 
     public function approveFinalFormat(ProcurementRequest $procurement)
     {
-        // FIX: tidak lagi gagal kalau nomor masih kosong (data lama) -> dibuat otomatis
         $comparison = $procurement->finalComparison
             ?? ProcurementComparison::where('procurement_request_id', $procurement->id)
                 ->orderByDesc('is_selected')
@@ -643,7 +641,6 @@ class VendorComparisonController extends Controller
                 $groupedVendors[$vendorKey]['tax_ppn']          += (float) ($item['tax_ppn'] ?? 0);
             }
 
-            // TAHAP 1: seleksi 1 opsi produk terbaik per jenis/kategori produk dengan SAW
             foreach ($groupedVendors as $vendorKey => &$vData) {
                 $selectedItems = $this->selectBestItemsPerCategoryWithSaw($procurement, $vData['raw_items']);
 
@@ -680,7 +677,6 @@ class VendorComparisonController extends Controller
             }
             unset($vData);
 
-            // Evaluasi status SAW per kandidat agar yang tidak lolos tidak ikut tercentang
             $recommendedNames = [];
             $rejectedNames    = [];
 
@@ -869,7 +865,7 @@ class VendorComparisonController extends Controller
                 }
             }
 
-            // TAHAP 2: evaluasi pemenang antarvendor berdasarkan total_price termurah (tie-breaker: saw_score tertinggi)
+            // Evaluasi pemenang antarvendor berdasarkan total_price termurah (tie-breaker: saw_score tertinggi)
             $this->autoPickWinner($procurement);
 
             DB::commit();
@@ -1261,18 +1257,16 @@ class VendorComparisonController extends Controller
 
         DB::beginTransaction();
         try {
-            $procurement->update([
-                'budget_type' => $validated['budget_type'] ?? null,
-            ]);
-
-            foreach ($procurement->vendors()->with('items')->get() as $oldVendor) {
-                $oldVendor->items()->delete();
-                $oldVendor->delete();
+            if (!empty($validated['budget_type'])) {
+                $procurement->update([
+                    'budget_type' => $validated['budget_type'],
+                ]);
             }
 
             $createdVendors = [];
 
             foreach ($validated['vendors'] as $i => $v) {
+                $vendorNameTrimmed = trim((string) $v['vendor_name']);
                 $subtotal = (float) ($v['subtotal'] ?? 0);
                 $shipping = (float) ($v['shipping_cost'] ?? 0);
                 $discount = (float) ($v['discount_voucher'] ?? 0);
@@ -1287,46 +1281,80 @@ class VendorComparisonController extends Controller
                     'review_count' => $this->parseCompactCount($v['review_count'] ?? null),
                 ];
 
-                $vendorPayload = [
-                    'vendor_name'        => $v['vendor_name'],
-                    'marketplace'        => $v['marketplace'] ?? null,
-                    'company_name'       => $v['company_name'] ?? null,
-                    'payment_method'     => $v['payment_method'] ?? null,
-                    'payment_bank'       => $v['payment_bank'] ?? null,
-                    'estimated_delivery' => $v['estimated_delivery'] ?? null,
-                    'product_url'        => $v['product_url'] ?? null,
-                    'notes'              => $v['notes'] ?? null,
-                    'subtotal'           => $subtotal,
-                    'shipping_cost'      => $shipping,
-                    'discount_voucher'   => $discount,
-                    'tax_ppn'            => $tax,
-                    'total_before_tax'   => $totalBeforeTax,
-                    'total_price'        => $totalPrice,
-                    'tax_note'           => $v['tax_note'] ?? null,
-                    'sort_order'         => $i + 1,
-                ];
+                $existingVendor = $procurement->vendors()
+                    ->whereRaw('LOWER(TRIM(vendor_name)) = ?', [strtolower($vendorNameTrimmed)])
+                    ->first();
 
-                $this->appendCriteriaToPayload($vendorPayload, null, $criteriaData);
-                $vendor = $procurement->vendors()->create($vendorPayload);
+                if ($existingVendor) {
+                    $updatePayload = [
+                        'vendor_name'        => $vendorNameTrimmed,
+                        'marketplace'        => $v['marketplace'] ?? $existingVendor->marketplace,
+                        'company_name'       => $v['company_name'] ?? $existingVendor->company_name,
+                        'payment_method'     => $v['payment_method'] ?? $existingVendor->payment_method,
+                        'payment_bank'       => $v['payment_bank'] ?? $existingVendor->payment_bank,
+                        'estimated_delivery' => $v['estimated_delivery'] ?? $existingVendor->estimated_delivery,
+                        'product_url'        => $v['product_url'] ?? $existingVendor->product_url,
+                        'notes'              => isset($v['notes'])
+                            ? $this->mergeScanCandidatesIntoNotes($existingVendor->notes, [])
+                            : $existingVendor->notes,
+                        'subtotal'           => $subtotal,
+                        'shipping_cost'      => $shipping,
+                        'discount_voucher'   => $discount,
+                        'tax_ppn'            => $tax,
+                        'total_before_tax'   => $totalBeforeTax,
+                        'total_price'        => $totalPrice,
+                        'tax_note'           => $v['tax_note'] ?? $existingVendor->tax_note,
+                    ];
+
+                    $this->appendCriteriaToPayload($updatePayload, $existingVendor, $criteriaData);
+                    $existingVendor->update($updatePayload);
+                    $vendor = $existingVendor;
+                } else {
+                    $vendorPayload = [
+                        'vendor_name'        => $vendorNameTrimmed,
+                        'marketplace'        => $v['marketplace'] ?? null,
+                        'company_name'       => $v['company_name'] ?? null,
+                        'payment_method'     => $v['payment_method'] ?? null,
+                        'payment_bank'       => $v['payment_bank'] ?? null,
+                        'estimated_delivery' => $v['estimated_delivery'] ?? null,
+                        'product_url'        => $v['product_url'] ?? null,
+                        'notes'              => $v['notes'] ?? null,
+                        'subtotal'           => $subtotal,
+                        'shipping_cost'      => $shipping,
+                        'discount_voucher'   => $discount,
+                        'tax_ppn'            => $tax,
+                        'total_before_tax'   => $totalBeforeTax,
+                        'total_price'        => $totalPrice,
+                        'tax_note'           => $v['tax_note'] ?? null,
+                        'sort_order'         => $procurement->vendors()->count() + $i + 1,
+                    ];
+
+                    $this->appendCriteriaToPayload($vendorPayload, null, $criteriaData);
+                    $vendor = $procurement->vendors()->create($vendorPayload);
+                }
+
                 $createdVendors[] = $vendor;
 
-                foreach ($v['items'] ?? [] as $j => $item) {
-                    $qty = (float) ($item['quantity'] ?? 1);
-                    $unitPrice = (float) ($item['unit_price'] ?? 0);
+                if (!empty($v['items']) && is_array($v['items'])) {
+                    $vendor->items()->delete();
+                    foreach ($v['items'] as $j => $item) {
+                        $qty = (float) ($item['quantity'] ?? 1);
+                        $unitPrice = (float) ($item['unit_price'] ?? 0);
 
-                    $vendor->items()->create([
-                        'product_name' => $item['product_name'],
-                        'variant'      => $item['variant'] ?? null,
-                        'sku'          => $item['sku'] ?? null,
-                        'quantity'     => $qty,
-                        'unit_price'   => $unitPrice,
-                        'subtotal'     => isset($item['subtotal']) && is_numeric($item['subtotal'])
-                            ? (float) $item['subtotal']
-                            : ($qty * $unitPrice),
-                        'stock_status' => $item['stock_status'] ?? null,
-                        'weight'       => $this->parseWeightValue($item['weight'] ?? null),
-                        'sort_order'   => $j + 1,
-                    ]);
+                        $vendor->items()->create([
+                            'product_name' => $item['product_name'],
+                            'variant'      => $item['variant'] ?? null,
+                            'sku'          => $item['sku'] ?? null,
+                            'quantity'     => $qty,
+                            'unit_price'   => $unitPrice,
+                            'subtotal'     => isset($item['subtotal']) && is_numeric($item['subtotal'])
+                                ? (float) $item['subtotal']
+                                : ($qty * $unitPrice),
+                            'stock_status' => $item['stock_status'] ?? null,
+                            'weight'       => $this->parseWeightValue($item['weight'] ?? null),
+                            'sort_order'   => $j + 1,
+                        ]);
+                    }
                 }
             }
 
@@ -1339,7 +1367,7 @@ class VendorComparisonController extends Controller
 
             return redirect()
                 ->route('procurement.comparisons.index', ['procurement' => $procurement->id])
-                ->with('success', 'Vendor data saved successfully.');
+                ->with('success', 'Vendor data saved and SAW winner selected automatically.');
         } catch (Throwable $e) {
             DB::rollBack();
             Log::error('Store Vendor Comparison Error: ' . $e->getMessage());
@@ -1545,7 +1573,7 @@ class VendorComparisonController extends Controller
 
     private function autoPickWinner(ProcurementRequest $procurement): void
     {
-        $allVendors = $procurement->vendors()->withCount('items')->get();
+        $allVendors = $procurement->vendors()->get();
 
         $procurement->vendors()->update(['is_winner' => false]);
 
@@ -1554,7 +1582,7 @@ class VendorComparisonController extends Controller
         }
 
         $validVendors = $allVendors->filter(function ($vendor) {
-            return (float) $vendor->total_price > 0 && (int) ($vendor->items_count ?? 0) > 0;
+            return (float) $vendor->total_price > 0;
         })->values();
 
         if ($validVendors->isEmpty()) {
