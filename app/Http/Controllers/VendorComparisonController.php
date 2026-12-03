@@ -111,32 +111,33 @@ class VendorComparisonController extends Controller
     }
 
     private function generateFinalNumber(ProcurementRequest $procurement): string
-{
-    $bulanRomawi = $this->getRomawi((int) date('n'));
-    $tahun       = date('Y');
+    {
+        $bulanRomawi = $this->getRomawi((int) date('n'));
+        $tahun       = date('Y');
 
-    $rawCode = $procurement->no
-        ? preg_replace('/^[0-9]+\/PR\//', '', $procurement->no)
-        : 'OPS/PICT';
+        $rawCode = $procurement->no
+            ? preg_replace('/^[0-9]+\/PR\//', '', $procurement->no)
+            : 'OPS/PICT';
 
-    $prCode = preg_replace('/-(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)-\d{4}$/i', '', (string) $rawCode) ?: 'OPS/PICT';
+        $prCode = preg_replace('/-(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)-\d{4}$/i', '', (string) $rawCode) ?: 'OPS/PICT';
 
-    $lastFinal = ProcurementComparison::whereNotNull('final_number')
-        ->where('final_number', 'like', "%/PR/{$prCode}-%")
-        ->orderBy('id', 'desc')
-        ->first();
+        $lastFinal = ProcurementComparison::whereNotNull('final_number')
+            ->where('final_number', 'like', "%/PR/{$prCode}-%")
+            ->orderBy('id', 'desc')
+            ->first();
 
-    if ($lastFinal && $lastFinal->final_number) {
-        $lastNumber = (int) substr($lastFinal->final_number, 0, 2);
-        $nextNumber = $lastNumber + 1;
-    } else {
-        $nextNumber = 1;
+        if ($lastFinal && $lastFinal->final_number) {
+            $lastNumber = (int) substr($lastFinal->final_number, 0, 2);
+            $nextNumber = $lastNumber + 1;
+        } else {
+            $nextNumber = 1;
+        }
+
+        $formattedNumber = str_pad((string) $nextNumber, 2, '0', STR_PAD_LEFT);
+
+        return $formattedNumber . '/PR/' . $prCode . '-' . $bulanRomawi . '-' . $tahun;
     }
 
-    $formattedNumber = str_pad((string) $nextNumber, 2, '0', STR_PAD_LEFT);
-
-    return $formattedNumber . '/PR/' . $prCode . '-' . $bulanRomawi . '-' . $tahun;
-}
     public function storeFinalPr(Request $request, ProcurementRequest $procurement)
     {
         $user = auth()->user();
@@ -209,8 +210,11 @@ class VendorComparisonController extends Controller
                 'status'               => 'pending_review_final',
             ]);
 
+            // FIX: nomor final tidak boleh NULL (non-admin / input kosong => dibuat otomatis)
             if ($isAdmin && !empty($validated['final_number'])) {
                 $finalData->final_number = $validated['final_number'];
+            } elseif (empty($finalData->final_number)) {
+                $finalData->final_number = $this->generateFinalNumber($procurement);
             }
 
             $finalData->save();
@@ -351,26 +355,25 @@ class VendorComparisonController extends Controller
         return back()->with('success', 'Nomor Final PR berhasil diperbarui menjadi ' . $fullNumber);
     }
 
-   public function approveFinalFormat(ProcurementRequest $procurement)
+    public function approveFinalFormat(ProcurementRequest $procurement)
     {
-        $comparison = $procurement->finalComparison;
-
-        if (!$comparison || trim((string) $comparison->final_number) === '') {
-            $comparison = ProcurementComparison::where('procurement_request_id', $procurement->id)
-                ->whereNotNull('final_number')
-                ->whereRaw("TRIM(final_number) <> ''")
+        // FIX: tidak lagi gagal kalau nomor masih kosong (data lama) -> dibuat otomatis
+        $comparison = $procurement->finalComparison
+            ?? ProcurementComparison::where('procurement_request_id', $procurement->id)
                 ->orderByDesc('is_selected')
                 ->orderByDesc('id')
                 ->first();
+
+        if (!$comparison) {
+            return back()->with('error', 'Data Final PR tidak ditemukan.');
         }
 
-        $resolvedFinalNumber = trim((string) ($comparison?->final_number ?? ''));
+        $resolvedFinalNumber = trim((string) $comparison->final_number);
 
-        if (!$comparison || $resolvedFinalNumber === '') {
-            return back()->with('error', 'Nomor Final PR belum diisi. Silakan input nomor terlebih dahulu.');
+        if ($resolvedFinalNumber === '') {
+            $resolvedFinalNumber = $this->generateFinalNumber($procurement);
         }
 
-        // Pastikan final_number konsisten & is_selected aktif
         $updateData = [
             'final_number' => $resolvedFinalNumber,
             'is_selected'  => 1,
@@ -380,7 +383,7 @@ class VendorComparisonController extends Controller
             $updateData['status'] = 'pending_final_sign';
             $comparison->update($updateData);
 
-            $this->notifyUserFormatApproved($procurement, $comparison);
+            $this->notifyUserFormatApproved($procurement, $comparison->fresh());
 
             return back()->with('success', 'Format PR Final disetujui. Silakan cetak dan minta TTD Manajer.');
         }
