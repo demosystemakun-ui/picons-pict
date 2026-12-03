@@ -502,22 +502,45 @@
         </section>
 
         {{-- ═══ ACTION ═══ --}}
-        <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <a href="{{ route('procurement.comparisons.index', $procurement) }}"
-               class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition">
+               class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition">
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
                 </svg>
                 Cancel
             </a>
-            <button type="button"
-                    onclick="openSaveFinalPrModal()"
-                    class="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-teal-600 to-emerald-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:from-teal-700 hover:to-emerald-700 transition">
-                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
-                </svg>
-                Save Data
-            </button>
+
+            <div class="flex flex-wrap items-center justify-end gap-2.5">
+                @if($isAdmin)
+                    <button type="button"
+                            onclick="openFinalPrDecisionModal('revision')"
+                            class="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800 hover:bg-amber-100 transition">
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                        Revisi
+                    </button>
+
+                    <button type="button"
+                            onclick="openFinalPrDecisionModal('rejected')"
+                            class="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-700 hover:bg-rose-100 transition">
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        Reject
+                    </button>
+                @endif
+
+                <button type="button"
+                        onclick="openSaveFinalPrModal()"
+                        class="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-teal-600 to-emerald-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:from-teal-700 hover:to-emerald-700 transition">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
+                    </svg>
+                    Save Data
+                </button>
+            </div>
         </div>
     </form>
 </div>
@@ -545,6 +568,62 @@
         </div>
     </div>
 </div>
+
+{{-- REVISI / REJECT FINAL PR MODAL --}}
+@if($isAdmin)
+<div id="finalPrDecisionModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
+    <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeFinalPrDecisionModal()"></div>
+    <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+        <form id="finalPrDecisionForm"
+              action="{{ route('procurement.comparisons.final-pr.decision', $procurement) }}"
+              method="POST"
+              class="bg-white rounded-xl max-w-md w-full p-5 shadow-2xl border border-gray-200 space-y-4">
+            @csrf
+            <input type="hidden" name="decision" id="finalPrDecisionType" value="revision">
+
+            <div class="flex items-start gap-3">
+                <div id="finalPrDecisionIconWrap" class="flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-amber-100 text-amber-600">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                    </svg>
+                </div>
+                <div class="min-w-0">
+                    <h3 id="finalPrDecisionTitle" class="text-base font-bold text-gray-900">Revisi Final PR</h3>
+                    <p id="finalPrDecisionDesc" class="text-xs text-gray-500 mt-0.5">
+                        Kembalikan proses ke perbandingan vendor / revisi data Final PR.
+                    </p>
+                </div>
+            </div>
+
+            <div>
+                <label for="finalPrDecisionNotes" class="block text-xs font-semibold text-gray-700 mb-1.5">
+                    Catatan <span class="text-rose-500">*</span>
+                </label>
+                <textarea id="finalPrDecisionNotes"
+                          name="review_notes"
+                          rows="3"
+                          maxlength="1000"
+                          placeholder="Tuliskan alasan revisi atau penolakan Final PR..."
+                          class="w-full rounded-lg border-gray-300 text-sm px-3 py-2 focus:border-amber-500 focus:ring-amber-500"
+                          required></textarea>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-1">
+                <button type="button"
+                        onclick="closeFinalPrDecisionModal()"
+                        class="px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition">
+                    Cancel
+                </button>
+                <button type="submit"
+                        id="finalPrDecisionSubmitBtn"
+                        class="px-3.5 py-1.5 text-sm font-medium rounded-md text-white bg-amber-600 hover:bg-amber-700 shadow-sm transition">
+                    Kirim Revisi
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+@endif
 @endsection
 
 @push('scripts')
@@ -668,6 +747,48 @@
         if (form) form.submit();
     }
 
+    function openFinalPrDecisionModal(type) {
+        const modal = document.getElementById('finalPrDecisionModal');
+        const typeInput = document.getElementById('finalPrDecisionType');
+        const titleEl = document.getElementById('finalPrDecisionTitle');
+        const descEl = document.getElementById('finalPrDecisionDesc');
+        const iconWrap = document.getElementById('finalPrDecisionIconWrap');
+        const submitBtn = document.getElementById('finalPrDecisionSubmitBtn');
+        if (!modal || !typeInput) return;
+
+        const isReject = type === 'rejected';
+        typeInput.value = isReject ? 'rejected' : 'revision';
+
+        if (titleEl) {
+            titleEl.textContent = isReject ? 'Reject Final PR' : 'Revisi Final PR';
+        }
+        if (descEl) {
+            descEl.textContent = isReject
+                ? 'Tolak pengajuan Final PR ini. Catatan penolakan akan disimpan ke riwayat PR.'
+                : 'Kembalikan Final PR ke tahap revisi agar data/vendor dapat diperbaiki.';
+        }
+        if (iconWrap) {
+            iconWrap.className = isReject
+                ? 'flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-rose-100 text-rose-600'
+                : 'flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-amber-100 text-amber-600';
+        }
+        if (submitBtn) {
+            submitBtn.textContent = isReject ? 'Reject Final PR' : 'Kirim Revisi';
+            submitBtn.className = isReject
+                ? 'px-3.5 py-1.5 text-sm font-medium rounded-md text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition'
+                : 'px-3.5 py-1.5 text-sm font-medium rounded-md text-white bg-amber-600 hover:bg-amber-700 shadow-sm transition';
+        }
+
+        modal.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+        setTimeout(() => document.getElementById('finalPrDecisionNotes')?.focus(), 50);
+    }
+
+    function closeFinalPrDecisionModal() {
+        document.getElementById('finalPrDecisionModal')?.classList.add('hidden');
+        document.body.style.overflow = '';
+    }
+
     @if($isAdmin)
     (function () {
         const fileInput = document.getElementById('aiScreenshotInput');
@@ -756,6 +877,7 @@
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
             closeSaveFinalPrModal();
+            closeFinalPrDecisionModal();
             document.querySelectorAll('[id^="signerDropdown_"]').forEach(el => el.classList.add('hidden'));
         }
     });
