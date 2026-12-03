@@ -27,28 +27,38 @@ class GeminiVisionService
     private ?string $fallbackModel;
     private int $timeoutSeconds;
     private int $connectTimeoutSeconds;
-    private ?string $proxy; // TAMBAHAN: Properti untuk Proxy
+    private ?string $proxy;
+    private bool $forceIpv4;
 
     public function __construct()
     {
-        $this->apiKey = (string) (config('services.gemini.api_key') ?? env('GEMINI_API_KEY', ''));
+        $this->apiKey = (string) (config('services.gemini.api_key') ?: env('GEMINI_API_KEY', ''));
         $this->model  = (string) (
             config('services.gemini.model')
-            ?? config('services.gemini.vision_model')
-            ?? env('GEMINI_MODEL')
-            ?? env('GEMINI_VISION_MODEL')
-            ?? 'gemini-1.5-flash' // Note: ganti jika Anda yakin model 3.6 sudah rilis
+            ?: config('services.gemini.vision_model')
+            ?: env('GEMINI_MODEL')
+            ?: env('GEMINI_VISION_MODEL')
+            ?: 'gemini-1.5-flash'
         );
 
-        $fallback = (string) (config('services.gemini.fallback_model') ?? env('GEMINI_FALLBACK_MODEL', ''));
+        $fallback = (string) (config('services.gemini.fallback_model') ?: env('GEMINI_FALLBACK_MODEL', ''));
         $this->fallbackModel = ($fallback !== '' && $fallback !== $this->model) ? $fallback : null;
 
-        $this->timeoutSeconds        = max((int) (config('services.gemini.timeout') ?? env('GEMINI_TIMEOUT', 35)), 10);
-        $this->connectTimeoutSeconds = max((int) (config('services.gemini.connect_timeout') ?? env('GEMINI_CONNECT_TIMEOUT', 10)), 5);
-        $this->baseUrl               = 'https://generativelanguage.googleapis.com/v1beta/models';
-        
-        // TAMBAHAN: Ambil konfigurasi proxy dari config atau .env
-        $this->proxy                 = config('services.gemini.proxy') ?? env('GEMINI_PROXY', null);
+        $this->timeoutSeconds        = max((int) (config('services.gemini.timeout') ?: env('GEMINI_TIMEOUT', 35)), 10);
+        $this->connectTimeoutSeconds = max((int) (config('services.gemini.connect_timeout') ?: env('GEMINI_CONNECT_TIMEOUT', 10)), 5);
+
+        $configuredBaseUrl = trim((string) (config('services.gemini.base_url') ?: env('GEMINI_BASE_URL', '')));
+        $this->baseUrl = $configuredBaseUrl !== ''
+            ? rtrim($configuredBaseUrl, '/')
+            : 'https://generativelanguage.googleapis.com/v1beta/models';
+
+        $configuredProxy = trim((string) (config('services.gemini.proxy') ?: env('GEMINI_PROXY', '')));
+        $this->proxy     = $configuredProxy !== '' ? $configuredProxy : null;
+
+        $this->forceIpv4 = filter_var(
+            config('services.gemini.force_ipv4', env('GEMINI_FORCE_IPV4', false)),
+            FILTER_VALIDATE_BOOLEAN
+        );
     }
 
     /**
@@ -84,20 +94,18 @@ class GeminiVisionService
             $url            = $this->url($this->model);
             $timeout        = $this->timeoutSeconds;
             $connectTimeout = $this->connectTimeoutSeconds;
-            $proxy          = $this->proxy; // Ambil proxy
+            $clientOptions  = $this->buildClientOptions($this->forceIpv4);
 
-            // MODIFIKASI: Tambahkan proxy ke dalam Pool
-            $responses = Http::pool(function (Pool $pool) use ($payloads, $url, $timeout, $connectTimeout, $proxy) {
+            $responses = Http::pool(function (Pool $pool) use ($payloads, $url, $timeout, $connectTimeout, $clientOptions) {
                 $requests = [];
                 foreach ($payloads as $n => $payload) {
                     $req = $pool->as((string) $n)
                         ->connectTimeout($connectTimeout)
                         ->timeout($timeout)
                         ->withHeaders(['x-goog-api-key' => $this->apiKey]);
-                    
-                    // Jika proxy di-set, tambahkan options
-                    if ($proxy) {
-                        $req->withOptions(['proxy' => $proxy]);
+
+                    if (!empty($clientOptions)) {
+                        $req = $req->withOptions($clientOptions);
                     }
 
                     $requests[] = $req->post($url, $payload);
@@ -185,7 +193,22 @@ class GeminiVisionService
 
     private function url(string $model): string
     {
-        return "{$this->baseUrl}/{$model}:generateContent";
+        return rtrim($this->baseUrl, '/') . "/{$model}:generateContent";
+    }
+
+    private function buildClientOptions(bool $forceIpv4 = false): array
+    {
+        $options = [];
+
+        if ($this->proxy !== null) {
+            $options['proxy'] = $this->proxy;
+        }
+
+        if ($forceIpv4 && defined('CURLOPT_IPRESOLVE') && defined('CURL_IPRESOLVE_V4')) {
+            $options['curl'] = [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4];
+        }
+
+        return $options;
     }
 
     private function buildPayload(string $prompt, array $files): array
@@ -285,6 +308,7 @@ class GeminiVisionService
         }
 
         $lastException = null;
+        $useIpv4       = $this->forceIpv4;
 
         foreach ($modelsToTry as $currentModel) {
             $maxRetries = 2;
@@ -292,7 +316,6 @@ class GeminiVisionService
 
             for ($attempt = 1; $attempt <= $maxRetries; $attempt++) {
                 try {
-                    // MODIFIKASI: Buat request HTTP dengan proxy
                     $request = Http::connectTimeout($this->connectTimeoutSeconds)
                         ->timeout($this->timeoutSeconds)
                         ->withHeaders([
@@ -300,8 +323,9 @@ class GeminiVisionService
                             'x-goog-api-key' => $this->apiKey,
                         ]);
 
-                    if ($this->proxy) {
-                        $request->withOptions(['proxy' => $this->proxy]);
+                    $clientOptions = $this->buildClientOptions($useIpv4);
+                    if (!empty($clientOptions)) {
+                        $request = $request->withOptions($clientOptions);
                     }
 
                     $response = $request->post($this->url($currentModel), $payload);
@@ -323,9 +347,21 @@ class GeminiVisionService
                     $status  = $response->status();
                     $message = data_get($body, 'error.message') ?? 'Gemini API gagal: ' . $status;
 
-                    // Error lokasi geografis TIDAK BOLEH di-retry, langsung lempar error.
-                    if (str_contains(strtolower((string)$message), 'location is not supported')) {
-                        throw new \RuntimeException('Gagal: IP Address server/proxy Anda tidak didukung oleh Google Gemini.');
+                    // Dual-stack servers often have IPv6 geo-flagged by Google while IPv4 succeeds; retry once over IPv4 before failing.
+                    if (str_contains(strtolower((string) $message), 'location is not supported')) {
+                        if (!$useIpv4 && defined('CURLOPT_IPRESOLVE') && defined('CURL_IPRESOLVE_V4')) {
+                            Log::warning('Gemini API menolak lokasi IP default, mencoba ulang via IPv4.', [
+                                'model' => $currentModel,
+                            ]);
+                            $useIpv4 = true;
+                            $attempt--;
+                            $maxRetries = max($maxRetries, 1);
+                            continue;
+                        }
+
+                        throw new \RuntimeException(
+                            'Gagal: IP Address server/proxy Anda tidak didukung oleh Google Gemini. Atur GEMINI_PROXY atau GEMINI_BASE_URL (region yang didukung) di .env lalu jalankan php artisan config:clear, atau gunakan form input manual.'
+                        );
                     }
 
                     $retryable = in_array($status, [429, 500, 503], true)
