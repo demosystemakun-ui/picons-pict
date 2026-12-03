@@ -87,7 +87,7 @@ class VendorComparisonController extends Controller
         return view('procurement.comparison.global-index', compact('procurements'));
     }
 
-    public function createFinalPr(ProcurementRequest $procurement)
+   public function createFinalPr(ProcurementRequest $procurement)
     {
         $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
 
@@ -107,16 +107,7 @@ class VendorComparisonController extends Controller
 
         $displayWinnerItems = $this->resolveDisplayWinnerItems($procurement);
         $suggestedFinalNumber = $this->generateFinalNumber($procurement);
-
-        $signerOptions = User::query()
-            ->whereNotNull('name')
-            ->orderBy('name')
-            ->pluck('name')
-            ->map(fn ($name) => trim((string) $name))
-            ->filter()
-            ->unique()
-            ->values()
-            ->all();
+        $signerOptions = $this->resolveSignerOptions($procurement);
 
         return view('procurement.comparison.create-final-pr', compact(
             'procurement',
@@ -126,29 +117,52 @@ class VendorComparisonController extends Controller
         ));
     }
 
-    private function resolveDisplayWinnerItems(ProcurementRequest $procurement): Collection
+  private function resolveSignerOptions(ProcurementRequest $procurement): array
     {
-        $winner = $procurement->winnerVendor;
-        if ($winner && $winner->items && $winner->items->count() > 0) {
-            return $winner->items;
-        }
+        $names = collect();
 
-        if ($winner) {
-            $amount = (float) ($winner->subtotal ?? $winner->total_price ?? 0);
-            if ($amount > 0) {
-                return collect([(object) [
-                    'product_name' => $winner->vendor_name ?: ($procurement->description ?: 'Pembelian Manual'),
-                    'variant'      => $winner->marketplace ?: 'Input Manual / Toko',
-                    'quantity'     => 1,
-                    'unit_price'   => $amount,
-                    'subtotal'     => $amount,
-                ]]);
+        // Jika ada tabel khusus signers (mis. model Signer atau tabel 'signers')
+        if (class_exists(\App\Models\Signer::class) && Schema::hasTable('signers')) {
+            $query = \App\Models\Signer::query();
+            if (Schema::hasColumn('signers', 'is_active')) {
+                $query->where('is_active', true);
+            }
+            $nameCol = Schema::hasColumn('signers', 'name')
+                ? 'name'
+                : (Schema::hasColumn('signers', 'signer_name') ? 'signer_name' : null);
+
+            if ($nameCol) {
+                $names = $names->merge($query->orderBy($nameCol)->pluck($nameCol));
+            }
+        } elseif (Schema::hasTable('signers')) {
+            $nameCol = Schema::hasColumn('signers', 'name')
+                ? 'name'
+                : (Schema::hasColumn('signers', 'signer_name') ? 'signer_name' : null);
+
+            if ($nameCol) {
+                $names = $names->merge(DB::table('signers')->whereNotNull($nameCol)->orderBy($nameCol)->pluck($nameCol));
             }
         }
 
-        return collect();
-    }
+        // Tambahkan nama signer yang sudah pernah dipakai di ProcurementComparison jika ada
+        if (Schema::hasTable('procurement_comparisons')) {
+            foreach (['accounting_mgr_name', 'cfo_name', 'ceo_name'] as $col) {
+                if (Schema::hasColumn('procurement_comparisons', $col)) {
+                    $names = $names->merge(
+                        ProcurementComparison::query()->whereNotNull($col)->pluck($col)
+                    );
+                }
+            }
+        }
 
+        return $names
+            ->map(fn ($name) => trim((string) $name))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+    
     private function generateFinalNumber(ProcurementRequest $procurement): string
     {
         $bulanRomawi = $this->getRomawi((int) date('n'));
