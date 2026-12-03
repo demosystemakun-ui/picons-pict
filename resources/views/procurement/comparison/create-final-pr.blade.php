@@ -46,7 +46,77 @@
         $winnerStar = (float) ($winner->rating_star ?? $winner->saw_rating ?? 0);
         $winnerSold = (int) ($winner->sold_count ?? 0);
         $winnerRev  = (int) ($winner->review_count ?? 0);
+        $isAdmin = auth()->user()->hasAnyRole(['Super Admin', 'Admin']);
     @endphp
+
+    {{-- ═══ SCAN VENDOR SCREENSHOTS WITH AI (HANYA ADMIN & SUPER ADMIN) ═══ --}}
+    @if($isAdmin)
+        <section class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+            <header class="px-6 py-4 border-b border-gray-100 bg-gradient-to-r from-emerald-50/70 to-teal-50/40 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600">
+                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h2 class="text-sm font-semibold text-gray-900">Scan Vendor Screenshots with AI</h2>
+                        <p class="text-xs text-gray-500">Upload atau paste (Ctrl + V) screenshot nota/checkout &amp; halaman barang sebagai lampiran dan bahan evaluasi SAW</p>
+                    </div>
+                </div>
+                <span class="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
+                    AI Gemini Vision + Multi-Criteria SAW
+                </span>
+            </header>
+
+            <div class="p-6 space-y-5">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                    <div id="aiDropzone"
+                         onclick="document.getElementById('aiScreenshotInput').click()"
+                         class="lg:col-span-8 cursor-pointer rounded-xl border-2 border-dashed border-teal-300/80 bg-teal-50/20 hover:bg-teal-50/50 transition p-8 flex flex-col items-center justify-center text-center">
+                        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600 mb-3">
+                            <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                            </svg>
+                        </div>
+                        <p class="text-sm font-semibold text-gray-800">Click to select or paste screenshots with Ctrl + V (nota &amp; barang)</p>
+                        <p class="text-xs text-gray-500 mt-1">JPG, JPEG, PNG, WEBP (max 5 MB/file) — multiple files &amp; Ctrl + V allowed</p>
+                        <p id="aiSelectedFilesLabel" class="text-xs font-medium text-teal-700 mt-2 hidden"></p>
+                        <input type="file" id="aiScreenshotInput" name="screenshots[]" accept=".jpg,.jpeg,.png,.webp" multiple class="hidden">
+                    </div>
+
+                    <div class="lg:col-span-4 rounded-xl border border-gray-200 bg-gray-50/50 p-4 flex flex-col justify-between">
+                        <div>
+                            <label for="screenshotType" class="block text-xs font-semibold text-gray-800 mb-2">Jenis Lampiran Screenshot</label>
+                            <select id="screenshotType" class="w-full rounded-lg border-gray-300 bg-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
+                                <option value="auto">Auto Detect (Nota / Barang)</option>
+                                <option value="invoice">Nota / Checkout</option>
+                                <option value="product">Halaman Barang</option>
+                            </select>
+                        </div>
+                        <p class="text-xs text-gray-500 mt-3 leading-relaxed">
+                            Seleksi SAW per produk berlaku untuk gabungan 1 kali proses scan. Jika ada scan berikutnya dengan produk sejenis, scan baru diproses sebagai batch tersendiri.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <button type="button" onclick="triggerAiScan('{{ route('procurement.comparisons.scan', $procurement) }}')"
+                            class="w-full rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition">
+                        Scan Shopee (Merge)
+                    </button>
+                    <button type="button" onclick="triggerAiScan('{{ route('procurement.comparisons.scan.monotaro', $procurement) }}')"
+                            class="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition">
+                        Scan Monotaro
+                    </button>
+                    <button type="button" onclick="triggerAiScan('{{ route('procurement.comparisons.scan.others', $procurement) }}')"
+                            class="w-full rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition">
+                        Scan Other Marketplaces
+                    </button>
+                </div>
+            </div>
+        </section>
+    @endif
 
     {{-- ═══ INFO PR & WINNER ═══ --}}
     <section class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
@@ -111,7 +181,7 @@
     </section>
 
     {{-- ═══ FORM FINAL PR ═══ --}}
-    <form action="{{ route('procurement.comparisons.final-pr.store', $procurement) }}" method="POST" class="space-y-6">
+    <form id="finalPrForm" action="{{ route('procurement.comparisons.final-pr.store', $procurement) }}" method="POST" class="space-y-6">
         @csrf
 
         <section class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
@@ -221,12 +291,12 @@
                 <div>
                     <label class="block text-xs font-semibold text-gray-700 mb-1.5">
                         Final PR Number
-                        @if(auth()->user()->hasAnyRole(['Super Admin', 'Admin']))
+                        @if($isAdmin)
                             <span class="text-rose-500">*</span>
                         @endif
                     </label>
 
-                    @if(auth()->user()->hasAnyRole(['Super Admin', 'Admin']))
+                    @if($isAdmin)
                         <div class="flex items-center w-full rounded-lg border border-gray-300 bg-white focus-within:border-teal-500 focus-within:ring-1 focus-within:ring-teal-500 overflow-hidden @error('final_number') border-rose-400 @enderror">
                             <input type="text" id="final_number_prefix"
                                    value="{{ $defaultPrefix }}"
@@ -360,8 +430,8 @@
                 </svg>
                 Cancel
             </a>
-            <button type="submit"
-                    onclick="return confirm('Simpan data Final PR ini? (PDF akan di-generate setelah di-approve)')"
+            <button type="button"
+                    onclick="openSaveFinalPrModal()"
                     class="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-teal-600 to-emerald-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:from-teal-700 hover:to-emerald-700 transition">
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
@@ -370,6 +440,30 @@
             </button>
         </div>
     </form>
+</div>
+
+{{-- SAVE FINAL PR CONFIRMATION MODAL --}}
+<div id="saveFinalPrModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
+    <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeSaveFinalPrModal()"></div>
+    <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+        <div class="bg-white rounded-xl max-w-md w-full p-5 shadow-2xl border border-gray-200">
+            <div class="flex items-start gap-3 mb-4">
+                <div class="flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-emerald-100 text-emerald-600">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                </div>
+                <div class="min-w-0">
+                    <h3 class="text-base font-bold text-gray-900">Save Final PR Data</h3>
+                    <p class="text-xs text-gray-500 mt-0.5">Are you sure you want to save this Final PR data? PDF will be generated after approval.</p>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="closeSaveFinalPrModal()" class="px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition">Cancel</button>
+                <button type="button" onclick="submitFinalPrForm()" class="px-3 py-1.5 text-sm font-medium rounded-md text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition">Save Data</button>
+            </div>
+        </div>
+    </div>
 </div>
 @endsection
 
@@ -390,8 +484,116 @@
         hiddenInput.value = prefix + suffixText;
     }
 
+    function openSaveFinalPrModal() {
+        const form = document.getElementById('finalPrForm');
+        if (form && !form.reportValidity()) return;
+        document.getElementById('saveFinalPrModal')?.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeSaveFinalPrModal() {
+        document.getElementById('saveFinalPrModal')?.classList.add('hidden');
+        document.body.style.overflow = '';
+    }
+
+    function submitFinalPrForm() {
+        const form = document.getElementById('finalPrForm');
+        if (form) form.submit();
+    }
+
+    @if($isAdmin)
+    (function () {
+        const fileInput = document.getElementById('aiScreenshotInput');
+        const labelEl = document.getElementById('aiSelectedFilesLabel');
+        let aiFiles = [];
+
+        function renderAiFileLabel() {
+            if (!labelEl) return;
+            if (!aiFiles.length) {
+                labelEl.classList.add('hidden');
+                labelEl.textContent = '';
+                return;
+            }
+            labelEl.classList.remove('hidden');
+            labelEl.textContent = `${aiFiles.length} screenshot dipilih: ${aiFiles.map(f => f.name).join(', ')}`;
+        }
+
+        function syncInputFiles(newFiles) {
+            const dt = new DataTransfer();
+            [...aiFiles, ...newFiles].forEach(file => {
+                if (file && file.type.startsWith('image/')) {
+                    dt.items.add(file);
+                }
+            });
+            aiFiles = Array.from(dt.files);
+            if (fileInput) fileInput.files = dt.files;
+            renderAiFileLabel();
+        }
+
+        fileInput?.addEventListener('change', (e) => {
+            aiFiles = Array.from(e.target.files || []);
+            renderAiFileLabel();
+        });
+
+        document.addEventListener('paste', (e) => {
+            const items = Array.from(e.clipboardData?.items || []);
+            const pasted = items
+                .filter(item => item.type.startsWith('image/'))
+                .map((item, idx) => {
+                    const blob = item.getAsFile();
+                    const ext = (item.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+                    return blob ? new File([blob], `clipboard-${Date.now()}-${idx + 1}.${ext}`, { type: item.type }) : null;
+                })
+                .filter(Boolean);
+
+            if (pasted.length) {
+                syncInputFiles(pasted);
+            }
+        });
+
+        window.triggerAiScan = function (endpointUrl) {
+            const filesToSend = fileInput?.files?.length ? Array.from(fileInput.files) : aiFiles;
+            if (!filesToSend.length) {
+                fileInput?.click();
+                return;
+            }
+
+            const formData = new FormData();
+            filesToSend.forEach(file => formData.append('screenshots[]', file));
+            const typeVal = document.getElementById('screenshotType')?.value;
+            if (typeVal) formData.append('screenshot_type', typeVal);
+
+            fetch(endpointUrl, {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'Accept': 'application/json'
+                },
+                body: formData
+            })
+            .then(async res => {
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.message || 'Scan failed');
+                return data;
+            })
+            .then(() => {
+                window.location.reload();
+            })
+            .catch(err => {
+                alert(err.message || 'Terjadi kesalahan saat scan screenshot.');
+            });
+        };
+    })();
+    @endif
+
     document.addEventListener('DOMContentLoaded', () => {
         updateFinalNumber();
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeSaveFinalPrModal();
+        }
     });
 </script>
 @endpush
