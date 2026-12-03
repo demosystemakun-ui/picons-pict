@@ -53,13 +53,54 @@
 
     $isFinalStage = in_array($currStatus, ['processed', 'final_approved', 'received', 'completed']);
     $isDraftNumber = str_starts_with($procurementRequest->no, 'DRAFT-');
-    
-    // ✅ Tambahkan variabel method untuk mempermudah pengecekan
     $method = $procurementRequest->procurement_method ?? 'po';
 @endphp
 
 @section('content')
 <div class="max-w-5xl mx-auto space-y-6 pb-12 pt-6 px-4">
+
+    {{-- SESSION & VALIDATION ALERTS --}}
+    @if(session('success'))
+        <div class="flex items-start gap-3 rounded-lg border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-900/20 px-4 py-3 text-emerald-800 dark:text-emerald-300 shadow-sm">
+            <svg class="h-4 w-4 flex-shrink-0 text-emerald-500 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+            <div class="text-sm">
+                <p class="font-semibold">Success</p>
+                <p class="mt-0.5 text-xs opacity-95">{{ session('success') }}</p>
+            </div>
+        </div>
+    @endif
+
+    @if(session('error'))
+        <div class="flex items-start gap-3 rounded-lg border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-900/20 px-4 py-3 text-red-800 dark:text-red-300 shadow-sm">
+            <svg class="h-4 w-4 flex-shrink-0 text-red-500 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
+                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.28 7.22a.75.75 0 00-1.06 1.06L8.94 10l-1.72 1.72a.75.75 0 101.06 1.06L10 11.06l1.72 1.72a.75.75 0 101.06-1.06L11.06 10l1.72-1.72a.75.75 0 00-1.06-1.06L10 8.94 8.28 7.22z" clip-rule="evenodd"/>
+            </svg>
+            <div class="text-sm">
+                <p class="font-semibold">Error</p>
+                <p class="mt-0.5 text-xs opacity-95">{{ session('error') }}</p>
+            </div>
+        </div>
+    @endif
+
+    @if($errors->any())
+        <div class="rounded-lg border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-900/20 px-4 py-3 text-red-800 dark:text-red-300 shadow-sm">
+            <div class="flex items-start gap-2.5">
+                <svg class="h-4 w-4 flex-shrink-0 text-red-500 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.28 7.22a.75.75 0 00-1.06 1.06L8.94 10l-1.72 1.72a.75.75 0 101.06 1.06L10 11.06l1.72 1.72a.75.75 0 101.06-1.06L11.06 10l1.72-1.72a.75.75 0 00-1.06-1.06L10 8.94 8.28 7.22z" clip-rule="evenodd"/>
+                </svg>
+                <div class="text-xs">
+                    <p class="font-semibold">{{ $errors->count() }} validation {{ $errors->count() === 1 ? 'error' : 'errors' }}</p>
+                    <ul class="mt-1 list-disc list-inside space-y-0.5 opacity-95">
+                        @foreach($errors->all() as $error)
+                            <li>{{ $error }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+            </div>
+        </div>
+    @endif
 
     {{-- HEADER --}}
     <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
@@ -120,7 +161,7 @@
 
                 @if($currStatus === 'approved' && $isAllSigned)
                     <a href="{{ route('procurement.comparisons.index', $procurementRequest) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">
-                        <i data-lucide="git-compare" class="w-3.5 h-3.5"></i> Select Vendor & Comparison
+                        <i data-lucide="git-compare" class="w-3.5 h-3.5"></i> Select Vendor &amp; Comparison
                     </a>
                 @endif
 
@@ -147,7 +188,7 @@
                 @endif
             @endif
 
-            {{-- ✅ PERBAIKAN: Tombol Cash Advance & Liquidation HANYA muncul jika method = 'cash_advance' --}}
+            {{-- Cash Advance & Liquidation only when method = 'cash_advance' --}}
             @if($canCreateCA && $method === 'cash_advance' && (in_array($currStatus, ['processed', 'pending_review_final', 'pending_final_sign', 'final_approved', 'received']) || ($currStatus === 'approved' && $isAllSigned)))
                 <a href="{{ route('cash-advances.create', ['procurement_request_id' => $procurementRequest->id]) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-purple-200 dark:border-purple-800/60 bg-purple-50 dark:bg-purple-900/20 text-purple-700 dark:text-purple-300 hover:bg-purple-100 transition">
                     <i data-lucide="banknote" class="w-3.5 h-3.5"></i> Cash Advance
@@ -157,9 +198,9 @@
                 </a>
             @endif
 
-            {{-- ✅ BONUS: Tombol Reimbursement HANYA muncul jika method = 'reimbursement' (Jika Anda punya route-nya) --}}
+            {{-- Reimbursement only when method = 'reimbursement' --}}
             @if($method === 'reimbursement' && ($currStatus === 'approved' && $isAllSigned))
-                 <a href="{{ route('reimbursement.create', ['procurement_request_id' => $procurementRequest->id]) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-teal-200 dark:border-teal-800/60 bg-teal-50 dark:bg-teal-900/20 text-teal-700 dark:text-teal-300 hover:bg-teal-100 transition">
+                <a href="{{ route('reimbursement.create', ['procurement_request_id' => $procurementRequest->id]) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-teal-200 dark:border-teal-800/60 bg-teal-50 dark:bg-teal-900/20 text-teal-700 dark:text-teal-300 hover:bg-teal-100 transition">
                     <i data-lucide="receipt" class="w-3.5 h-3.5"></i> Reimbursement
                 </a>
             @endif
@@ -182,8 +223,8 @@
             <h3 class="text-sm font-semibold text-blue-800 dark:text-blue-300 mb-2">Input Official PR Number</h3>
             @php
                 if (str_starts_with($procurementRequest->no, 'DRAFT-')) {
-                    $bulanRomawi = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
-                    $suffix = 'OPS/PICT-' . $bulanRomawi[(int)date('n') - 1] . '-' . date('Y');
+                    $romanMonths = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
+                    $suffix = 'OPS/PICT-' . $romanMonths[(int)date('n') - 1] . '-' . date('Y');
                     $prefix = '';
                 } else {
                     $parts  = explode('/PR/', $procurementRequest->no);
@@ -268,9 +309,9 @@
             <div class="space-y-4 text-sm">
                 @php
                     $justifications = [
-                        ['label' => 'Background',              'value' => $procurementRequest->background,      'pre' => false],
-                        ['label' => 'Purpose',                 'value' => $procurementRequest->purpose,         'pre' => false],
-                        ['label' => 'Required Specification',  'value' => $procurementRequest->required_spec,   'pre' => true],
+                        ['label' => 'Background',             'value' => $procurementRequest->background,    'pre' => false],
+                        ['label' => 'Purpose',                'value' => $procurementRequest->purpose,       'pre' => false],
+                        ['label' => 'Required Specification', 'value' => $procurementRequest->required_spec, 'pre' => true],
                     ];
                 @endphp
                 @foreach($justifications as $j)
@@ -530,8 +571,9 @@
             return data;
         })
         .then(data => {
-            if(data.success) { window.location.reload(); } 
-            else {
+            if (data.success) {
+                window.location.reload();
+            } else {
                 alert('Failed: ' + (data.error || 'An error occurred.'));
                 btnElement.disabled = false;
                 btnElement.innerHTML = originalText;
