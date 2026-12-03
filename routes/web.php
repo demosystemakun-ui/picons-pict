@@ -155,7 +155,7 @@ Route::middleware(['auth'])->group(function () {
             ]);
     })->name('items.search');
 
-    /* ─────────────────────────────────────────────
+   /* ─────────────────────────────────────────────
        PROCUREMENT & VENDOR COMPARISON
     ───────────────────────────────────────────── */
     Route::prefix('procurement')->name('procurement.')->group(function () {
@@ -188,6 +188,8 @@ Route::middleware(['auth'])->group(function () {
 
             Route::get('/final-pr/create', [VendorComparisonController::class, 'createFinalPr'])->name('final-pr.create');
             Route::post('/final-pr/store', [VendorComparisonController::class, 'storeFinalPr'])->name('final-pr.store');
+            Route::post('/final-pr/decision', [VendorComparisonController::class, 'decideFinalPr'])
+                ->name('final-pr.decision');
 
             Route::patch('/update-final-number', [VendorComparisonController::class, 'updateFinalNumber'])
                 ->name('update-final-number');

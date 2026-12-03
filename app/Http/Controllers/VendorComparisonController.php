@@ -48,7 +48,15 @@ class VendorComparisonController extends Controller
         $finalRecord = $this->findFinalComparison($procurement);
         $currentStatus = $finalRecord?->status ?? $procurement->status;
 
-        if (!in_array($currentStatus, ['approved', 'processed', 'pending_review_final', 'pending_final_sign', 'final_approved'], true)) {
+        if (!in_array($currentStatus, [
+            'approved',
+            'processed',
+            'pending_review_final',
+            'pending_final_sign',
+            'final_approved',
+            'revision',
+            'rejected',
+        ], true)) {
             return redirect()
                 ->route('procurement.show', ['procurementRequest' => $procurement->id])
                 ->with('error', 'Vendor Comparison can only be accessed after the PR is approved.');
@@ -135,6 +143,56 @@ class VendorComparisonController extends Controller
             'displayWinnerItems',
             'signerOptions'
         ));
+    }
+
+    public function decideFinalPr(Request $request, ProcurementRequest $procurement)
+    {
+        if (!auth()->user()?->hasAnyRole(['Super Admin', 'Admin'])) {
+            abort(403, 'Only Admin can revise or reject Final PR.');
+        }
+
+        $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
+
+        $validated = $request->validate([
+            'decision'     => 'required|in:revision,rejected',
+            'review_notes' => 'required|string|max:1000',
+        ], [
+            'review_notes.required' => 'Catatan revisi atau penolakan wajib diisi.',
+        ]);
+
+        $comparison = $this->findFinalComparison($procurement);
+
+        DB::beginTransaction();
+        try {
+            if ($comparison) {
+                $comparison->update([
+                    'status' => $validated['decision'],
+                ]);
+            }
+
+            $procurement->update([
+                'status'       => $validated['decision'],
+                'review_notes' => $validated['review_notes'],
+            ]);
+
+            DB::commit();
+
+            $label = $validated['decision'] === 'rejected'
+                ? 'Final PR ditolak.'
+                : 'Final PR dikembalikan untuk revisi.';
+
+            return redirect()
+                ->route('procurement.comparisons.index', ['procurement' => $procurement->id])
+                ->with('success', $label);
+        } catch (Throwable $e) {
+            DB::rollBack();
+            Log::error('Decide Final PR Error: ' . $e->getMessage(), [
+                'procurement_id' => $procurement->id,
+                'decision'       => $validated['decision'],
+            ]);
+
+            return back()->withInput()->with('error', 'Gagal memproses keputusan Final PR: ' . $e->getMessage());
+        }
     }
 
     private function resolveDisplayWinnerItems(ProcurementRequest $procurement): Collection
@@ -283,11 +341,12 @@ class VendorComparisonController extends Controller
         DB::beginTransaction();
         try {
             $procurement->update([
-                'description' => $validated['final_description'],
-                'request_by'  => $validated['request_by'],
-                'division'    => $validated['division'],
-                'prepared_by' => $validated['prepared_by'],
-                'status'      => 'processed',
+                'description'  => $validated['final_description'],
+                'request_by'   => $validated['request_by'],
+                'division'     => $validated['division'],
+                'prepared_by'  => $validated['prepared_by'],
+                'status'       => 'processed',
+                'review_notes' => null,
             ]);
 
             ProcurementComparison::where('procurement_request_id', $procurement->id)
@@ -480,9 +539,14 @@ class VendorComparisonController extends Controller
             'is_selected'  => 1,
         ];
 
-        if ($comparison->status === 'pending_review_final') {
+        if (in_array($comparison->status, ['pending_review_final', 'revision'], true)) {
             $updateData['status'] = 'pending_final_sign';
             $comparison->update($updateData);
+
+            $procurement->update([
+                'status'       => 'processed',
+                'review_notes' => null,
+            ]);
 
             $this->notifyUserFormatApproved($procurement, $comparison->fresh());
 
@@ -1558,8 +1622,8 @@ class VendorComparisonController extends Controller
             abort(404);
         }
 
-        if ($procurement->status !== 'approved') {
-            return back()->with('error', 'Winner can only be changed while status is Approved.');
+        if (!in_array($procurement->status, ['approved', 'revision'], true)) {
+            return back()->with('error', 'Winner can only be changed while status is Approved or Revision.');
         }
 
         $procurement->vendors()->update(['is_winner' => false]);
