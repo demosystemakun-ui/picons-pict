@@ -67,7 +67,6 @@
             return array_values($byBatchAndGroup);
         }
 
-        // Fallback jika vendor belum memiliki log kandidat JSON (misal input manual atau data lama)
         $fallbackRecommended = ($vendor->items ?? collect())->map(function ($item) use ($vendor) {
             return [
                 'batch_id'           => 'manual',
@@ -151,94 +150,98 @@
     {{-- ═══ AI SCAN & MANUAL INPUT SECTION ═══ --}}
     @if($canShowInputForms)
     <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
-        <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gradient-to-r from-teal-50 to-emerald-50/50 dark:from-teal-900/20 dark:to-emerald-900/10 flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
-                <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-100 dark:bg-teal-900/50 text-teal-600 dark:text-teal-400">
-                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
-                    </svg>
+        @if($isAdmin)
+            <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gradient-to-r from-teal-50 to-emerald-50/50 dark:from-teal-900/20 dark:to-emerald-900/10 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-100 dark:bg-teal-900/50 text-teal-600 dark:text-teal-400">
+                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Scan Vendor Screenshots with AI</h2>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Upload atau paste (Ctrl + V) screenshot nota/checkout &amp; halaman barang sebagai lampiran dan bahan evaluasi SAW</p>
+                    </div>
                 </div>
-                <div>
-                    <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Scan Vendor Screenshots with AI</h2>
-                    <p class="text-xs text-gray-500 dark:text-gray-400">Upload atau paste (Ctrl + V) screenshot nota/checkout &amp; halaman barang sebagai lampiran dan bahan evaluasi SAW</p>
-                </div>
-            </div>
-            <span class="inline-flex items-center gap-1.5 rounded-full bg-white dark:bg-gray-800 border border-teal-200 dark:border-teal-800 px-3 py-1 text-xs font-semibold text-teal-700 dark:text-teal-400">
-                AI Gemini Vision + Multi-Criteria SAW
-            </span>
-        </header>
+                <span class="inline-flex items-center gap-1.5 rounded-full bg-white dark:bg-gray-800 border border-teal-200 dark:border-teal-800 px-3 py-1 text-xs font-semibold text-teal-700 dark:text-teal-400">
+                    AI Gemini Vision + Multi-Criteria SAW
+                </span>
+            </header>
+        @endif
 
         <div class="p-6 space-y-5">
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
-                <div class="md:col-span-2">
-                    <label for="multiScreenshotInput"
-                           class="group relative flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-teal-300 dark:border-teal-700 bg-teal-50/30 dark:bg-teal-900/10 px-6 py-7 text-center transition cursor-pointer hover:border-teal-400 dark:hover:border-teal-600 hover:bg-teal-50/60 dark:hover:bg-teal-900/20">
-                        <div class="flex h-11 w-11 items-center justify-center rounded-full bg-teal-100 dark:bg-teal-900/40 text-teal-600 dark:text-teal-400 group-hover:scale-105 transition-transform">
-                            <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                            </svg>
-                        </div>
-                        <div>
-                            <p id="fileCountInfo" class="text-sm font-semibold text-gray-900 dark:text-white">
-                                Click to select or paste screenshots with Ctrl + V (nota &amp; barang)
-                            </p>
-                            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                                JPG, JPEG, PNG, WEBP (max 5 MB/file) — multiple files &amp; Ctrl + V allowed
-                            </p>
-                        </div>
-                        <input type="file" id="multiScreenshotInput" accept="image/jpeg,image/png,image/webp" multiple class="sr-only">
-                    </label>
+            @if($isAdmin)
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
+                    <div class="md:col-span-2">
+                        <label for="multiScreenshotInput"
+                               class="group relative flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-teal-300 dark:border-teal-700 bg-teal-50/30 dark:bg-teal-900/10 px-6 py-7 text-center transition cursor-pointer hover:border-teal-400 dark:hover:border-teal-600 hover:bg-teal-50/60 dark:hover:bg-teal-900/20">
+                            <div class="flex h-11 w-11 items-center justify-center rounded-full bg-teal-100 dark:bg-teal-900/40 text-teal-600 dark:text-teal-400 group-hover:scale-105 transition-transform">
+                                <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                </svg>
+                            </div>
+                            <div>
+                                <p id="fileCountInfo" class="text-sm font-semibold text-gray-900 dark:text-white">
+                                    Click to select or paste screenshots with Ctrl + V (nota &amp; barang)
+                                </p>
+                                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                    JPG, JPEG, PNG, WEBP (max 5 MB/file) — multiple files &amp; Ctrl + V allowed
+                                </p>
+                            </div>
+                            <input type="file" id="multiScreenshotInput" accept="image/jpeg,image/png,image/webp" multiple class="sr-only">
+                        </label>
+                    </div>
+
+                    <div class="space-y-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/30 p-4">
+                        <label for="scanAttachmentTypeSelect" class="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                            Jenis Lampiran Screenshot
+                        </label>
+                        <select id="scanAttachmentTypeSelect"
+                                class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-xs font-medium text-gray-800 dark:text-gray-200 focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
+                            <option value="">Auto Detect (Nota / Barang)</option>
+                            <option value="invoice">Screenshot Nota / Checkout</option>
+                            <option value="product">Screenshot Barang / Produk</option>
+                        </select>
+                        <p class="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
+                            Seleksi SAW per produk berlaku untuk gabungan 1 kali proses scan. Jika ada scan berikutnya dengan produk sejenis, scan baru diproses sebagai batch tersendiri.
+                        </p>
+                    </div>
                 </div>
 
-                <div class="space-y-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/30 p-4">
-                    <label for="scanAttachmentTypeSelect" class="block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                        Jenis Lampiran Screenshot
-                    </label>
-                    <select id="scanAttachmentTypeSelect"
-                            class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-xs font-medium text-gray-800 dark:text-gray-200 focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
-                        <option value="">Auto Detect (Nota / Barang)</option>
-                        <option value="invoice">Screenshot Nota / Checkout</option>
-                        <option value="product">Screenshot Barang / Produk</option>
-                    </select>
-                    <p class="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                        Seleksi SAW per produk berlaku untuk gabungan 1 kali proses scan. Jika ada scan berikutnya dengan produk sejenis, scan baru diproses sebagai batch tersendiri.
-                    </p>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <form action="{{ route('procurement.comparisons.scan.others', $procurement) }}" method="POST" enctype="multipart/form-data" onsubmit="return transferFiles(this, 'scanShopeeBtn')">
+                        @csrf
+                        <input type="hidden" name="scan_mode" value="shopee">
+                        <input type="hidden" name="default_type" class="hidden-default-type" value="">
+                        <input type="file" name="screenshots[]" multiple class="hidden-file-input hidden" data-target="shopee">
+                        <button type="submit" id="scanShopeeBtn" data-default-label="Scan Shopee (Merge)" class="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:from-orange-600 hover:to-amber-600 transition">
+                            Scan Shopee (Merge)
+                        </button>
+                    </form>
+
+                    <form action="{{ route('procurement.comparisons.scan.monotaro', $procurement) }}" method="POST" enctype="multipart/form-data" onsubmit="return transferFiles(this, 'scanMonotaroBtn')">
+                        @csrf
+                        <input type="hidden" name="default_type" class="hidden-default-type" value="">
+                        <input type="file" name="screenshots[]" multiple class="hidden-file-input hidden" data-target="monotaro">
+                        <button type="submit" id="scanMonotaroBtn" data-default-label="Scan Monotaro" class="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:from-blue-700 hover:to-indigo-700 transition">
+                            Scan Monotaro
+                        </button>
+                    </form>
+
+                    <form action="{{ route('procurement.comparisons.scan.others', $procurement) }}" method="POST" enctype="multipart/form-data" onsubmit="return transferFiles(this, 'scanOthersBtn')">
+                        @csrf
+                        <input type="hidden" name="scan_mode" value="others">
+                        <input type="hidden" name="default_type" class="hidden-default-type" value="">
+                        <input type="file" name="screenshots[]" multiple class="hidden-file-input hidden" data-target="others">
+                        <button type="submit" id="scanOthersBtn" data-default-label="Scan Other Marketplaces" class="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-rose-500 to-pink-600 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:from-rose-600 hover:to-pink-700 transition">
+                            Scan Other Marketplaces
+                        </button>
+                    </form>
                 </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <form action="{{ route('procurement.comparisons.scan.others', $procurement) }}" method="POST" enctype="multipart/form-data" onsubmit="return transferFiles(this, 'scanShopeeBtn')">
-                    @csrf
-                    <input type="hidden" name="scan_mode" value="shopee">
-                    <input type="hidden" name="default_type" class="hidden-default-type" value="">
-                    <input type="file" name="screenshots[]" multiple class="hidden-file-input hidden" data-target="shopee">
-                    <button type="submit" id="scanShopeeBtn" data-default-label="Scan Shopee (Merge)" class="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:from-orange-600 hover:to-amber-600 transition">
-                        Scan Shopee (Merge)
-                    </button>
-                </form>
-
-                <form action="{{ route('procurement.comparisons.scan.monotaro', $procurement) }}" method="POST" enctype="multipart/form-data" onsubmit="return transferFiles(this, 'scanMonotaroBtn')">
-                    @csrf
-                    <input type="hidden" name="default_type" class="hidden-default-type" value="">
-                    <input type="file" name="screenshots[]" multiple class="hidden-file-input hidden" data-target="monotaro">
-                    <button type="submit" id="scanMonotaroBtn" data-default-label="Scan Monotaro" class="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:from-blue-700 hover:to-indigo-700 transition">
-                        Scan Monotaro
-                    </button>
-                </form>
-
-                <form action="{{ route('procurement.comparisons.scan.others', $procurement) }}" method="POST" enctype="multipart/form-data" onsubmit="return transferFiles(this, 'scanOthersBtn')">
-                    @csrf
-                    <input type="hidden" name="scan_mode" value="others">
-                    <input type="hidden" name="default_type" class="hidden-default-type" value="">
-                    <input type="file" name="screenshots[]" multiple class="hidden-file-input hidden" data-target="others">
-                    <button type="submit" id="scanOthersBtn" data-default-label="Scan Other Marketplaces" class="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-rose-500 to-pink-600 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:from-rose-600 hover:to-pink-700 transition">
-                        Scan Other Marketplaces
-                    </button>
-                </form>
-            </div>
+            @endif
 
             {{-- Form Koreksi & Input Manual Vendor + Lampiran Nota & Barang --}}
-            <form action="{{ route('procurement.comparisons.store', $procurement) }}" method="POST" enctype="multipart/form-data" class="pt-4 border-t border-gray-100 dark:border-gray-700 space-y-4">
+            <form action="{{ route('procurement.comparisons.store', $procurement) }}" method="POST" enctype="multipart/form-data" class="{{ $isAdmin ? 'pt-4 border-t border-gray-100 dark:border-gray-700' : '' }} space-y-4">
                 @csrf
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -326,7 +329,6 @@
                                 </div>
                             </div>
 
-                            {{-- Parameter Tambahan SAW: Rating Bintang, Terjual, Penilaian --}}
                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-gray-200/70 dark:border-gray-700/70">
                                 <div>
                                     <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Rating Bintang (0.0 - 5.0)</label>
@@ -348,7 +350,6 @@
                     @endforeach
                 </div>
 
-                {{-- Lampiran Manual: Screenshot Nota & Screenshot Barang --}}
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
                     <div class="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/20 p-3.5">
                         <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
@@ -460,21 +461,22 @@
                             </td>
                             <td class="px-4 py-4 text-right">
                                 @if($statusPR1 === 'approved')
-                                    <form action="{{ route('procurement.comparisons.destroy', [$procurement, $vendor]) }}" method="POST" onsubmit="return confirm('Delete vendor?')">
-                                        @csrf @method('DELETE')
-                                        <button type="submit" class="text-rose-600 dark:text-rose-400 hover:underline">Delete</button>
-                                    </form>
+                                    <button type="button"
+                                            data-delete-url="{{ route('procurement.comparisons.destroy', [$procurement, $vendor]) }}"
+                                            data-vendor-name="{{ $vendor->vendor_name }}"
+                                            onclick="openDeleteVendorModal(this.dataset)"
+                                            class="text-rose-600 dark:text-rose-400 hover:underline font-medium">
+                                        Delete
+                                    </button>
                                 @else
                                     <span class="text-xs text-gray-400 dark:text-gray-500">Locked</span>
                                 @endif
                             </td>
                         </tr>
 
-                        {{-- ✅ RINCIAN HASIL SCAN PER KATEGORI (ACCORDION MANDIRI) --}}
                         @if(count($candidateGroups) > 0)
                             <tr class="bg-gray-50/70 dark:bg-gray-900/30">
                                 <td colspan="10" class="p-4 space-y-3">
-                                    
                                     <div class="flex items-center gap-2 mb-2">
                                         <span class="text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">
                                             Rincian Hasil Scan Per Kategori
@@ -486,8 +488,6 @@
 
                                     @foreach($candidateGroups as $grp)
                                         <div class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 overflow-hidden shadow-sm" x-data="{ open: false }">
-                                            
-                                            {{-- TOMBOL HEADER KATEGORI --}}
                                             <button type="button" @click="open = !open" class="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900/60 flex flex-wrap items-center justify-between gap-2 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer group">
                                                 <div class="flex items-center gap-3">
                                                     <div class="flex h-6 w-6 items-center justify-center rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-sm group-hover:border-teal-500 transition-colors">
@@ -514,14 +514,11 @@
                                                 </div>
                                             </button>
 
-                                            {{-- ISI DETAIL KATEGORI (MUNCUL SAAT DIKLIK) --}}
-                                            <div x-show="open" 
+                                            <div x-show="open"
                                                  x-transition:enter="transition ease-out duration-200"
                                                  x-transition:enter-start="opacity-0 -translate-y-1"
                                                  x-transition:enter-end="opacity-100 translate-y-0"
                                                  class="p-3 space-y-3 border-t border-gray-200 dark:border-gray-700">
-                                                
-                                                {{-- 1. URUTAN PERTAMA: ITEM DIREKOMENDASIKAN SAW --}}
                                                 @foreach($grp['recommended'] as $recIdx => $recItem)
                                                     <div class="rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/20 p-3">
                                                         <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
@@ -568,7 +565,6 @@
                                                     </div>
                                                 @endforeach
 
-                                                {{-- 2. BLOK ITEM TIDAK LOLOS SAW --}}
                                                 @if(count($grp['rejected']) > 0)
                                                     <div class="rounded-lg border border-rose-200 dark:border-rose-800/70 bg-rose-50/75 dark:bg-rose-950/25 p-3 space-y-2.5">
                                                         <div class="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
@@ -631,7 +627,6 @@
                                 </td>
                             </tr>
                         @elseif($vendor->items && $vendor->items->count() > 0)
-                            {{-- FALLBACK TABLE (JUGA DIBUAT ACCORDION PER KATEGORI) --}}
                             <tr class="bg-gray-50/70 dark:bg-gray-900/30">
                                 <td colspan="10" class="p-4">
                                     <div class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 overflow-hidden shadow-sm" x-data="{ open: false }">
@@ -686,7 +681,6 @@
             </table>
         </div>
 
-        {{-- Ringkasan Lampiran Nota & Barang --}}
         @if($attachmentsCollection->count() > 0)
             <div class="px-6 py-4 border-t border-gray-100 dark:border-gray-700 bg-gray-50/40 dark:bg-gray-900/20">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600 dark:text-gray-300">
@@ -706,7 +700,6 @@
             </div>
         @endif
 
-        {{-- ═══ FOOTER: Aksi Berdasarkan Status ═══ --}}
         @if($hasVendors && $procurement->winnerVendor)
             <footer class="px-6 py-5 border-t border-gray-100 dark:border-gray-700 bg-gradient-to-r from-teal-50/50 to-emerald-50/50 dark:from-teal-900/10 dark:to-emerald-900/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div>
@@ -760,12 +753,16 @@
                                 PDF Draft
                             </a>
 
-                            <form action="{{ route('procurement.approve-final-format', $procurement) }}" method="POST">
-                                @csrf @method('PATCH')
-                                <button type="submit" class="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 shadow-sm" onclick="return confirm('Are you sure the Final PR format is correct?')">
-                                    Approve Format
-                                </button>
-                            </form>
+                            <button type="button"
+                                    data-confirm-url="{{ route('procurement.approve-final-format', $procurement) }}"
+                                    data-modal-title="Approve Final PR Format"
+                                    data-modal-message="Are you sure the Final PR format is correct?"
+                                    data-modal-btn="Approve Format"
+                                    data-modal-theme="emerald"
+                                    onclick="openComparisonConfirmModal(this.dataset)"
+                                    class="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 shadow-sm">
+                                Approve Format
+                            </button>
                         @elseif(!$isAdmin)
                             <div class="flex items-center gap-2 text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 px-3 py-2 rounded-lg text-xs font-medium border border-amber-200 dark:border-amber-800/50">
                                 Waiting for Admin to input number &amp; review format.
@@ -777,12 +774,16 @@
                         </a>
 
                         @if($isAdmin)
-                            <form action="{{ route('procurement.validate-final-signature', $procurement) }}" method="POST">
-                                @csrf @method('PATCH')
-                                <button type="submit" class="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 shadow-sm" onclick="return confirm('Is the Manager signature affixed and are you sure you want to validate?')">
-                                    Validate Final Signature
-                                </button>
-                            </form>
+                            <button type="button"
+                                    data-confirm-url="{{ route('procurement.validate-final-signature', $procurement) }}"
+                                    data-modal-title="Validate Final Signature"
+                                    data-modal-message="Is the Manager signature affixed and are you sure you want to validate?"
+                                    data-modal-btn="Validate Signature"
+                                    data-modal-theme="indigo"
+                                    onclick="openComparisonConfirmModal(this.dataset)"
+                                    class="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 shadow-sm">
+                                Validate Final Signature
+                            </button>
                         @endif
                     @elseif($isFinalApproved)
                         @if($isAdmin)
@@ -819,12 +820,119 @@
         @endif
     </section>
 </div>
+
+{{-- CONFIRMATION MODAL --}}
+<div id="comparisonConfirmModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
+    <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeComparisonConfirmModal()"></div>
+    <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+        <div class="bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-5 shadow-2xl border border-gray-200 dark:border-gray-700">
+            <form id="comparisonConfirmForm" action="" method="POST">
+                @csrf
+                @method('PATCH')
+                <div class="flex items-start gap-3 mb-4">
+                    <div id="comparisonConfirmIconWrap" class="flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400">
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 id="comparisonConfirmTitle" class="text-base font-bold text-gray-900 dark:text-white">Confirm Action</h3>
+                        <p id="comparisonConfirmMessage" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5"></p>
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeComparisonConfirmModal()" class="px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">Cancel</button>
+                    <button type="submit" id="comparisonConfirmBtn" class="px-3 py-1.5 text-sm font-medium rounded-md text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition">Confirm</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{{-- DELETE VENDOR MODAL --}}
+<div id="deleteVendorModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
+    <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeDeleteVendorModal()"></div>
+    <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+        <div class="bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-5 shadow-2xl border border-gray-200 dark:border-gray-700">
+            <form id="deleteVendorForm" action="" method="POST">
+                @csrf
+                @method('DELETE')
+                <div class="flex items-start gap-3 mb-4">
+                    <div class="flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400">
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="text-base font-bold text-gray-900 dark:text-white">Delete Vendor</h3>
+                        <p id="deleteVendorMessage" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Are you sure you want to delete this vendor?</p>
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeDeleteVendorModal()" class="px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">Cancel</button>
+                    <button type="submit" class="px-3 py-1.5 text-sm font-medium rounded-md text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition">Delete</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 @endsection
 
 @push('scripts')
 <script>
-    let sharedFileBuffer = new DataTransfer();
     let vendorIndex = {{ count($initialVendors ?? []) }};
+
+    function openComparisonConfirmModal(dataset) {
+        const modal = document.getElementById('comparisonConfirmModal');
+        const form = document.getElementById('comparisonConfirmForm');
+        const title = document.getElementById('comparisonConfirmTitle');
+        const msg = document.getElementById('comparisonConfirmMessage');
+        const btn = document.getElementById('comparisonConfirmBtn');
+        const iconWrap = document.getElementById('comparisonConfirmIconWrap');
+
+        form.action = dataset.confirmUrl;
+        title.innerText = dataset.modalTitle || 'Confirm Action';
+        msg.innerText = dataset.modalMessage || 'Are you sure you want to proceed?';
+        btn.innerText = dataset.modalBtn || 'Confirm';
+
+        if (dataset.modalTheme === 'indigo') {
+            iconWrap.className = 'flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400';
+            btn.className = 'px-3 py-1.5 text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition';
+        } else {
+            iconWrap.className = 'flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400';
+            btn.className = 'px-3 py-1.5 text-sm font-medium rounded-md text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition';
+        }
+
+        modal?.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeComparisonConfirmModal() {
+        document.getElementById('comparisonConfirmModal')?.classList.add('hidden');
+        document.body.style.overflow = '';
+    }
+
+    function openDeleteVendorModal(dataset) {
+        const modal = document.getElementById('deleteVendorModal');
+        const form = document.getElementById('deleteVendorForm');
+        const msg = document.getElementById('deleteVendorMessage');
+
+        form.action = dataset.deleteUrl;
+        msg.innerText = dataset.vendorName
+            ? `Are you sure you want to delete vendor "${dataset.vendorName}"?`
+            : 'Are you sure you want to delete this vendor?';
+
+        modal?.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeDeleteVendorModal() {
+        document.getElementById('deleteVendorModal')?.classList.add('hidden');
+        document.body.style.overflow = '';
+    }
+
+    @if($isAdmin)
+    let sharedFileBuffer = new DataTransfer();
 
     function refreshFileInputAndLabel() {
         const input = document.getElementById('multiScreenshotInput');
@@ -967,6 +1075,7 @@
         }
         return true;
     }
+    @endif
 
     function addVendorRow() {
         const container = document.getElementById('vendorRowsContainer');
@@ -1029,5 +1138,12 @@
         container.appendChild(newRow);
         vendorIndex++;
     }
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeComparisonConfirmModal();
+            closeDeleteVendorModal();
+        }
+    });
 </script>
 @endpush
