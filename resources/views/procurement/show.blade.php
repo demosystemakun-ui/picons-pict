@@ -139,13 +139,9 @@
             @if($isAdmin)
                 @if($currStatus === 'pending')
                     @if(!$isDraftNumber)
-                        <form action="{{ route('procurement.status', $procurementRequest) }}" method="POST" onsubmit="return confirm('Are you sure you want to approve this PR format?')" class="inline">
-                            @csrf @method('PATCH')
-                            <input type="hidden" name="status" value="approved">
-                            <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
-                                <i data-lucide="check-circle" class="w-3.5 h-3.5"></i> Approve Format
-                            </button>
-                        </form>
+                        <button type="button" onclick="openActionModal('approved')" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+                            <i data-lucide="check-circle" class="w-3.5 h-3.5"></i> Approve Format
+                        </button>
                         <button type="button" onclick="openActionModal('revision')" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition">
                             <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Revision
                         </button>
@@ -166,25 +162,18 @@
                 @endif
 
                 @if($currStatus === 'received')
-                    <form action="{{ route('procurement.status', $procurementRequest) }}" method="POST" class="inline">
-                        @csrf @method('PATCH')
-                        <input type="hidden" name="status" value="completed">
-                        <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-slate-700 hover:bg-slate-800 text-white shadow-sm transition">
-                            <i data-lucide="badge-check" class="w-3.5 h-3.5"></i> Complete
-                        </button>
-                    </form>
+                    <button type="button" onclick="openActionModal('completed')" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-slate-700 hover:bg-slate-800 text-white shadow-sm transition">
+                        <i data-lucide="badge-check" class="w-3.5 h-3.5"></i> Complete
+                    </button>
                 @endif
 
                 @if(in_array($currStatus, ['pending', 'revision']))
                     <a href="{{ route('procurement.edit', $procurementRequest) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 transition">
                         <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
                     </a>
-                    <form action="{{ route('procurement.destroy', $procurementRequest) }}" method="POST" onsubmit="return confirm('Delete this request?')" class="inline">
-                        @csrf @method('DELETE')
-                        <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-red-200 dark:border-red-800/60 bg-white dark:bg-gray-800 text-red-600 dark:text-red-400 hover:bg-red-50 transition">
-                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
-                        </button>
-                    </form>
+                    <button type="button" onclick="openDeleteModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-red-200 dark:border-red-800/60 bg-white dark:bg-gray-800 text-red-600 dark:text-red-400 hover:bg-red-50 transition">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+                    </button>
                 @endif
             @endif
 
@@ -428,12 +417,9 @@
             <div class="flex items-center justify-between mb-4">
                 <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Approval &amp; Signatures</h2>
                 @if($isAdmin && !$isAllSigned && in_array($currStatus, ['approved', 'processed']))
-                    <form action="{{ route('procurement.approve-all-signatures', $procurementRequest) }}" method="POST" onsubmit="return confirm('Validate all signatures (Initial PR & Final PR)?')">
-                        @csrf @method('PATCH')
-                        <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">
-                            <i data-lucide="check-check" class="w-3.5 h-3.5"></i> Approve All Signatures
-                        </button>
-                    </form>
+                    <button type="button" onclick="openApproveAllModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">
+                        <i data-lucide="check-check" class="w-3.5 h-3.5"></i> Approve All Signatures
+                    </button>
                 @endif
             </div>
             <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -459,7 +445,7 @@
                                 </span>
                             @else
                                 @if($isAdmin)
-                                    <button type="button" onclick="validateSignature('{{ $sig['field'] }}', this)" class="w-full inline-flex items-center justify-center gap-1 px-2 py-1 text-[10px] font-semibold rounded bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                                    <button type="button" onclick="openSignatureModal('{{ $sig['field'] }}', '{{ addslashes($sig['label']) }}', this)" class="w-full inline-flex items-center justify-center gap-1 px-2 py-1 text-[10px] font-semibold rounded bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                                         Validate Signature
                                     </button>
                                 @else
@@ -475,7 +461,7 @@
     </div>
 </div>
 
-{{-- ACTION MODAL (Revision / Reject) --}}
+{{-- STATUS ACTION MODAL (Approve Format / Complete / Revision / Reject) --}}
 <div id="actionModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
     <div class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeActionModal()"></div>
     <div class="relative z-10 flex items-center justify-center min-h-full p-4">
@@ -484,15 +470,15 @@
                 <div id="modalIconWrap" class="flex h-9 w-9 items-center justify-center rounded-full shrink-0"></div>
                 <div class="min-w-0">
                     <h3 id="modalTitle" class="text-base font-bold text-gray-900 dark:text-white">Confirm Action</h3>
-                    <p id="modalSubtitle" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Please enter the reason or note for this decision.</p>
+                    <p id="modalSubtitle" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Please confirm this action.</p>
                 </div>
             </div>
             <form action="{{ route('procurement.status', $procurementRequest) }}" method="POST">
                 @csrf @method('PATCH')
                 <input type="hidden" name="status" id="modalStatusInput" value="">
-                <div class="mb-4">
-                    <label for="review_notes" class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">Note / Reason <span class="text-red-500">*</span></label>
-                    <textarea name="review_notes" id="review_notes" rows="3" required placeholder="Write a detailed note..." class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white p-2.5 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 resize-none"></textarea>
+                <div id="modalNotesGroup" class="mb-4">
+                    <label for="review_notes" id="modalNotesLabel" class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">Note / Reason</label>
+                    <textarea name="review_notes" id="review_notes" rows="3" placeholder="Write a note..." class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white p-2.5 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 resize-none"></textarea>
                 </div>
                 <div class="flex justify-end gap-2">
                     <button type="button" onclick="closeActionModal()" class="px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">Cancel</button>
@@ -503,35 +489,184 @@
     </div>
 </div>
 
+{{-- DELETE CONFIRMATION MODAL --}}
+<div id="deleteModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
+    <div class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeDeleteModal()"></div>
+    <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+        <div class="bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-5 shadow-2xl border border-gray-200 dark:border-gray-700">
+            <div class="flex items-start gap-3 mb-4">
+                <div class="flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                    </svg>
+                </div>
+                <div class="min-w-0">
+                    <h3 class="text-base font-bold text-gray-900 dark:text-white">Delete Procurement Request</h3>
+                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Are you sure you want to delete this request? This action cannot be undone.</p>
+                </div>
+            </div>
+            <form action="{{ route('procurement.destroy', $procurementRequest) }}" method="POST">
+                @csrf @method('DELETE')
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeDeleteModal()" class="px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">Cancel</button>
+                    <button type="submit" class="px-3 py-1.5 text-sm font-medium rounded-md text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition">Delete Request</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{{-- APPROVE ALL SIGNATURES MODAL --}}
+<div id="approveAllModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
+    <div class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeApproveAllModal()"></div>
+    <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+        <div class="bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-5 shadow-2xl border border-gray-200 dark:border-gray-700">
+            <div class="flex items-start gap-3 mb-4">
+                <div class="flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                </div>
+                <div class="min-w-0">
+                    <h3 class="text-base font-bold text-gray-900 dark:text-white">Approve All Signatures</h3>
+                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Are you sure you want to validate all signatures for this request?</p>
+                </div>
+            </div>
+            <form action="{{ route('procurement.approve-all-signatures', $procurementRequest) }}" method="POST">
+                @csrf @method('PATCH')
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeApproveAllModal()" class="px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">Cancel</button>
+                    <button type="submit" class="px-3 py-1.5 text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition">Approve All</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{{-- SINGLE SIGNATURE VALIDATION MODAL --}}
+<div id="signatureModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
+    <div class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeSignatureModal()"></div>
+    <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+        <div class="bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-5 shadow-2xl border border-gray-200 dark:border-gray-700">
+            <div class="flex items-start gap-3 mb-4">
+                <div class="flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+                    </svg>
+                </div>
+                <div class="min-w-0">
+                    <h3 class="text-base font-bold text-gray-900 dark:text-white">Validate Signature</h3>
+                    <p id="signatureModalSubtitle" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Are you sure you want to validate the signature in this column?</p>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="closeSignatureModal()" class="px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">Cancel</button>
+                <button type="button" id="confirmSignatureBtn" class="px-3 py-1.5 text-sm font-medium rounded-md text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition">Validate</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{-- FEEDBACK MODAL (Replacing native alert) --}}
+<div id="feedbackModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
+    <div class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeFeedbackModal()"></div>
+    <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+        <div class="bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-5 shadow-2xl border border-gray-200 dark:border-gray-700">
+            <div class="flex items-start gap-3 mb-4">
+                <div class="flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                    </svg>
+                </div>
+                <div class="min-w-0">
+                    <h3 id="feedbackModalTitle" class="text-base font-bold text-gray-900 dark:text-white">Notice</h3>
+                    <p id="feedbackModalMessage" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5"></p>
+                </div>
+            </div>
+            <div class="flex justify-end pt-2">
+                <button type="button" onclick="closeFeedbackModal()" class="px-3 py-1.5 text-sm font-medium rounded-md text-white bg-slate-800 hover:bg-slate-900 shadow-sm transition">OK</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 @push('scripts')
 <script>
 (function () {
     'use strict';
+
     const MODAL_CONFIG = {
+        approved: {
+            title: 'Approve PR Format',
+            subtitle: 'Are you sure you want to approve this PR format?',
+            btnText: 'Approve Format',
+            btnClass: 'px-3 py-1.5 text-sm font-medium rounded-md text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition',
+            iconBg: 'bg-emerald-100 dark:bg-emerald-900/40',
+            iconColor: 'text-emerald-600 dark:text-emerald-400',
+            iconPath: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z',
+            requireNotes: false,
+        },
+        completed: {
+            title: 'Complete Procurement Request',
+            subtitle: 'Mark this procurement request as completed?',
+            btnText: 'Mark Completed',
+            btnClass: 'px-3 py-1.5 text-sm font-medium rounded-md text-white bg-slate-700 hover:bg-slate-800 shadow-sm transition',
+            iconBg: 'bg-slate-100 dark:bg-slate-700',
+            iconColor: 'text-slate-700 dark:text-slate-200',
+            iconPath: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z',
+            requireNotes: false,
+        },
         revision: {
-            title: 'Request Revision', subtitle: 'Provide notes so the requester can make corrections.',
-            btnText: 'Send Revision', btnClass: 'px-3 py-1.5 text-sm font-medium rounded-md text-white bg-amber-600 hover:bg-amber-700 shadow-sm transition',
-            iconBg: 'bg-amber-100 dark:bg-amber-900/40', iconColor: 'text-amber-600 dark:text-amber-400',
+            title: 'Request Revision',
+            subtitle: 'Provide notes so the requester can make corrections.',
+            btnText: 'Send Revision',
+            btnClass: 'px-3 py-1.5 text-sm font-medium rounded-md text-white bg-amber-600 hover:bg-amber-700 shadow-sm transition',
+            iconBg: 'bg-amber-100 dark:bg-amber-900/40',
+            iconColor: 'text-amber-600 dark:text-amber-400',
             iconPath: 'M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15',
+            requireNotes: true,
         },
         rejected: {
-            title: 'Reject Request', subtitle: 'Explain the reason for rejection so the requester has clarity.',
-            btnText: 'Reject Request', btnClass: 'px-3 py-1.5 text-sm font-medium rounded-md text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition',
-            iconBg: 'bg-red-100 dark:bg-red-900/40', iconColor: 'text-red-600 dark:text-red-400',
+            title: 'Reject Request',
+            subtitle: 'Explain the reason for rejection so the requester has clarity.',
+            btnText: 'Reject Request',
+            btnClass: 'px-3 py-1.5 text-sm font-medium rounded-md text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition',
+            iconBg: 'bg-red-100 dark:bg-red-900/40',
+            iconColor: 'text-red-600 dark:text-red-400',
             iconPath: 'M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z',
+            requireNotes: true,
         },
     };
+
     const modal = document.getElementById('actionModal');
     const titleEl = document.getElementById('modalTitle');
     const subtitleEl = document.getElementById('modalSubtitle');
     const statusInput = document.getElementById('modalStatusInput');
     const submitBtn = document.getElementById('modalSubmitBtn');
+    const notesGroup = document.getElementById('modalNotesGroup');
+    const notesLabel = document.getElementById('modalNotesLabel');
     const notesInput = document.getElementById('review_notes');
     const iconWrap = document.getElementById('modalIconWrap');
+
+    const deleteModal = document.getElementById('deleteModal');
+    const approveAllModal = document.getElementById('approveAllModal');
+    const signatureModal = document.getElementById('signatureModal');
+    const feedbackModal = document.getElementById('feedbackModal');
+
+    let pendingSignatureField = null;
+    let pendingSignatureBtn = null;
+    let pendingSignatureOriginalHtml = '';
+
+    function syncBodyScroll() {
+        const anyOpen = [modal, deleteModal, approveAllModal, signatureModal, feedbackModal]
+            .some(el => el && !el.classList.contains('hidden'));
+        document.body.style.overflow = anyOpen ? 'hidden' : '';
+    }
 
     function openActionModal(action) {
         const cfg = MODAL_CONFIG[action];
         if (!cfg || !modal) return;
+
         titleEl.textContent = cfg.title;
         subtitleEl.textContent = cfg.subtitle;
         statusInput.value = action;
@@ -539,30 +674,101 @@
         submitBtn.className = cfg.btnClass;
         iconWrap.className = `flex h-9 w-9 items-center justify-center rounded-full shrink-0 ${cfg.iconBg} ${cfg.iconColor}`;
         iconWrap.innerHTML = `<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="${cfg.iconPath}"/></svg>`;
+
         notesInput.value = '';
+        if (cfg.requireNotes) {
+            notesGroup.classList.remove('hidden');
+            notesLabel.innerHTML = 'Note / Reason <span class="text-red-500">*</span>';
+            notesInput.required = true;
+            notesInput.placeholder = 'Write a detailed note...';
+        } else {
+            notesGroup.classList.add('hidden');
+            notesInput.required = false;
+        }
+
         modal.classList.remove('hidden');
-        document.body.style.overflow = 'hidden';
-        setTimeout(() => notesInput?.focus(), 100);
+        syncBodyScroll();
+        if (cfg.requireNotes) {
+            setTimeout(() => notesInput?.focus(), 100);
+        }
     }
+
     function closeActionModal() {
         if (!modal) return;
         modal.classList.add('hidden');
-        document.body.style.overflow = '';
+        syncBodyScroll();
     }
-    window.openActionModal  = openActionModal;
-    window.closeActionModal = closeActionModal;
-    document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && modal && !modal.classList.contains('hidden')) closeActionModal();
-    });
 
-    window.validateSignature = function(field, btnElement) {
-        if (!confirm('Are you sure you want to validate the signature in this column?')) return;
-        const originalText = btnElement.innerHTML;
+    function openDeleteModal() {
+        deleteModal?.classList.remove('hidden');
+        syncBodyScroll();
+    }
+
+    function closeDeleteModal() {
+        deleteModal?.classList.add('hidden');
+        syncBodyScroll();
+    }
+
+    function openApproveAllModal() {
+        approveAllModal?.classList.remove('hidden');
+        syncBodyScroll();
+    }
+
+    function closeApproveAllModal() {
+        approveAllModal?.classList.add('hidden');
+        syncBodyScroll();
+    }
+
+    function openSignatureModal(field, label, btnElement) {
+        pendingSignatureField = field;
+        pendingSignatureBtn = btnElement;
+        pendingSignatureOriginalHtml = btnElement.innerHTML;
+
+        const sub = document.getElementById('signatureModalSubtitle');
+        if (sub) {
+            sub.textContent = `Are you sure you want to validate the signature for ${label}?`;
+        }
+        signatureModal?.classList.remove('hidden');
+        syncBodyScroll();
+    }
+
+    function closeSignatureModal() {
+        signatureModal?.classList.add('hidden');
+        syncBodyScroll();
+    }
+
+    function showFeedbackModal(title, message) {
+        document.getElementById('feedbackModalTitle').textContent = title;
+        document.getElementById('feedbackModalMessage').textContent = message;
+        feedbackModal?.classList.remove('hidden');
+        syncBodyScroll();
+    }
+
+    function closeFeedbackModal() {
+        feedbackModal?.classList.add('hidden');
+        syncBodyScroll();
+    }
+
+    document.getElementById('confirmSignatureBtn')?.addEventListener('click', function () {
+        if (!pendingSignatureField || !pendingSignatureBtn) return;
+
+        const field = pendingSignatureField;
+        const btnElement = pendingSignatureBtn;
+        const originalText = pendingSignatureOriginalHtml;
+        const confirmBtn = this;
+
+        closeSignatureModal();
+        confirmBtn.disabled = true;
         btnElement.disabled = true;
         btnElement.innerHTML = 'Processing...';
+
         fetch(`{{ route('procurement.signature.update', $procurementRequest->id) }}`, {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Accept': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                'Accept': 'application/json'
+            },
             body: JSON.stringify({ signature_field: field })
         })
         .then(async res => {
@@ -574,17 +780,39 @@
             if (data.success) {
                 window.location.reload();
             } else {
-                alert('Failed: ' + (data.error || 'An error occurred.'));
+                showFeedbackModal('Validation Failed', data.error || 'An error occurred while validating signature.');
                 btnElement.disabled = false;
                 btnElement.innerHTML = originalText;
+                confirmBtn.disabled = false;
             }
         })
         .catch(err => {
-            alert('Error: ' + err.message);
+            showFeedbackModal('Validation Error', err.message || 'Failed to communicate with server.');
             btnElement.disabled = false;
             btnElement.innerHTML = originalText;
+            confirmBtn.disabled = false;
         });
-    };
+    });
+
+    window.openActionModal = openActionModal;
+    window.closeActionModal = closeActionModal;
+    window.openDeleteModal = openDeleteModal;
+    window.closeDeleteModal = closeDeleteModal;
+    window.openApproveAllModal = openApproveAllModal;
+    window.closeApproveAllModal = closeApproveAllModal;
+    window.openSignatureModal = openSignatureModal;
+    window.closeSignatureModal = closeSignatureModal;
+    window.closeFeedbackModal = closeFeedbackModal;
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeActionModal();
+            closeDeleteModal();
+            closeApproveAllModal();
+            closeSignatureModal();
+            closeFeedbackModal();
+        }
+    });
 })();
 </script>
 @endpush
