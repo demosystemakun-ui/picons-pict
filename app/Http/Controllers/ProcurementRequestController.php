@@ -471,8 +471,13 @@ class ProcurementRequestController extends Controller
 
     private function resolveFinalComparisonRecord(ProcurementRequest $procurementRequest): ?ProcurementComparison
     {
-        if ($procurementRequest->finalComparison) {
+        if ($procurementRequest->relationLoaded('finalComparison') && $procurementRequest->finalComparison) {
             return $procurementRequest->finalComparison;
+        }
+
+        $direct = $procurementRequest->finalComparison()->first();
+        if ($direct) {
+            return $direct;
         }
 
         return ProcurementComparison::where('procurement_request_id', $procurementRequest->id)
@@ -718,21 +723,25 @@ class ProcurementRequestController extends Controller
             return back()->with('error', 'No winning vendor. Please select a vendor first.');
         }
 
-        $finalNumber = trim((string) ($request->input('final_number') ?: $comparison->final_number ?: $procurementRequest->no));
+        $finalNumber = trim((string) ($request->input('final_number') ?: $comparison->final_number ?: ''));
 
-        $comparison->update([
-            'status'       => 'final_approved',
-            'final_number' => $finalNumber,
-            'is_selected'  => 1,
-        ]);
+        $updatePayload = [
+            'status'      => 'final_approved',
+            'is_selected' => 1,
+        ];
+        if ($finalNumber !== '') {
+            $updatePayload['final_number'] = $finalNumber;
+        }
+
+        $comparison->update($updatePayload);
 
         $procurementRequest->update([
-            'review_notes' => 'PR Final signed by Manager. Final Number: ' . $finalNumber,
+            'review_notes' => 'PR Final signed by Manager. Final Number: ' . ($comparison->final_number ?: '-'),
         ]);
 
         $this->sendWhatsAppNotification($procurementRequest, 'final_approved');
 
-        return redirect()->route('procurement.pdf.final', $procurementRequest)->with('success', 'PR Final validated with number: ' . $finalNumber);
+        return redirect()->route('procurement.pdf.final', $procurementRequest)->with('success', 'PR Final validated with number: ' . ($comparison->final_number ?: '-'));
     }
 
     public function updateSignatureStatus(Request $request, ProcurementRequest $procurementRequest)
@@ -782,10 +791,9 @@ class ProcurementRequestController extends Controller
             }
 
             $comparison->update(['status' => $validated['status'], 'is_selected' => 1]);
-
         } else {
             $allowedTransitions = [
-                'pending' => ['approved', 'rejected', 'revision'],
+                'pending'  => ['approved', 'rejected', 'revision'],
                 'revision' => ['pending'],
                 'approved' => ['processed'],
             ];
@@ -797,22 +805,22 @@ class ProcurementRequestController extends Controller
             }
 
             $procurementRequest->update([
-                'status' => $validated['status'],
-                'review_notes' => $validated['review_notes'] ?? null
+                'status'       => $validated['status'],
+                'review_notes' => $validated['review_notes'] ?? null,
             ]);
         }
 
         $this->sendWhatsAppNotification($procurementRequest, $validated['status']);
 
         $messages = [
-            'approved' => 'Request has been approved.',
-            'rejected' => 'Request has been rejected.',
-            'revision' => 'Request has been returned for revision.',
-            'pending' => 'Request status has been reset to pending.',
-            'processed' => 'PR Awal has been processed.',
+            'approved'       => 'Request has been approved.',
+            'rejected'       => 'Request has been rejected.',
+            'revision'       => 'Request has been returned for revision.',
+            'pending'        => 'Request status has been reset to pending.',
+            'processed'      => 'PR Awal has been processed.',
             'final_approved' => 'PR Final has been validated.',
-            'received' => 'Goods or services have been received.',
-            'completed' => 'Procurement request has been completed.',
+            'received'       => 'Goods or services have been received.',
+            'completed'      => 'Procurement request has been completed.',
         ];
 
         return back()->with('success', $messages[$validated['status']] ?? 'Status updated successfully.');

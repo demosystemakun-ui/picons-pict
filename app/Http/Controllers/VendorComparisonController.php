@@ -26,9 +26,27 @@ class VendorComparisonController extends Controller
         $this->ai = $this->ai ?? new GeminiVisionService();
     }
 
+    private function findFinalComparison(ProcurementRequest $procurement): ?ProcurementComparison
+    {
+        if ($procurement->relationLoaded('finalComparison') && $procurement->finalComparison) {
+            return $procurement->finalComparison;
+        }
+
+        $direct = $procurement->finalComparison()->first();
+        if ($direct) {
+            return $direct;
+        }
+
+        return ProcurementComparison::where('procurement_request_id', $procurement->id)
+            ->orderByDesc('is_selected')
+            ->orderByDesc('id')
+            ->first();
+    }
+
     public function index(ProcurementRequest $procurement)
     {
-        $currentStatus = $procurement->finalComparison?->status ?? $procurement->status;
+        $finalRecord = $this->findFinalComparison($procurement);
+        $currentStatus = $finalRecord?->status ?? $procurement->status;
 
         if (!in_array($currentStatus, ['approved', 'processed', 'pending_review_final', 'pending_final_sign', 'final_approved'], true)) {
             return redirect()
@@ -97,7 +115,9 @@ class VendorComparisonController extends Controller
                 ->with('error', 'Please select a winning vendor first.');
         }
 
-        if ($procurement->finalComparison?->status === 'final_approved' && $procurement->finalComparison?->final_number) {
+        $finalRecord = $this->findFinalComparison($procurement);
+
+        if ($finalRecord?->status === 'final_approved' && $finalRecord?->final_number) {
             return redirect()
                 ->route('procurement.pdf.final', ['procurementRequest' => $procurement->id])
                 ->with('info', 'Final PR already exists and validated.');
@@ -106,7 +126,7 @@ class VendorComparisonController extends Controller
         $procurement->load(['winnerVendor.items', 'department']);
 
         $displayWinnerItems = $this->resolveDisplayWinnerItems($procurement);
-        $suggestedFinalNumber = $this->generateFinalNumber($procurement);
+        $suggestedFinalNumber = $finalRecord?->final_number ?: $this->generateFinalNumber($procurement);
         $signerOptions = $this->resolveSignerOptions($procurement);
 
         return view('procurement.comparison.create-final-pr', compact(
@@ -184,7 +204,7 @@ class VendorComparisonController extends Controller
             ->all();
     }
 
-   private function generateFinalNumber(ProcurementRequest $procurement): string
+    private function generateFinalNumber(ProcurementRequest $procurement): string
     {
         $bulanRomawi = $this->getRomawi((int) date('n'));
         $tahun       = date('Y');
@@ -193,7 +213,6 @@ class VendorComparisonController extends Controller
             ? preg_replace('/^[0-9]+\/PR\//', '', trim((string) $procurement->no))
             : 'OPS/PICT';
 
-        // Hapus suffix -(I|II|...)-YYYY jika ada (termasuk jika berulang)
         $prCode = preg_replace('/(?:-(?:I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)-\d{4})+$/i', '', (string) $rawCode);
         $prCode = trim((string) $prCode, " -\t\n\r\0\x0B") ?: 'OPS/PICT';
 
@@ -271,6 +290,9 @@ class VendorComparisonController extends Controller
                 'status'      => 'processed',
             ]);
 
+            ProcurementComparison::where('procurement_request_id', $procurement->id)
+                ->update(['is_selected' => 0]);
+
             $finalData = ProcurementComparison::firstOrNew([
                 'procurement_request_id' => $procurement->id,
                 'vendor_name'            => $procurement->winnerVendor->vendor_name,
@@ -289,7 +311,7 @@ class VendorComparisonController extends Controller
             ]);
 
             if ($isAdmin && !empty($validated['final_number'])) {
-                $finalData->final_number = $validated['final_number'];
+                $finalData->final_number = trim((string) $validated['final_number']);
             } elseif (empty($finalData->final_number)) {
                 $finalData->final_number = $this->generateFinalNumber($procurement);
             }
@@ -389,7 +411,7 @@ class VendorComparisonController extends Controller
             abort(403, 'Only Admin can edit the Final PR Number.');
         }
 
-        $fullNumber = $request->input('no_prefix') . '/PR/' . $request->input('no_suffix');
+        $fullNumber = trim((string) $request->input('no_prefix')) . '/PR/' . trim((string) $request->input('no_suffix'));
 
         $request->validate([
             'no_prefix' => [
@@ -412,12 +434,16 @@ class VendorComparisonController extends Controller
             'no_prefix.required' => 'Nomor urut PR wajib diisi.',
         ]);
 
-        $comparison = ProcurementComparison::where('procurement_request_id', $procurement->id)
-            ->where('is_selected', 1)
-            ->first();
+        ProcurementComparison::where('procurement_request_id', $procurement->id)
+            ->update(['is_selected' => 0]);
+
+        $comparison = $this->findFinalComparison($procurement);
 
         if ($comparison) {
-            $comparison->update(['final_number' => $fullNumber]);
+            $comparison->update([
+                'final_number' => $fullNumber,
+                'is_selected'  => 1,
+            ]);
         } else {
             ProcurementComparison::create([
                 'procurement_request_id' => $procurement->id,
@@ -433,11 +459,7 @@ class VendorComparisonController extends Controller
 
     public function approveFinalFormat(ProcurementRequest $procurement)
     {
-        $comparison = $procurement->finalComparison
-            ?? ProcurementComparison::where('procurement_request_id', $procurement->id)
-                ->orderByDesc('is_selected')
-                ->orderByDesc('id')
-                ->first();
+        $comparison = $this->findFinalComparison($procurement);
 
         if (!$comparison) {
             return back()->with('error', 'Data Final PR tidak ditemukan.');
@@ -448,6 +470,10 @@ class VendorComparisonController extends Controller
         if ($resolvedFinalNumber === '') {
             $resolvedFinalNumber = $this->generateFinalNumber($procurement);
         }
+
+        ProcurementComparison::where('procurement_request_id', $procurement->id)
+            ->where('id', '!=', $comparison->id)
+            ->update(['is_selected' => 0]);
 
         $updateData = [
             'final_number' => $resolvedFinalNumber,
@@ -496,16 +522,20 @@ class VendorComparisonController extends Controller
         }
     }
 
-    public function validateFinalSignature(ProcurementRequest $procurement)
+    public function validateFinalSignature(Request $request, ProcurementRequest $procurement)
     {
-        $comparison = $procurement->finalComparison;
+        $comparison = $this->findFinalComparison($procurement);
 
         if (!$comparison || $comparison->status !== 'pending_final_sign') {
             return back()->with('error', 'Status tidak valid untuk validasi TTD Final.');
         }
 
+        $finalNumber = trim((string) ($request->input('final_number') ?: $comparison->final_number ?: $this->generateFinalNumber($procurement)));
+
         $comparison->update([
-            'status' => 'final_approved',
+            'status'       => 'final_approved',
+            'final_number' => $finalNumber,
+            'is_selected'  => 1,
         ]);
 
         $this->notifyUserFinalApproved($procurement, $comparison);
