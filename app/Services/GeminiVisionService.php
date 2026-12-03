@@ -204,8 +204,8 @@ class GeminiVisionService
             $options['proxy'] = $this->proxy;
         }
 
-        if ($forceIpv4 && defined('CURLOPT_IPRESOLVE') && defined('CURL_IPRESOLVE_V4')) {
-            $options['curl'] = [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4];
+        if ($forceIpv4) {
+            $options['force_ip_resolve'] = 'v4';
         }
 
         return $options;
@@ -349,11 +349,12 @@ class GeminiVisionService
 
                     // Dual-stack servers often have IPv6 geo-flagged by Google while IPv4 succeeds; retry once over IPv4 before failing.
                     if (str_contains(strtolower((string) $message), 'location is not supported')) {
-                        if (!$useIpv4 && defined('CURLOPT_IPRESOLVE') && defined('CURL_IPRESOLVE_V4')) {
+                        if (!$useIpv4) {
                             Log::warning('Gemini API menolak lokasi IP default, mencoba ulang via IPv4.', [
                                 'model' => $currentModel,
                             ]);
                             $useIpv4 = true;
+                            $this->forceIpv4 = true;
                             $attempt--;
                             $maxRetries = max($maxRetries, 1);
                             continue;
