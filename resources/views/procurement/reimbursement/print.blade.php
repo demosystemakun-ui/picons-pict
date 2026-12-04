@@ -18,6 +18,13 @@
     </style>
 </head>
 <body>
+    @php
+        $logoPath = public_path('logo/pict.png');
+        $logoSrc = file_exists($logoPath)
+            ? 'data:image/png;base64,' . base64_encode(file_get_contents($logoPath))
+            : asset('logo/pict.png');
+    @endphp
+
     <div class="toolbar">
         <button onclick="window.print()">Print</button>
         <a href="{{ route('reimbursement.pdf', $reimbursement) }}">Download PDF</a>
@@ -25,7 +32,8 @@
     </div>
 
     <div class="sheet">
-@include('procurement.reimbursement._document', ['logo' => asset('logo/pict.png')])    </div>
+        @include('procurement.reimbursement._document', ['logo' => $logoSrc])
+    </div>
 
     <script>window.addEventListener('load', () => { if (location.search.includes('auto')) window.print(); });</script>
 </body>
