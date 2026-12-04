@@ -16,13 +16,12 @@ class ProcurementComparisonAttachment extends Model
         'disk',
         'original_name',
         'sort_order',
-         'saw_item_id',
-         'is_saw_selected',
-   ];
+        'saw_item_id',
+        'is_saw_selected',
+    ];
 
-protected $casts = [
-    'is_saw_selected' => 'boolean',
-
+    protected $casts = [
+        'is_saw_selected' => 'boolean',
     ];
 
     public function procurementRequest(): BelongsTo
@@ -33,6 +32,15 @@ protected $casts = [
     public function vendor(): BelongsTo
     {
         return $this->belongsTo(ProcurementVendor::class, 'procurement_vendor_id');
+    }
+
+    public function getIsSawCheckedAttribute(): bool
+    {
+        if (!is_null($this->is_saw_selected)) {
+            return (bool) $this->is_saw_selected;
+        }
+
+        return str_contains((string) $this->original_name, '[SAW:OK]');
     }
 
     public function getUrlAttribute(): string

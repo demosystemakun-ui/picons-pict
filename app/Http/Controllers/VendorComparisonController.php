@@ -929,108 +929,6 @@ class VendorComparisonController extends Controller
             $hasSawCol = Schema::hasTable('procurement_comparison_attachments')
                 && Schema::hasColumn('procurement_comparison_attachments', 'is_saw_selected');
 
-            /* ═══ MAPPING CENTANG SAW UNTUK LAMPIRAN ═══ */
-            $allSelectedItems = collect($groupedVendors)
-                ->pluck('items')
-                ->flatten(1)
-                ->values();
-
-            $winnerKeywords = collect();
-            foreach ($allSelectedItems as $sel) {
-                $prod = strtolower(trim((string) ($sel['product_name'] ?? '')));
-                if ($prod !== '') {
-                    $winnerKeywords->push($prod);
-                    foreach (preg_split('/[\s\/\-|(),]+/', $prod) as $tok) {
-                        $tok = trim($tok);
-                        if (mb_strlen($tok) >= 3 && !in_array($tok, ['dan', 'untuk', 'dengan', 'yang', 'meja', 'kerja', 'kantor', 'belajar', 'minimalis', 'printer', 'garansi', 'resmi'], true)) {
-                            $winnerKeywords->push($tok);
-                        }
-                    }
-                }
-
-                $priceNum = (int) round((float) ($sel['unit_price'] ?? $sel['subtotal'] ?? 0));
-                if ($priceNum > 0) {
-                    $winnerKeywords->push(number_format($priceNum, 0, ',', '.'));
-                    $winnerKeywords->push((string) $priceNum);
-                }
-            }
-            $winnerKeywords = $winnerKeywords->filter()->unique()->values();
-
-            $winnerEntryIndices = collect($groupedVendors)
-                ->pluck('selected_entry_indices')
-                ->flatten()
-                ->filter(fn ($v) => $v !== null)
-                ->map(fn ($v) => (int) $v)
-                ->unique()
-                ->values()
-                ->all();
-
-            $rawMatched = [];
-            foreach ($savedAttachments as $k => $att) {
-                $rawName = strtolower((string) ($att['original_name'] ?? ''));
-
-                $matchedByIndex = (count($extracted) === $totalFiles) && in_array($k, $winnerEntryIndices, true);
-
-                $matchedByContent = false;
-                if (count($extracted) === $totalFiles && isset($extracted[$k])) {
-                    $entryJson = strtolower(json_encode($extracted[$k]) ?: '');
-                    foreach ($winnerKeywords as $kw) {
-                        if ($kw !== '' && str_contains($entryJson, $kw)) {
-                            $matchedByContent = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (!$matchedByIndex && !$matchedByContent && $winnerKeywords->isNotEmpty()) {
-                    foreach ($winnerKeywords as $kw) {
-                        if ($kw !== '' && str_contains($rawName, $kw)) {
-                            $matchedByContent = true;
-                            break;
-                        }
-                    }
-                }
-
-                $rawMatched[$k] = $matchedByIndex || $matchedByContent;
-            }
-
-            // Jika pola upload berpasangan (1,2), (3,4), (5,6) atau genap: pasangan yang menang ikut tercentang
-            $sawSelectedByOrder = array_fill(0, $totalFiles, false);
-
-            if ($totalFiles >= 2 && $totalFiles % 2 === 0) {
-                for ($p = 0; $p < $totalFiles; $p += 2) {
-                    $pairSelected = !empty($rawMatched[$p]) || !empty($rawMatched[$p + 1]);
-                    if ($pairSelected) {
-                        $sawSelectedByOrder[$p] = true;
-                        $sawSelectedByOrder[$p + 1] = true;
-                    }
-                }
-            } else {
-                foreach ($savedAttachments as $k => $att) {
-                    $sawSelectedByOrder[$k] = !empty($rawMatched[$k]);
-                }
-            }
-
-            // Fallback terakhir jika belum ada satupun yang terdeteksi dan ada item pemenang SAW
-            if (!in_array(true, $sawSelectedByOrder, true) && $allSelectedItems->isNotEmpty()) {
-                if ($totalFiles >= 4 && $totalFiles % 2 === 0) {
-                    // Contoh 6 file: pasangan ke-2 (index 2 & 3) dan ke-3 (index 4 & 5)
-                    foreach (array_slice($winnerEntryIndices, 0, 2) as $winIdx) {
-                        $pairStart = (int) floor($winIdx / 2) * 2;
-                        if (isset($sawSelectedByOrder[$pairStart], $sawSelectedByOrder[$pairStart + 1])) {
-                            $sawSelectedByOrder[$pairStart] = true;
-                            $sawSelectedByOrder[$pairStart + 1] = true;
-                        }
-                    }
-                } elseif (count($extracted) === $totalFiles) {
-                    foreach ($winnerEntryIndices as $winIdx) {
-                        if (isset($sawSelectedByOrder[$winIdx])) {
-                            $sawSelectedByOrder[$winIdx] = true;
-                        }
-                    }
-                }
-            }
-
             $savedVendorIds = [];
 
             foreach ($groupedVendors as $data) {
@@ -1161,9 +1059,8 @@ class VendorComparisonController extends Controller
             $winnerVendorId = $procurement->vendors()->where('is_winner', true)->value('id')
                 ?? ($savedVendorIds[0] ?? null);
 
-            foreach ($savedAttachments as $k => $att) {
+            foreach ($savedAttachments as $att) {
                 $baseName = str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', (string) $att['original_name']);
-                $isSel    = (bool) ($sawSelectedByOrder[$k] ?? false);
 
                 $attPayload = [
                     'procurement_request_id' => $procurement->id,
@@ -1171,7 +1068,7 @@ class VendorComparisonController extends Controller
                     'mode'                   => $att['mode'],
                     'file_path'              => $att['file_path'],
                     'disk'                   => $att['disk'],
-                    'original_name'          => $baseName . ($isSel ? ' [SAW:OK]' : ' [SAW:NO]'),
+                    'original_name'          => $baseName . ' [SAW:NO]',
                     'sort_order'             => $att['sort_order'],
                 ];
 
@@ -1180,11 +1077,13 @@ class VendorComparisonController extends Controller
                 }
 
                 if ($hasSawCol) {
-                    $attPayload['is_saw_selected'] = $isSel;
+                    $attPayload['is_saw_selected'] = false;
                 }
 
                 ProcurementComparisonAttachment::create($attPayload);
             }
+
+            $this->syncAttachmentsWithSawWinners($procurement);
 
             DB::commit();
 
@@ -1206,6 +1105,128 @@ class VendorComparisonController extends Controller
             ]);
 
             return back()->with('error', 'Failed to scan screenshot: ' . $e->getMessage());
+        }
+    }
+
+   private function syncAttachmentsWithSawWinners(ProcurementRequest $procurement): void
+    {
+        if (!Schema::hasTable('procurement_comparison_attachments')) {
+            return;
+        }
+
+        $attachments = ProcurementComparisonAttachment::where('procurement_request_id', $procurement->id)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+
+        if ($attachments->isEmpty()) {
+            return;
+        }
+
+        $vendors = $procurement->vendors()->with('items')->get();
+        $winnerVendor = $vendors->firstWhere('is_winner', true) ?? $vendors->first();
+        $recommendedItems = collect();
+
+        foreach ($vendors as $v) {
+            $notes = (string) ($v->notes ?? '');
+            if (preg_match('/<!--SAW_CANDIDATES:(.*?)-->/s', $notes, $m)) {
+                $decoded = json_decode($m[1], true);
+                if (is_array($decoded)) {
+                    foreach ($decoded as $row) {
+                        if (!empty($row['is_recommended'])) {
+                            $recommendedItems->push($row);
+                        }
+                    }
+                }
+            }
+        }
+
+        if ($recommendedItems->isEmpty() && $winnerVendor && $winnerVendor->items && $winnerVendor->items->isNotEmpty()) {
+            foreach ($winnerVendor->items as $it) {
+                $recommendedItems->push([
+                    'product_name' => $it->product_name,
+                    'variant'      => $it->variant,
+                    'unit_price'   => $it->unit_price,
+                    'subtotal'     => $it->subtotal,
+                ]);
+            }
+        }
+
+        $recommendedItems = $recommendedItems->values();
+        $keywords = collect();
+
+        foreach ($recommendedItems as $rec) {
+            $prod = strtolower(trim((string) ($rec['product_name'] ?? '')));
+            if ($prod !== '') {
+                $keywords->push($prod);
+                foreach (preg_split('/[\s\/\-|(),]+/', $prod) as $tok) {
+                    $tok = trim($tok);
+                    if (mb_strlen($tok) >= 2 && !in_array($tok, ['dan', 'untuk', 'dengan', 'yang', 'meja', 'kerja', 'kantor', 'belajar', 'minimalis', 'printer', 'garansi', 'resmi', 'print', 'scan', 'copy', 'all', 'one', 'ink', 'tank'], true)) {
+                        $keywords->push($tok);
+                    }
+                }
+            }
+
+            $priceNum = (int) round((float) ($rec['unit_price'] ?? $rec['subtotal'] ?? 0));
+            if ($priceNum > 0) {
+                $keywords->push(number_format($priceNum, 0, ',', '.'));
+                $keywords->push((string) $priceNum);
+            }
+        }
+        $keywords = $keywords->filter()->unique()->values();
+
+        $hasSawCol = Schema::hasColumn('procurement_comparison_attachments', 'is_saw_selected');
+        $selectedIds = [];
+
+        if ($keywords->isNotEmpty()) {
+            foreach ($attachments as $att) {
+                $nameLower = strtolower((string) ($att->original_name ?? ''));
+                foreach ($keywords as $kw) {
+                    if ($kw !== '' && str_contains($nameLower, $kw)) {
+                        $selectedIds[] = $att->id;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (empty($selectedIds) && $recommendedItems->isNotEmpty()) {
+            $totalAtt = $attachments->count();
+            if ($totalAtt >= 2 && $totalAtt % 2 === 0) {
+                $pairsToMark = min($recommendedItems->count(), intdiv($totalAtt, 2));
+                $attList = $attachments->values();
+                for ($p = 0; $p < $pairsToMark; $p++) {
+                    $selectedIds[] = $attList[$p * 2]->id;
+                    $selectedIds[] = $attList[$p * 2 + 1]->id;
+                }
+            } else {
+                foreach ($attachments->take($recommendedItems->count()) as $att) {
+                    $selectedIds[] = $att->id;
+                }
+            }
+        }
+
+        if (empty($selectedIds) && $winnerVendor) {
+            foreach ($attachments as $att) {
+                if ((int) $att->procurement_vendor_id === (int) $winnerVendor->id) {
+                    $selectedIds[] = $att->id;
+                }
+            }
+        }
+
+        $selectedSet = array_flip(array_unique($selectedIds));
+
+        foreach ($attachments as $att) {
+            $isTrue = isset($selectedSet[$att->id]);
+            $baseName = str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', (string) $att->original_name);
+
+            $updateAtt = [
+                'original_name' => $baseName . ($isTrue ? ' [SAW:OK]' : ' [SAW:NO]'),
+            ];
+            if ($hasSawCol) {
+                $updateAtt['is_saw_selected'] = $isTrue;
+            }
+            $att->update($updateAtt);
         }
     }
 
@@ -1666,6 +1687,7 @@ class VendorComparisonController extends Controller
             $this->storeManualAttachments($request, $procurement, $primaryVendorId);
 
             $this->autoPickWinner($procurement);
+            $this->syncAttachmentsWithSawWinners($procurement);
 
             DB::commit();
 
