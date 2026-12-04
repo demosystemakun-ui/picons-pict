@@ -3,27 +3,27 @@
 --}}
 @php
     \Carbon\Carbon::setLocale('en');
-    $rp        = fn ($n) => 'Rp' . number_format($n, 0, ',', '.');
-    $rpDec     = fn ($n) => 'Rp' . number_format($n, 2, ',', '.');
+    $rp        = fn ($n) => 'Rp' . number_format((float) $n, 0, ',', '.');
+    $rpDec     = fn ($n) => 'Rp' . number_format((float) $n, 2, ',', '.');
     $d         = fn ($date) => $date ? $date->translatedFormat('j F Y') : '';
     $sg        = fn ($key, $field) => data_get($reimbursement->signers ?? [], "$key.$field") ?? '';
-    
+
     $minRows   = 12;
     $items     = $reimbursement->items->values();
     $itemCount = $items->count();
     $blank     = max(0, $minRows - $itemCount);
-    
+
     // Period Format (Header) - Using Until
     $period    = ($reimbursement->period_start ? $reimbursement->period_start->format('M j, Y') : '')
                . ($reimbursement->period_end ? ' Until ' . $reimbursement->period_end->format('M j, Y') : '');
 
     // Date Format in Table (From - To Range)
-    $rowDates = $items->map(function($it) {
+    $rowDates = $items->map(function ($it) {
         $from = $it->date_from ? date('M j, Y', strtotime($it->date_from)) : '';
         $to   = $it->date_to ? date('M j, Y', strtotime($it->date_to)) : '';
-        
+
         if ($from && $to && $from !== $to) {
-            return $from . ' - ' . $to; 
+            return $from . ' - ' . $to;
         }
         return $from ?: $to;
     })->all();
@@ -41,6 +41,17 @@
         }
         $i = $j + 1;
     }
+
+    // Logo Letterhead (Base64 dari public/logo/pict.png agar aman saat Print & PDF)
+    $pictPath = public_path('logo/pict.png');
+    $pictMime = strtolower(pathinfo($pictPath, PATHINFO_EXTENSION)) === 'jpg'
+        ? 'jpeg'
+        : (strtolower(pathinfo($pictPath, PATHINFO_EXTENSION)) ?: 'png');
+    $pictBase64 = file_exists($pictPath)
+        ? 'data:image/' . $pictMime . ';base64,' . base64_encode(file_get_contents($pictPath))
+        : null;
+
+    $finalLogo = $pictBase64 ?? (!empty($logo) ? $logo : asset('logo/pict.png'));
 @endphp
 
 <style>
@@ -49,37 +60,42 @@
     .crf td, .crf th { padding: 4px 5px; vertical-align: middle; }
     .crf .bd  td, .crf .bd th { border: 1px solid #000; }
     .crf .green { background-color: #92d050 !important; }
-    
+
     /* Text Bold */
     .crf .b { font-weight: bold; }
     .crf .c { text-align: center; }
     .crf .r { text-align: right; }
-    
+
     /* Letterhead Styling */
     .crf .title { font-size: 17px; font-weight: bold; text-align: center; }
-    
-    .crf .company { 
-        font-size: 20px; 
-        font-weight: bold; 
-        color: #1f3864; 
-        text-align: left; 
-        letter-spacing: 0.5px; 
-        line-height: 1.1; 
+
+    .crf .company {
+        font-size: 20px;
+        font-weight: bold;
+        color: #1f3864;
+        text-align: left;
+        letter-spacing: 0.5px;
+        line-height: 1.1;
         margin-bottom: 2px;
     }
-    .crf .addr { 
-        font-size: 10px; 
-        font-weight: bold; 
-        letter-spacing: 1.5px; 
-        color: #1f3864; 
-        text-align: left; 
-        line-height: 1.4; 
+    .crf .addr {
+        font-size: 10px;
+        font-weight: bold;
+        letter-spacing: 1.5px;
+        color: #1f3864;
+        text-align: left;
+        line-height: 1.4;
     }
-    
+    .crf .logo-img {
+        width: 170px;
+        height: auto;
+        display: block;
+    }
+
     /* Item Table Styling */
     .crf .items th { font-weight: bold; text-align: center; }
-    .crf .items td { height: 18px; font-weight: bold; } 
-    
+    .crf .items td { height: 18px; font-weight: bold; }
+
     .crf .sign td { border: 1px solid #000; height: 105px; width: 19%; text-align: center; vertical-align: top; padding: 5px; }
     .crf .sign .gap { border: none; width: 1.25%; }
     .crf .sign .name { font-size: 9px; font-weight: bold; }
@@ -100,11 +116,11 @@
         <tr>
             {{-- Logo Column --}}
             <td style="width: 20%; vertical-align: middle; text-align: left; padding-left: 0;">
-                @if(!empty($logo) && file_exists($logo)) 
-                    <img src="{{ $logo }}" style="width: 170px; height: auto;"> 
+                @if(!empty($finalLogo))
+                    <img src="{{ $finalLogo }}" alt="Logo PICT" class="logo-img">
                 @endif
             </td>
-            
+
             {{-- Text Column --}}
             <td style="width: 80%; vertical-align: middle; text-align: left; padding-left: 10px;">
                 <div class="company">PT PATIMBAN INTERNATIONAL CAR TERMINAL</div>
@@ -169,11 +185,11 @@
         @foreach($items as $i => $item)
             <tr>
                 <td class="c">{{ $i + 1 }}</td>
-                
+
                 @if(isset($spans[$i]) && $spans[$i] > 0)
                     <td class="c" rowspan="{{ $spans[$i] }}">{{ $rowDates[$i] }}</td>
                 @endif
-                
+
                 <td>{{ $item->description }}</td>
                 <td class="c">{{ $item->receipt_no }}</td>
                 <td class="c">{{ $item->purpose }}</td>
