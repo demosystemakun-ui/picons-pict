@@ -6,7 +6,7 @@
 <title>Procurement Request Form (Final) — {{ $procurement['no'] ?? '' }}</title>
 <style>
     @page { margin: 0; }
-    * { box-sizing: border-box; -webkit-box-sizing: border-box; }
+    *, *::before, *::after { box-sizing: border-box; -webkit-box-sizing: border-box; }
 
     body {
         font-family: 'Helvetica', 'Arial', sans-serif;
@@ -43,46 +43,90 @@
         font-size: 9.5px;
     }
 
-    /* ═══ LAMPIRAN PAGE BREAK & STYLING ═══ */
+    /* ═══ LAMPIRAN PAGE BREAK & STYLING (DOMPDF TABLE 2 KOLOM) ═══ */
     .attachment-section {
         page-break-before: always;
         width: 100%;
     }
-    .attachment-header {
-        border-bottom: 1.5px solid #000;
-        padding-bottom: 6px;
-        margin-bottom: 12px;
+    .att-header-table {
+        width: 100%;
+        border-collapse: collapse;
+        border-bottom: 1.5px solid #111827;
+        margin-bottom: 10px;
     }
-    .attachment-header h2 {
+    .att-header-table td {
+        border: none;
+        padding: 0 0 6px 0;
+        vertical-align: top;
+    }
+    .att-doc-title {
         margin: 0 0 3px 0;
         font-size: 13px;
+        font-weight: bold;
         text-transform: uppercase;
-        letter-spacing: 0.4px;
+        letter-spacing: 0.3px;
+        color: #111827;
     }
-    .attachment-header p {
-        margin: 0;
+    .att-doc-meta {
         font-size: 9px;
-        color: #333;
+        color: #374151;
+        line-height: 1.35;
     }
-    .attachment-card {
-        border: 1px solid #000;
-        margin-bottom: 14px;
+    .att-grid-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 10px 10px;
+        margin: -10px;
+        table-layout: fixed;
+    }
+    .att-grid-row {
         page-break-inside: avoid;
     }
-    .attachment-card-title {
-        background: #f3f4f6;
-        border-bottom: 1px solid #000;
-        padding: 5px 8px;
+    .att-cell {
+        width: 50%;
+        vertical-align: top;
+        border: 1px solid #d1d5db;
+        border-radius: 5px;
+        padding: 6px 8px;
+        background: #ffffff;
+    }
+    .att-cell.is-saw-selected {
+        border: 1.5px solid #059669;
+        background: #f0fdf4;
+    }
+    .att-cell-empty {
+        width: 50%;
+        border: none;
+    }
+    .att-caption {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 6px;
+        font-size: 8.5px;
+        color: #4b5563;
+    }
+    .att-caption td {
+        border: none;
+        padding: 0;
+        vertical-align: middle;
+    }
+    .saw-badge {
+        display: inline-block;
+        padding: 1.5px 6px;
+        border-radius: 8px;
+        background: #059669;
+        color: #ffffff;
+        font-size: 8px;
         font-weight: bold;
-        font-size: 9.5px;
     }
-    .attachment-card-body {
-        padding: 8px;
+    .att-img-wrap {
         text-align: center;
+        height: 185px;
+        vertical-align: middle;
     }
-    .attachment-card-body img {
+    .att-img-wrap img {
         max-width: 100%;
-        max-height: 620px;
+        max-height: 180px;
         width: auto;
         height: auto;
     }
@@ -145,6 +189,146 @@
 
     $topSignatures    = $p['signatures'] ?? [];
     $bottomSignatures = $p['bottom_signatures'] ?? [];
+
+    /* ═══ HELPER RESOLVE GAMBAR UNTUK DOMPDF (BASE64 DARI R2 / URL) ═══ */
+    $resolvePdfImage = function ($att): ?string {
+        if (!$att) return null;
+
+        $dataUri = is_array($att) ? ($att['data_uri'] ?? '') : ($att->data_uri ?? '');
+        if ($dataUri !== '') {
+            return (string) $dataUri;
+        }
+
+        $path   = ltrim((string) (is_array($att) ? ($att['file_path'] ?? '') : ($att->file_path ?? '')), '/');
+        $disk   = (string) (is_array($att) ? ($att['disk'] ?? '') : ($att->disk ?? ''));
+        $rawUrl = (string) (is_array($att) ? ($att['image_url'] ?? $att['url'] ?? '') : ($att->image_url ?? $att->url ?? ''));
+
+        if ($disk === '' && config('filesystems.disks.r2')) {
+            $disk = 'r2';
+        }
+
+        $binary = null;
+        $ext    = strtolower(pathinfo($path ?: $rawUrl, PATHINFO_EXTENSION));
+
+        // 1. Coba baca langsung dari Storage disk (r2 / public / s3)
+        if ($path !== '' && $disk !== '' && config("filesystems.disks.{$disk}")) {
+            try {
+                if (\Illuminate\Support\Facades\Storage::disk($disk)->exists($path)) {
+                    $binary = \Illuminate\Support\Facades\Storage::disk($disk)->get($path);
+                }
+            } catch (\Throwable $e) {
+                // lanjut ke fallback URL
+            }
+        }
+
+        // 2. Fallback ambil via HTTP jika belum dapat binary
+        if ($binary === null) {
+            $targetUrl = '';
+            if ($disk === 'r2' && $path !== '' && config('filesystems.disks.r2.url')) {
+                $targetUrl = rtrim((string) config('filesystems.disks.r2.url'), '/') . '/' . $path;
+            } elseif ($rawUrl !== '' && preg_match('#^https?://#i', $rawUrl)) {
+                $targetUrl = $rawUrl;
+            }
+
+            if ($targetUrl !== '') {
+                try {
+                    $resp = \Illuminate\Support\Facades\Http::timeout(8)->get($targetUrl);
+                    if ($resp->successful()) {
+                        $binary = $resp->body();
+                    }
+                } catch (\Throwable $e) {
+                    // abaikan jika gagal
+                }
+            }
+        }
+
+        if (!$binary) {
+            return null;
+        }
+
+        // Konversi WebP ke JPEG jika GD tersedia (karena DomPDF tidak mendukung WebP)
+        if ($ext === 'webp' && function_exists('imagecreatefromstring')) {
+            $im = @imagecreatefromstring($binary);
+            if ($im !== false) {
+                ob_start();
+                imagejpeg($im, null, 85);
+                $binary = ob_get_clean();
+                imagedestroy($im);
+                $ext = 'jpeg';
+            }
+        }
+
+        $mime = match ($ext) {
+            'png'  => 'image/png',
+            'gif'  => 'image/gif',
+            default => 'image/jpeg',
+        };
+
+        return 'data:' . $mime . ';base64,' . base64_encode($binary);
+    };
+
+    $parseSawAutoFlag = function ($att): bool {
+        if (!$att) return false;
+        $rawName = (string) (is_array($att) ? ($att['original_name'] ?? '') : ($att->original_name ?? ''));
+        return str_contains($rawName, '[SAW:OK]');
+    };
+
+    $cleanAttachmentName = function ($att): string {
+        $filePath = (string) (is_array($att) ? ($att['file_path'] ?? '') : ($att->file_path ?? ''));
+        $rawName  = (string) (is_array($att) ? ($att['original_name'] ?? basename($filePath)) : ($att->original_name ?? basename($filePath)));
+        return trim(str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', $rawName));
+    };
+
+    $getAttType = fn ($att) => strtolower((string) (is_array($att) ? ($att['attachment_type'] ?? $att['category'] ?? $att['type'] ?? '') : ($att->attachment_type ?? '')));
+
+    $sorted = $attachments->sortBy(function ($a) {
+        $ts = is_array($a) ? strtotime((string) ($a['created_at'] ?? 'now')) : ($a->created_at?->getTimestamp() ?? 0);
+        $so = is_array($a) ? ($a['sort_order'] ?? 0) : ($a->sort_order ?? 0);
+        $id = is_array($a) ? ($a['id'] ?? 0) : ($a->id ?? 0);
+        return [$ts, $so, $id];
+    })->values();
+
+    $products = $sorted->filter(fn ($a) => $getAttType($a) === 'product')->values();
+    $invoices = $sorted->filter(fn ($a) => in_array($getAttType($a), ['invoice', 'checkout', 'nota', 'receipt'], true))->values();
+    $untyped  = $sorted->filter(fn ($a) => !in_array($getAttType($a), ['product', 'invoice', 'checkout', 'nota', 'receipt'], true))->values();
+
+    $evidenceRows = collect();
+
+    if ($products->isNotEmpty() && $invoices->isNotEmpty()) {
+        $maxPair = max($products->count(), $invoices->count());
+        for ($i = 0; $i < $maxPair; $i++) {
+            $evidenceRows->push([
+                'left'  => $products->get($i) ? ['item' => $products->get($i), 'label' => 'Produk #' . ($i + 1)] : null,
+                'right' => $invoices->get($i) ? ['item' => $invoices->get($i), 'label' => 'Nota #' . ($i + 1)] : null,
+            ]);
+        }
+    } else {
+        for ($i = 0; $i < $sorted->count(); $i += 2) {
+            $leftItem  = $sorted->get($i);
+            $rightItem = $sorted->get($i + 1);
+            $evidenceRows->push([
+                'left'  => $leftItem ? [
+                    'item'  => $leftItem,
+                    'label' => ($getAttType($leftItem) === 'product' ? 'Produk' : (in_array($getAttType($leftItem), ['invoice', 'checkout', 'nota', 'receipt'], true) ? 'Nota' : 'Bukti')) . ' #' . ($i + 1),
+                ] : null,
+                'right' => $rightItem ? [
+                    'item'  => $rightItem,
+                    'label' => ($getAttType($rightItem) === 'product' ? 'Produk' : (in_array($getAttType($rightItem), ['invoice', 'checkout', 'nota', 'receipt'], true) ? 'Nota' : 'Bukti')) . ' #' . ($i + 2),
+                ] : null,
+            ]);
+        }
+    }
+
+    if ($products->isNotEmpty() && $invoices->isNotEmpty() && $untyped->isNotEmpty()) {
+        for ($i = 0; $i < $untyped->count(); $i += 2) {
+            $leftItem  = $untyped->get($i);
+            $rightItem = $untyped->get($i + 1);
+            $evidenceRows->push([
+                'left'  => $leftItem ? ['item' => $leftItem, 'label' => 'Bukti #' . ($i + 1)] : null,
+                'right' => $rightItem ? ['item' => $rightItem, 'label' => 'Bukti #' . ($i + 2)] : null,
+            ]);
+        }
+    }
 @endphp
 
 <style>
@@ -365,53 +549,71 @@
         </tr>
     </table>
 
-    {{-- ═══ LAMPIRAN SCREENSHOT BUKTI PERBANDINGAN VENDOR ═══ --}}
-    @if($attachments->isNotEmpty())
+    {{-- ═══ LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR (2 KOLOM DOMPDF + R2 + SAW) ═══ --}}
+    @if($evidenceRows->isNotEmpty())
         <div class="attachment-section">
-            <div class="attachment-header">
-                <h2>Lampiran Bukti Perbandingan Vendor</h2>
-                <p>
-                    <strong>No. Final PR:</strong> {{ $p['no'] ?? '-' }}
-                    &nbsp;|&nbsp;
-                    <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }}
-                    &nbsp;|&nbsp;
-                    <strong>Total Lampiran:</strong> {{ $attachments->count() }} file
-                </p>
-            </div>
+            <table class="att-header-table">
+                <tr>
+                    <td>
+                        <div class="att-doc-title">LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR</div>
+                        <div class="att-doc-meta">
+                            <div><strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp; <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }}</div>
+                            @if($winner)
+                                <div>
+                                    <strong>Vendor Terpilih:</strong> {{ $vName($winner) }}
+                                    (Rp {{ $money($winner['total_price'] ?? 0) }})
+                                </div>
+                            @endif
+                        </div>
+                    </td>
+                    <td class="att-doc-meta" style="text-align: right;">
+                        <div><strong>Jumlah Lampiran:</strong> {{ $attachments->count() }} gambar</div>
+                        <div><strong>Tanggal Cetak:</strong> {{ now()->format('d/m/Y H:i') }}</div>
+                    </td>
+                </tr>
+            </table>
 
-            @foreach($attachments as $idx => $att)
-                @php
-                    $typeRaw = strtolower((string) ($att['attachment_type'] ?? $att['category'] ?? $att['type'] ?? ''));
-                    $typeLabel = match ($typeRaw) {
-                        'checkout', 'nota', 'receipt', 'invoice' => 'Nota / Checkout',
-                        'product', 'barang', 'item'              => 'Barang / Produk',
-                        default                                  => ($typeRaw !== '' ? ucfirst($typeRaw) : 'Lampiran'),
-                    };
-                    $vendorName = $att['vendor']['company_name']
-                        ?? $att['vendor']['vendor_name']
-                        ?? $att['vendor_name']
-                        ?? null;
-                    $imgSrc = $att['data_uri'] ?? null;
-                @endphp
-
-                <div class="attachment-card">
-                    <div class="attachment-card-title">
-                        Lampiran {{ $idx + 1 }} — {{ $typeLabel }}
-                        @if(!empty($vendorName))
-                            ({{ $vendorName }})
-                        @endif
-                    </div>
-                    <div class="attachment-card-body">
-                        @if($imgSrc)
-                            <img src="{{ $imgSrc }}" alt="Lampiran {{ $idx + 1 }}">
-                        @else
-                            <div style="padding: 20px; color: #777; font-style: italic;">
-                                Gambar lampiran tidak dapat dimuat.
-                            </div>
-                        @endif
-                    </div>
-                </div>
-            @endforeach
+            <table class="att-grid-table">
+                @foreach($evidenceRows as $row)
+                    <tr class="att-grid-row">
+                        @foreach(['left', 'right'] as $side)
+                            @php
+                                $cell    = $row[$side] ?? null;
+                                $autoSaw = $cell ? $parseSawAutoFlag($cell['item']) : false;
+                                $imgSrc  = $cell ? $resolvePdfImage($cell['item']) : null;
+                            @endphp
+                            @if($cell)
+                                <td class="att-cell {{ $autoSaw ? 'is-saw-selected' : '' }}">
+                                    <table class="att-caption">
+                                        <tr>
+                                            <td>
+                                                <strong>{{ $cell['label'] }}</strong>
+                                                @if($autoSaw)
+                                                    &nbsp;<span class="saw-badge">&#10003; Terpilih SAW</span>
+                                                @endif
+                                            </td>
+                                            <td style="text-align: right;">
+                                                {{ \Illuminate\Support\Str::limit($cleanAttachmentName($cell['item']), 26) }}
+                                            </td>
+                                        </tr>
+                                    </table>
+                                    <div class="att-img-wrap">
+                                        @if($imgSrc)
+                                            <img src="{{ $imgSrc }}" alt="{{ $cell['label'] }}">
+                                        @else
+                                            <div style="padding: 40px 10px; color: #6b7280; font-style: italic; font-size: 9px;">
+                                                Gambar lampiran tidak tersedia
+                                            </div>
+                                        @endif
+                                    </div>
+                                </td>
+                            @else
+                                <td class="att-cell-empty"></td>
+                            @endif
+                        @endforeach
+                    </tr>
+                @endforeach
+            </table>
         </div>
     @endif
 </div>
