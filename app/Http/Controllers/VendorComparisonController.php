@@ -929,7 +929,7 @@ class VendorComparisonController extends Controller
             $hasSawCol = Schema::hasTable('procurement_comparison_attachments')
                 && Schema::hasColumn('procurement_comparison_attachments', 'is_saw_selected');
 
-            /* ═══ MAPPING CENTANG SAW UNTUK LAMPIRAN (per item pemenang SAW & pasangan Produk-Nota) ═══ */
+            /* ═══ MAPPING CENTANG SAW UNTUK LAMPIRAN ═══ */
             $allSelectedItems = collect($groupedVendors)
                 ->pluck('items')
                 ->flatten(1)
@@ -965,17 +965,10 @@ class VendorComparisonController extends Controller
                 ->values()
                 ->all();
 
-            $pairCounter = [];
-            foreach ($savedAttachments as $k => $att) {
-                $t = $att['attachment_type'];
-                $pairCounter[$t] = $pairCounter[$t] ?? 0;
-                $savedAttachments[$k]['_pair_no'] = $pairCounter[$t]++;
-            }
-            $hasBothTypes = isset($pairCounter['product'], $pairCounter['invoice'])
-                && $pairCounter['product'] === $pairCounter['invoice'];
-
             $rawMatched = [];
             foreach ($savedAttachments as $k => $att) {
+                $rawName = strtolower((string) ($att['original_name'] ?? ''));
+
                 $matchedByIndex = (count($extracted) === $totalFiles) && in_array($k, $winnerEntryIndices, true);
 
                 $matchedByContent = false;
@@ -990,9 +983,8 @@ class VendorComparisonController extends Controller
                 }
 
                 if (!$matchedByIndex && !$matchedByContent && $winnerKeywords->isNotEmpty()) {
-                    $rawFileName = strtolower((string) ($att['original_name'] ?? ''));
                     foreach ($winnerKeywords as $kw) {
-                        if ($kw !== '' && str_contains($rawFileName, $kw)) {
+                        if ($kw !== '' && str_contains($rawName, $kw)) {
                             $matchedByContent = true;
                             break;
                         }
@@ -1002,22 +994,40 @@ class VendorComparisonController extends Controller
                 $rawMatched[$k] = $matchedByIndex || $matchedByContent;
             }
 
-            $winnerPairNos = [];
-            if ($hasBothTypes) {
-                foreach ($savedAttachments as $k => $att) {
-                    if (!empty($rawMatched[$k])) {
-                        $winnerPairNos[] = $att['_pair_no'];
+            // Jika pola upload berpasangan (1,2), (3,4), (5,6) atau genap: pasangan yang menang ikut tercentang
+            $sawSelectedByOrder = array_fill(0, $totalFiles, false);
+
+            if ($totalFiles >= 2 && $totalFiles % 2 === 0) {
+                for ($p = 0; $p < $totalFiles; $p += 2) {
+                    $pairSelected = !empty($rawMatched[$p]) || !empty($rawMatched[$p + 1]);
+                    if ($pairSelected) {
+                        $sawSelectedByOrder[$p] = true;
+                        $sawSelectedByOrder[$p + 1] = true;
                     }
                 }
-                $winnerPairNos = array_values(array_unique($winnerPairNos));
+            } else {
+                foreach ($savedAttachments as $k => $att) {
+                    $sawSelectedByOrder[$k] = !empty($rawMatched[$k]);
+                }
             }
 
-            $sawSelectedByOrder = [];
-            foreach ($savedAttachments as $k => $att) {
-                if ($hasBothTypes) {
-                    $sawSelectedByOrder[$k] = in_array($att['_pair_no'], $winnerPairNos, true);
-                } else {
-                    $sawSelectedByOrder[$k] = !empty($rawMatched[$k]);
+            // Fallback terakhir jika belum ada satupun yang terdeteksi dan ada item pemenang SAW
+            if (!in_array(true, $sawSelectedByOrder, true) && $allSelectedItems->isNotEmpty()) {
+                if ($totalFiles >= 4 && $totalFiles % 2 === 0) {
+                    // Contoh 6 file: pasangan ke-2 (index 2 & 3) dan ke-3 (index 4 & 5)
+                    foreach (array_slice($winnerEntryIndices, 0, 2) as $winIdx) {
+                        $pairStart = (int) floor($winIdx / 2) * 2;
+                        if (isset($sawSelectedByOrder[$pairStart], $sawSelectedByOrder[$pairStart + 1])) {
+                            $sawSelectedByOrder[$pairStart] = true;
+                            $sawSelectedByOrder[$pairStart + 1] = true;
+                        }
+                    }
+                } elseif (count($extracted) === $totalFiles) {
+                    foreach ($winnerEntryIndices as $winIdx) {
+                        if (isset($sawSelectedByOrder[$winIdx])) {
+                            $sawSelectedByOrder[$winIdx] = true;
+                        }
+                    }
                 }
             }
 
@@ -1198,7 +1208,7 @@ class VendorComparisonController extends Controller
             return back()->with('error', 'Failed to scan screenshot: ' . $e->getMessage());
         }
     }
-    
+
     private function evaluateItemOptionsWithSaw(ProcurementRequest $procurement, array $rawItems): array
     {
         if (empty($rawItems)) {
