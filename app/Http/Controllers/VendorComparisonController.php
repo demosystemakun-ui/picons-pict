@@ -663,7 +663,7 @@ class VendorComparisonController extends Controller
         return $this->processScan($request, $procurement, 'auto');
     }
 
-  private function processScan(Request $request, ProcurementRequest $procurement, string $mode = 'others')
+    private function processScan(Request $request, ProcurementRequest $procurement, string $mode = 'others')
     {
         $requestedMode = strtolower(trim((string) $request->input('scan_mode', $mode)));
         if ($requestedMode === 'shopee') {
@@ -844,7 +844,6 @@ class VendorComparisonController extends Controller
                 $sawEvaluation = $this->evaluateItemOptionsWithSaw($procurement, $vData['raw_items']);
                 $selectedItems = $sawEvaluation['selected_items'];
 
-                // Compute costs only from entries whose items were selected (avoiding rejected-option cost leakage and multi-item duplication)
                 $selectedEntryIndices = collect($selectedItems)
                     ->pluck('_entry_index')
                     ->filter(fn ($idx) => $idx !== null)
@@ -852,7 +851,6 @@ class VendorComparisonController extends Controller
                     ->values()
                     ->all();
 
-                // Simpan indeks entri AI pemenang SAW (dipakai untuk centang lampiran)
                 $vData['selected_entry_indices'] = $selectedEntryIndices;
 
                 $finalShipping = 0.0;
@@ -931,7 +929,33 @@ class VendorComparisonController extends Controller
             $hasSawCol = Schema::hasTable('procurement_comparison_attachments')
                 && Schema::hasColumn('procurement_comparison_attachments', 'is_saw_selected');
 
-            /* ═══ MAPPING CENTANG SAW UNTUK LAMPIRAN (berdasarkan indeks entri AI) ═══ */
+            /* ═══ MAPPING CENTANG SAW UNTUK LAMPIRAN (per item pemenang SAW & pasangan Produk-Nota) ═══ */
+            $allSelectedItems = collect($groupedVendors)
+                ->pluck('items')
+                ->flatten(1)
+                ->values();
+
+            $winnerKeywords = collect();
+            foreach ($allSelectedItems as $sel) {
+                $prod = strtolower(trim((string) ($sel['product_name'] ?? '')));
+                if ($prod !== '') {
+                    $winnerKeywords->push($prod);
+                    foreach (preg_split('/[\s\/\-|(),]+/', $prod) as $tok) {
+                        $tok = trim($tok);
+                        if (mb_strlen($tok) >= 3 && !in_array($tok, ['dan', 'untuk', 'dengan', 'yang', 'meja', 'kerja', 'kantor', 'belajar', 'minimalis', 'printer', 'garansi', 'resmi'], true)) {
+                            $winnerKeywords->push($tok);
+                        }
+                    }
+                }
+
+                $priceNum = (int) round((float) ($sel['unit_price'] ?? $sel['subtotal'] ?? 0));
+                if ($priceNum > 0) {
+                    $winnerKeywords->push(number_format($priceNum, 0, ',', '.'));
+                    $winnerKeywords->push((string) $priceNum);
+                }
+            }
+            $winnerKeywords = $winnerKeywords->filter()->unique()->values();
+
             $winnerEntryIndices = collect($groupedVendors)
                 ->pluck('selected_entry_indices')
                 ->flatten()
@@ -941,7 +965,6 @@ class VendorComparisonController extends Controller
                 ->values()
                 ->all();
 
-            // nomor pasangan per tipe (Produk #i berpasangan dengan Nota #i)
             $pairCounter = [];
             foreach ($savedAttachments as $k => $att) {
                 $t = $att['attachment_type'];
@@ -951,37 +974,54 @@ class VendorComparisonController extends Controller
             $hasBothTypes = isset($pairCounter['product'], $pairCounter['invoice'])
                 && $pairCounter['product'] === $pairCounter['invoice'];
 
-            // hanya dipetakan bila jumlah entri AI = jumlah gambar (satu entri per gambar)
-            $canMapByIndex = count($extracted) === $totalFiles && !empty($winnerEntryIndices);
+            $rawMatched = [];
+            foreach ($savedAttachments as $k => $att) {
+                $matchedByIndex = (count($extracted) === $totalFiles) && in_array($k, $winnerEntryIndices, true);
+
+                $matchedByContent = false;
+                if (count($extracted) === $totalFiles && isset($extracted[$k])) {
+                    $entryJson = strtolower(json_encode($extracted[$k]) ?: '');
+                    foreach ($winnerKeywords as $kw) {
+                        if ($kw !== '' && str_contains($entryJson, $kw)) {
+                            $matchedByContent = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!$matchedByIndex && !$matchedByContent && $winnerKeywords->isNotEmpty()) {
+                    $rawFileName = strtolower((string) ($att['original_name'] ?? ''));
+                    foreach ($winnerKeywords as $kw) {
+                        if ($kw !== '' && str_contains($rawFileName, $kw)) {
+                            $matchedByContent = true;
+                            break;
+                        }
+                    }
+                }
+
+                $rawMatched[$k] = $matchedByIndex || $matchedByContent;
+            }
 
             $winnerPairNos = [];
-            if ($canMapByIndex && $hasBothTypes) {
+            if ($hasBothTypes) {
                 foreach ($savedAttachments as $k => $att) {
-                    if (in_array($k, $winnerEntryIndices, true)) {
+                    if (!empty($rawMatched[$k])) {
                         $winnerPairNos[] = $att['_pair_no'];
                     }
                 }
+                $winnerPairNos = array_values(array_unique($winnerPairNos));
             }
 
             $sawSelectedByOrder = [];
             foreach ($savedAttachments as $k => $att) {
-                if (!$canMapByIndex) {
-                    $sawSelectedByOrder[$k] = false;
-                } elseif ($hasBothTypes) {
+                if ($hasBothTypes) {
                     $sawSelectedByOrder[$k] = in_array($att['_pair_no'], $winnerPairNos, true);
                 } else {
-                    $sawSelectedByOrder[$k] = in_array($k, $winnerEntryIndices, true);
+                    $sawSelectedByOrder[$k] = !empty($rawMatched[$k]);
                 }
             }
 
-            Log::info('SAW evidence mapping', [
-                'procurement_id'    => $procurement->id,
-                'extracted_count'   => count($extracted),
-                'files_count'       => $totalFiles,
-                'winner_entries'    => $winnerEntryIndices,
-                'can_map_by_index'  => $canMapByIndex,
-                'selected_by_order' => $sawSelectedByOrder,
-            ]);
+            $savedVendorIds = [];
 
             foreach ($groupedVendors as $data) {
                 $itemsSubtotal  = (float) collect($data['items'])->sum('subtotal');
@@ -1101,34 +1141,40 @@ class VendorComparisonController extends Controller
                 }
 
                 $targetVendorId = $existingVendor->id ?? $vendor->id ?? null;
-
-                foreach ($savedAttachments as $k => $att) {
-                    $baseName = str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', (string) $att['original_name']);
-                    $isSel    = (bool) ($sawSelectedByOrder[$k] ?? false);
-
-                    $attPayload = [
-                        'procurement_request_id' => $procurement->id,
-                        'procurement_vendor_id'  => $targetVendorId,
-                        'mode'                   => $att['mode'],
-                        'file_path'              => $att['file_path'],
-                        'disk'                   => $att['disk'],
-                        'original_name'          => $baseName . ($isSel ? ' [SAW:OK]' : ' [SAW:NO]'),
-                        'sort_order'             => $att['sort_order'],
-                    ];
-
-                    if ($hasAttachmentTypeCol) {
-                        $attPayload['attachment_type'] = $att['attachment_type'];
-                    }
-
-                    if ($hasSawCol) {
-                        $attPayload['is_saw_selected'] = $isSel;
-                    }
-
-                    ProcurementComparisonAttachment::create($attPayload);
+                if ($targetVendorId !== null) {
+                    $savedVendorIds[] = $targetVendorId;
                 }
             }
 
             $this->autoPickWinner($procurement);
+
+            $winnerVendorId = $procurement->vendors()->where('is_winner', true)->value('id')
+                ?? ($savedVendorIds[0] ?? null);
+
+            foreach ($savedAttachments as $k => $att) {
+                $baseName = str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', (string) $att['original_name']);
+                $isSel    = (bool) ($sawSelectedByOrder[$k] ?? false);
+
+                $attPayload = [
+                    'procurement_request_id' => $procurement->id,
+                    'procurement_vendor_id'  => $winnerVendorId,
+                    'mode'                   => $att['mode'],
+                    'file_path'              => $att['file_path'],
+                    'disk'                   => $att['disk'],
+                    'original_name'          => $baseName . ($isSel ? ' [SAW:OK]' : ' [SAW:NO]'),
+                    'sort_order'             => $att['sort_order'],
+                ];
+
+                if ($hasAttachmentTypeCol) {
+                    $attPayload['attachment_type'] = $att['attachment_type'];
+                }
+
+                if ($hasSawCol) {
+                    $attPayload['is_saw_selected'] = $isSel;
+                }
+
+                ProcurementComparisonAttachment::create($attPayload);
+            }
 
             DB::commit();
 
@@ -1362,7 +1408,6 @@ class VendorComparisonController extends Controller
         $tokens = $this->tokenizeProductName($productName);
         $category = $this->detectProductCategory($productName);
 
-        // Pick PR requirement with strongest token overlap first, then category match
         $bestReqKey = null;
         $bestOverlap = 0;
         foreach ($prRequirements as $req) {
@@ -1389,7 +1434,6 @@ class VendorComparisonController extends Controller
             return 'cat_' . $category;
         }
 
-        // Group same/similar uncategorized product options together so SAW compares them
         $normalizedName = preg_replace('/\s+/', ' ', strtolower(trim($productName)));
         foreach ($fallbackTokenGroups as $existingKey => $existingMeta) {
             if ($normalizedName !== '' && $existingMeta['normalized'] === $normalizedName) {
@@ -1879,7 +1923,6 @@ class VendorComparisonController extends Controller
                 }
             }
 
-            // Final winner priority: 1) lowest total_price, 2) highest saw_score tie-breaker, 3) lowest vendor id
             $winner = $validVendors
                 ->sort(function ($a, $b) {
                     $priceA = (float) $a->total_price;
@@ -1951,7 +1994,6 @@ class VendorComparisonController extends Controller
             return true;
         }
 
-        // Non-itemized vendor: invalid if it came from an AI scan without selected items
         if (str_contains((string) ($vendor->notes ?? ''), '<!--SAW_CANDIDATES:')) {
             return false;
         }
