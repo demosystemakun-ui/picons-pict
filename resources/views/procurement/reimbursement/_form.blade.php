@@ -1,5 +1,49 @@
 @php
     $r = $reimbursement ?? null;
+    $authUser = auth()->user();
+    $isCreating = !$r;
+
+    $bankOptions = [
+        'BCA (Bank Central Asia)',
+        'Mandiri (Bank Mandiri)',
+        'BNI (Bank Negara Indonesia)',
+        'BRI (Bank Rakyat Indonesia)',
+        'CIMB Niaga',
+        'Bank Danamon',
+        'Permata Bank',
+        'BSI (Bank Syariah Indonesia)',
+        'Bank Jabar Banten (BJB)',
+        'Bank DKI',
+        'Bank Jateng',
+        'Bank Jatim',
+        'OCBC Indonesia',
+        'Maybank Indonesia',
+        'Bank Mega',
+        'Panin Bank',
+        'UOB Indonesia',
+        'SeaBank Indonesia',
+        'Bank Jago',
+        'Blu by BCA Digital',
+        'Allo Bank',
+    ];
+
+    $rawBank = $isCreating ? (string) ($authUser?->bank_name ?? '') : '';
+    $resolvedBank = '';
+    if ($rawBank !== '') {
+        foreach ($bankOptions as $optBank) {
+            if (strcasecmp($optBank, $rawBank) === 0 || stripos($optBank, $rawBank) !== false || stripos($rawBank, strtok($optBank, ' (') ?: $optBank) !== false) {
+                $resolvedBank = $optBank;
+                break;
+            }
+        }
+        if ($resolvedBank === '') {
+            $resolvedBank = $rawBank;
+        }
+    }
+
+    $defaultBankName    = $isCreating ? $resolvedBank : '';
+    $defaultAccountName = $isCreating ? ($authUser?->bank_account_name ?: ($authUser?->name ?? '')) : '';
+    $defaultAccountNo   = $isCreating ? ($authUser?->bank_account_number ?? '') : '';
 
     // Optional signers
     $signers = old('signers', $r->signers ?? []);
@@ -63,13 +107,13 @@
     <div class="grid grid-cols-1 gap-4 p-5 md:grid-cols-2">
         <div>
             <label class="{{ $lb }}">Form No.</label>
-            <input type="text" name="number" 
-                   class="{{ $in }} {{ !$isAdmin ? 'bg-gray-100 cursor-not-allowed text-gray-500' : '' }}" 
-                   value="{{ $val('number', $number ?? '') }}" 
-                   {{ !$isAdmin ? 'readonly' : '' }} 
-                   required 
+            <input type="text" name="number"
+                   class="{{ $in }} {{ !$isAdmin ? 'bg-gray-100 cursor-not-allowed text-gray-500' : '' }}"
+                   value="{{ $val('number', $number ?? '') }}"
+                   {{ !$isAdmin ? 'readonly' : '' }}
+                   required
                    title="{{ !$isAdmin ? 'Form number will be filled by Admin upon approval' : '' }}">
-            
+
             @if(!$isAdmin)
                 <p class="mt-1 text-xs text-gray-500">Form number will be auto-generated and filled by Admin upon approval.</p>
             @endif
@@ -80,11 +124,11 @@
         </div>
         <div>
             <label class="{{ $lb }}">Requester Name</label>
-            <input type="text" name="requested_by" class="{{ $in }}" value="{{ $val('requested_by') }}" required>
+            <input type="text" name="requested_by" class="{{ $in }}" value="{{ $val('requested_by', $isCreating ? ($authUser?->name ?? '') : '') }}" required>
         </div>
         <div>
             <label class="{{ $lb }}">NIK</label>
-            <input type="text" name="nik" class="{{ $in }}" value="{{ $val('nik') }}">
+            <input type="text" name="nik" class="{{ $in }}" value="{{ $val('nik', $isCreating ? ($authUser?->employee_id ?? '') : '') }}">
         </div>
         <div>
             <label class="{{ $lb }}">Position</label>
@@ -168,35 +212,20 @@
         </div>
     </div>
     <div class="{{ $card }}">
-        <div class="{{ $cardHead }}">Payment Information</div>
+        <div class="flex items-center justify-between {{ $cardHead }}">
+            <span>Payment Information</span>
+            @if($isCreating && ($defaultBankName !== '' || $defaultAccountNo !== ''))
+                <a href="{{ route('profile.edit') }}" class="text-xs font-normal text-blue-600 hover:underline">
+                    Diambil dari Profil &rarr;
+                </a>
+            @endif
+        </div>
         <div class="space-y-3 p-5"
              x-data="{
                 open: false,
                 search: '',
-                selected: @js(old('bank_name', $r->bank_name ?? '')),
-                banks: [
-                    'BCA (Bank Central Asia)',
-                    'Mandiri (Bank Mandiri)',
-                    'BNI (Bank Negara Indonesia)',
-                    'BRI (Bank Rakyat Indonesia)',
-                    'CIMB Niaga',
-                    'Bank Danamon',
-                    'Permata Bank',
-                    'BSI (Bank Syariah Indonesia)',
-                    'Bank Jabar Banten (BJB)',
-                    'Bank DKI',
-                    'Bank Jateng',
-                    'Bank Jatim',
-                    'OCBC Indonesia',
-                    'Maybank Indonesia',
-                    'Bank Mega',
-                    'Panin Bank',
-                    'UOB Indonesia',
-                    'SeaBank Indonesia',
-                    'Bank Jago',
-                    'Blu by BCA Digital',
-                    'Allo Bank'
-                ],
+                selected: @js(old('bank_name', $r->bank_name ?? $defaultBankName)),
+                banks: @js($bankOptions),
                 get filteredBanks() {
                     if (this.search === '') return this.banks;
                     return this.banks.filter(b => b.toLowerCase().includes(this.search.toLowerCase()));
@@ -236,11 +265,11 @@
 
             <div>
                 <label class="{{ $lb }}">Account Holder Name</label>
-                <input name="account_name" class="{{ $in }}" value="{{ $val('account_name') }}">
+                <input name="account_name" class="{{ $in }}" value="{{ $val('account_name', $defaultAccountName) }}">
             </div>
             <div>
                 <label class="{{ $lb }}">Account Number</label>
-                <input name="account_number" class="{{ $in }}" value="{{ $val('account_number') }}">
+                <input name="account_number" class="{{ $in }} tabular-nums" value="{{ $val('account_number', $defaultAccountNo) }}">
             </div>
         </div>
     </div>

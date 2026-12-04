@@ -10,19 +10,14 @@ use Illuminate\Support\Facades\DB;
 
 class ReimbursementController extends Controller
 {
-    /**
-     * Helper: Cek apakah user berhak mengakses reimbursement ini.
-     */
     private function authorizeAccess(Reimbursement $reimbursement)
     {
         $user = auth()->user();
 
-        // Super Admin & Admin Utama: Bebas akses
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
             return true;
         }
 
-        // Admin Departemen: Hanya bisa akses departemennya sendiri
         if ($user->hasRole('Admin Departemen')) {
             if ($reimbursement->department !== optional($user->department)->name) {
                 abort(403, 'Anda tidak memiliki akses ke reimbursement departemen lain.');
@@ -30,7 +25,6 @@ class ReimbursementController extends Controller
             return true;
         }
 
-        // PIC/User: Hanya bisa akses miliknya sendiri
         if ($reimbursement->requested_by !== $user->name) {
             abort(403, 'Anda tidak memiliki akses ke reimbursement ini.');
         }
@@ -43,7 +37,6 @@ class ReimbursementController extends Controller
         $user = auth()->user();
         $query = Reimbursement::withCount('items')->latest('request_date');
 
-        // Filter Berdasarkan Role
         if ($user->hasRole('Admin Departemen')) {
             $query->where('department', optional($user->department)->name);
         } elseif (!$user->hasRole('Super Admin') && !$user->hasRole('Admin Utama')) {
@@ -61,9 +54,12 @@ class ReimbursementController extends Controller
 
         return view('procurement.reimbursement.create', array_merge(
             [
-                'number'       => Reimbursement::generateNumber(),
-                'userDeptName' => optional($user->department)->name ?? '',
-                'userName'     => $user->name,
+                'number'          => Reimbursement::generateNumber(),
+                'userDeptName'    => optional($user->department)->name ?? '',
+                'userName'        => $user->name,
+                'userBankName'    => $user->bank_name ?? '',
+                'userAccountName' => $user->bank_account_name ?? $user->name,
+                'userAccountNo'   => $user->bank_account_number ?? '',
             ],
             $this->formData()
         ));
@@ -77,15 +73,36 @@ class ReimbursementController extends Controller
         ];
     }
 
+    private function applyUserBankFallback(array $data): array
+    {
+        $user = auth()->user();
+        if (!$user) {
+            return $data;
+        }
+
+        if (empty($data['bank_name']) && !empty($user->bank_name)) {
+            $data['bank_name'] = $user->bank_name;
+        }
+
+        if (empty($data['account_number']) && !empty($user->bank_account_number)) {
+            $data['account_number'] = $user->bank_account_number;
+        }
+
+        if (empty($data['account_name'])) {
+            $data['account_name'] = $user->bank_account_name ?? ($user->name ?? null);
+        }
+
+        return $data;
+    }
+
     public function store(Request $request)
     {
-        $data = $this->validated($request);
+        $data = $this->applyUserBankFallback($this->validated($request));
 
         $reimbursement = DB::transaction(function () use ($data) {
             $items = $data['items'];
             unset($data['items']);
 
-            // Set status default ke pending saat dibuat
             $data['status'] = 'pending';
 
             $r = Reimbursement::create($data);
@@ -111,7 +128,6 @@ class ReimbursementController extends Controller
     {
         $this->authorizeAccess($reimbursement);
 
-        // Hanya bisa edit jika status masih pending
         if ($reimbursement->status !== 'pending') {
             return back()->with('error', 'Form yang sudah di-approve tidak dapat diedit.');
         }
@@ -132,7 +148,7 @@ class ReimbursementController extends Controller
             return back()->with('error', 'Form yang sudah di-approve tidak dapat diubah.');
         }
 
-        $data = $this->validated($request, $reimbursement->id);
+        $data = $this->applyUserBankFallback($this->validated($request, $reimbursement->id));
 
         DB::transaction(function () use ($data, $reimbursement) {
             $items = $data['items'];
@@ -160,29 +176,22 @@ class ReimbursementController extends Controller
         return redirect()->route('reimbursement.index')->with('success', 'Form reimbursement dihapus.');
     }
 
-    /**
-     * FITUR APPROVE: Admin Input Nomor Surat & Validasi.
-     */
     public function approve(Request $request, Reimbursement $reimbursement)
     {
         $user = auth()->user();
 
-        // Hanya Admin Utama, Super Admin, dan Admin Departemen yang boleh approve
         if (!$user->hasRole('Super Admin') && !$user->hasRole('Admin Utama') && !$user->hasRole('Admin Departemen')) {
             abort(403, 'Anda tidak memiliki hak untuk menyetujui reimbursement.');
         }
 
-        // Admin Departemen hanya bisa approve departemennya sendiri
         if ($user->hasRole('Admin Departemen') && $reimbursement->department !== optional($user->department)->name) {
             abort(403, 'Anda hanya bisa menyetujui reimbursement departemen Anda sendiri.');
         }
 
-        // Pastikan status masih pending
         if ($reimbursement->status !== 'pending') {
             return back()->with('error', 'Form ini sudah diproses sebelumnya.');
         }
 
-        // Validasi wajib isi nomor surat
         $request->validate([
             'number' => 'required|string|unique:reimbursements,number,' . $reimbursement->id,
         ], [
@@ -216,7 +225,6 @@ class ReimbursementController extends Controller
     private function validated(Request $request, $ignoreId = null): array
     {
         return $request->validate([
-            // 'number' dibuat nullable karena diisi manual oleh Admin saat Approve
             'number'          => 'nullable|string|unique:reimbursements,number' . ($ignoreId ? ",$ignoreId" : ''),
             'request_date'    => 'required|date',
             'requested_by'    => 'required|string|max:150',
