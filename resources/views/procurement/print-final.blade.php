@@ -268,11 +268,15 @@
         return $rawUrl !== '' ? $rawUrl : ($path !== '' ? asset('storage/' . $path) : '');
     };
 
-    $parseSawAutoFlag = function ($att): bool {
-        if (!$att) return false;
-        $rawName = (string) (is_array($att) ? ($att['original_name'] ?? '') : ($att->original_name ?? ''));
-        return str_contains($rawName, '[SAW:OK]');
-    };
+   $parseSawAutoFlag = function ($att): bool {
+    if (!$att) return false;
+
+    $flag = is_array($att) ? ($att['is_saw_selected'] ?? false) : ($att->is_saw_selected ?? false);
+    if ((bool) $flag) return true;
+
+    $rawName = (string) (is_array($att) ? ($att['original_name'] ?? '') : ($att->original_name ?? ''));
+    return str_contains($rawName, '[SAW:OK]');
+};
 
     $cleanAttachmentName = function ($att): string {
         $filePath = (string) (is_array($att) ? ($att['file_path'] ?? '') : ($att->file_path ?? ''));

@@ -267,8 +267,13 @@
         return 'data:' . $mime . ';base64,' . base64_encode($binary);
     };
 
+    // Centang SAW: baca kolom is_saw_selected, fallback ke penanda [SAW:OK] di nama file
     $parseSawAutoFlag = function ($att): bool {
         if (!$att) return false;
+
+        $flag = is_array($att) ? ($att['is_saw_selected'] ?? false) : ($att->is_saw_selected ?? false);
+        if ((bool) $flag) return true;
+
         $rawName = (string) (is_array($att) ? ($att['original_name'] ?? '') : ($att->original_name ?? ''));
         return str_contains($rawName, '[SAW:OK]');
     };

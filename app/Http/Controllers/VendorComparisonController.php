@@ -663,7 +663,7 @@ class VendorComparisonController extends Controller
         return $this->processScan($request, $procurement, 'auto');
     }
 
-    private function processScan(Request $request, ProcurementRequest $procurement, string $mode = 'others')
+  private function processScan(Request $request, ProcurementRequest $procurement, string $mode = 'others')
     {
         $requestedMode = strtolower(trim((string) $request->input('scan_mode', $mode)));
         if ($requestedMode === 'shopee') {
@@ -764,19 +764,20 @@ class VendorComparisonController extends Controller
 
                 if (!isset($groupedVendors[$vendorKey])) {
                     $groupedVendors[$vendorKey] = [
-                        'vendor_name'         => $displayVendorName,
-                        'marketplace'         => $displayMarketplace,
-                        'raw_items'           => [],
-                        'entries'             => [],
-                        'items'               => [],
-                        'scan_candidates_log' => [],
-                        'shipping_cost'       => 0.0,
-                        'discount_voucher'    => 0.0,
-                        'tax_ppn'             => 0.0,
-                        'rating_star'         => $entryCriteria['rating_star'],
-                        'sold_count'          => $entryCriteria['sold_count'],
-                        'review_count'        => $entryCriteria['review_count'],
-                        'estimated_delivery'  => $entryCriteria['estimated_delivery'] !== '' ? $entryCriteria['estimated_delivery'] : null,
+                        'vendor_name'            => $displayVendorName,
+                        'marketplace'            => $displayMarketplace,
+                        'raw_items'              => [],
+                        'entries'                => [],
+                        'items'                  => [],
+                        'scan_candidates_log'    => [],
+                        'selected_entry_indices' => [],
+                        'shipping_cost'          => 0.0,
+                        'discount_voucher'       => 0.0,
+                        'tax_ppn'                => 0.0,
+                        'rating_star'            => $entryCriteria['rating_star'],
+                        'sold_count'             => $entryCriteria['sold_count'],
+                        'review_count'           => $entryCriteria['review_count'],
+                        'estimated_delivery'     => $entryCriteria['estimated_delivery'] !== '' ? $entryCriteria['estimated_delivery'] : null,
                     ];
                 }
 
@@ -851,6 +852,9 @@ class VendorComparisonController extends Controller
                     ->values()
                     ->all();
 
+                // Simpan indeks entri AI pemenang SAW (dipakai untuk centang lampiran)
+                $vData['selected_entry_indices'] = $selectedEntryIndices;
+
                 $finalShipping = 0.0;
                 $finalDiscount = 0.0;
                 $finalTax      = 0.0;
@@ -921,28 +925,63 @@ class VendorComparisonController extends Controller
             }
             unset($vData);
 
-            $recommendedNames = [];
-            $rejectedNames    = [];
+            $hasAttachmentTypeCol = Schema::hasTable('procurement_comparison_attachments')
+                && Schema::hasColumn('procurement_comparison_attachments', 'attachment_type');
 
-            foreach ($groupedVendors as $gData) {
-                foreach ($gData['scan_candidates_log'] ?? [] as $logEntry) {
-                    $prodName = strtolower(trim((string) ($logEntry['product_name'] ?? '')));
-                    if ($prodName === '') {
-                        continue;
-                    }
-                    if (!empty($logEntry['is_recommended'])) {
-                        $recommendedNames[] = $prodName;
-                    } else {
-                        $rejectedNames[] = $prodName;
+            $hasSawCol = Schema::hasTable('procurement_comparison_attachments')
+                && Schema::hasColumn('procurement_comparison_attachments', 'is_saw_selected');
+
+            /* ═══ MAPPING CENTANG SAW UNTUK LAMPIRAN (berdasarkan indeks entri AI) ═══ */
+            $winnerEntryIndices = collect($groupedVendors)
+                ->pluck('selected_entry_indices')
+                ->flatten()
+                ->filter(fn ($v) => $v !== null)
+                ->map(fn ($v) => (int) $v)
+                ->unique()
+                ->values()
+                ->all();
+
+            // nomor pasangan per tipe (Produk #i berpasangan dengan Nota #i)
+            $pairCounter = [];
+            foreach ($savedAttachments as $k => $att) {
+                $t = $att['attachment_type'];
+                $pairCounter[$t] = $pairCounter[$t] ?? 0;
+                $savedAttachments[$k]['_pair_no'] = $pairCounter[$t]++;
+            }
+            $hasBothTypes = isset($pairCounter['product'], $pairCounter['invoice'])
+                && $pairCounter['product'] === $pairCounter['invoice'];
+
+            // hanya dipetakan bila jumlah entri AI = jumlah gambar (satu entri per gambar)
+            $canMapByIndex = count($extracted) === $totalFiles && !empty($winnerEntryIndices);
+
+            $winnerPairNos = [];
+            if ($canMapByIndex && $hasBothTypes) {
+                foreach ($savedAttachments as $k => $att) {
+                    if (in_array($k, $winnerEntryIndices, true)) {
+                        $winnerPairNos[] = $att['_pair_no'];
                     }
                 }
             }
 
-            $hasAnyRecommended = !empty($recommendedNames);
-            $hasAnyRejected    = !empty($rejectedNames);
+            $sawSelectedByOrder = [];
+            foreach ($savedAttachments as $k => $att) {
+                if (!$canMapByIndex) {
+                    $sawSelectedByOrder[$k] = false;
+                } elseif ($hasBothTypes) {
+                    $sawSelectedByOrder[$k] = in_array($att['_pair_no'], $winnerPairNos, true);
+                } else {
+                    $sawSelectedByOrder[$k] = in_array($k, $winnerEntryIndices, true);
+                }
+            }
 
-            $hasAttachmentTypeCol = Schema::hasTable('procurement_comparison_attachments')
-                && Schema::hasColumn('procurement_comparison_attachments', 'attachment_type');
+            Log::info('SAW evidence mapping', [
+                'procurement_id'    => $procurement->id,
+                'extracted_count'   => count($extracted),
+                'files_count'       => $totalFiles,
+                'winner_entries'    => $winnerEntryIndices,
+                'can_map_by_index'  => $canMapByIndex,
+                'selected_by_order' => $sawSelectedByOrder,
+            ]);
 
             foreach ($groupedVendors as $data) {
                 $itemsSubtotal  = (float) collect($data['items'])->sum('subtotal');
@@ -1063,41 +1102,9 @@ class VendorComparisonController extends Controller
 
                 $targetVendorId = $existingVendor->id ?? $vendor->id ?? null;
 
-                foreach ($savedAttachments as $att) {
+                foreach ($savedAttachments as $k => $att) {
                     $baseName = str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', (string) $att['original_name']);
-                    $rawCheck = strtolower($baseName);
-
-                    $matchedRejected = false;
-                    foreach ($rejectedNames as $rejName) {
-                        $tokens = array_filter(preg_split('/[^a-z0-9]+/', $rejName), fn ($t) => strlen($t) >= 4);
-                        foreach ($tokens as $tok) {
-                            if (str_contains($rawCheck, $tok)) {
-                                $matchedRejected = true;
-                                break 2;
-                            }
-                        }
-                    }
-
-                    $matchedRecommended = false;
-                    foreach ($recommendedNames as $recName) {
-                        $tokens = array_filter(preg_split('/[^a-z0-9]+/', $recName), fn ($t) => strlen($t) >= 4);
-                        foreach ($tokens as $tok) {
-                            if (str_contains($rawCheck, $tok)) {
-                                $matchedRecommended = true;
-                                break 2;
-                            }
-                        }
-                    }
-
-                    if ($matchedRejected && !$matchedRecommended) {
-                        $attSawTag = ' [SAW:NO]';
-                    } elseif ($matchedRecommended) {
-                        $attSawTag = ' [SAW:OK]';
-                    } elseif ($hasAnyRecommended && !$hasAnyRejected) {
-                        $attSawTag = ' [SAW:OK]';
-                    } else {
-                        $attSawTag = ' [SAW:NO]';
-                    }
+                    $isSel    = (bool) ($sawSelectedByOrder[$k] ?? false);
 
                     $attPayload = [
                         'procurement_request_id' => $procurement->id,
@@ -1105,12 +1112,16 @@ class VendorComparisonController extends Controller
                         'mode'                   => $att['mode'],
                         'file_path'              => $att['file_path'],
                         'disk'                   => $att['disk'],
-                        'original_name'          => $baseName . $attSawTag,
+                        'original_name'          => $baseName . ($isSel ? ' [SAW:OK]' : ' [SAW:NO]'),
                         'sort_order'             => $att['sort_order'],
                     ];
 
                     if ($hasAttachmentTypeCol) {
                         $attPayload['attachment_type'] = $att['attachment_type'];
+                    }
+
+                    if ($hasSawCol) {
+                        $attPayload['is_saw_selected'] = $isSel;
                     }
 
                     ProcurementComparisonAttachment::create($attPayload);
@@ -1141,7 +1152,7 @@ class VendorComparisonController extends Controller
             return back()->with('error', 'Failed to scan screenshot: ' . $e->getMessage());
         }
     }
-
+    
     private function evaluateItemOptionsWithSaw(ProcurementRequest $procurement, array $rawItems): array
     {
         if (empty($rawItems)) {
