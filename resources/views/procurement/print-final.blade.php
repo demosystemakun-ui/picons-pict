@@ -11,7 +11,7 @@
         margin: 10mm 12mm 8mm 12mm;
     }
 
-    * { box-sizing: border-box; -webkit-box-sizing: border-box; }
+    *, *::before, *::after { box-sizing: border-box; -webkit-box-sizing: border-box; }
 
     html, body {
         font-family: Calibri, Arial, Helvetica, sans-serif;
@@ -51,52 +51,104 @@
     }
     body .fpr .bold-underline-title { font-size: 2.1em; }
 
-    /* ═══ LAMPIRAN PAGE BREAK & STYLING ═══ */
+    /* ═══ LAMPIRAN PAGE BREAK & GRID 2 KOLOM (PRODUK & NOTA + SAW) ═══ */
     .attachment-section {
         page-break-before: always;
         break-before: page;
         width: 100%;
         margin-top: 24px;
+        font-family: Arial, Helvetica, sans-serif;
+        color: #111827;
     }
-    .attachment-header {
-        border-bottom: 1.5px solid #000;
+    .doc-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+        border-bottom: 1.5px solid #111827;
         padding-bottom: 6px;
-        margin-bottom: 14px;
+        margin-bottom: 12px;
     }
-    .attachment-header h2 {
-        margin: 0 0 4px 0;
-        font-size: 15px;
+    .doc-title {
+        margin: 0 0 3px;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
         text-transform: uppercase;
-        letter-spacing: 0.4px;
     }
-    .attachment-header p {
-        margin: 0;
-        font-size: 11px;
-        color: #333;
+    .doc-meta {
+        font-size: 10px;
+        color: #374151;
+        line-height: 1.35;
     }
-    .attachment-card {
-        border: 1px solid #000;
-        margin-bottom: 16px;
+    .pair-rows {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+    .pair-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+        align-items: stretch;
         page-break-inside: avoid;
         break-inside: avoid;
     }
-    .attachment-card-title {
-        background: #f3f4f6;
-        border-bottom: 1px solid #000;
-        padding: 6px 10px;
-        font-weight: bold;
-        font-size: 11px;
+    .evidence-box {
+        border: 1px solid #d1d5db;
+        border-radius: 6px;
+        padding: 6px 8px;
+        background: #ffffff;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
     }
-    .attachment-card-body {
-        padding: 10px;
-        text-align: center;
+    .evidence-box.is-saw-selected {
+        border: 1.5px solid #059669;
+        background: #f0fdf4;
     }
-    .attachment-card-body img {
+    .evidence-caption {
+        font-size: 9.5px;
+        font-weight: 600;
+        color: #4b5563;
+        margin-bottom: 5px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+    }
+    .caption-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex-wrap: wrap;
+    }
+    .saw-check-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 1.5px 6px;
+        border-radius: 9999px;
+        background: #059669;
+        color: #ffffff;
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 1.1;
+    }
+    .shot-cell {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 185px;
+        overflow: hidden;
+    }
+    .shot-cell img {
         max-width: 100%;
-        max-height: 220mm;
+        max-height: 180px;
         width: auto;
         height: auto;
-        display: inline-block;
+        object-fit: contain;
     }
 
     @media print {
@@ -168,6 +220,116 @@
 
     $topSignatures    = $p['signatures'] ?? [];
     $bottomSignatures = $p['bottom_signatures'] ?? [];
+
+    /* ═══ HELPER RESOLVE URL LAMPIRAN R2 / URL LANGSUNG ═══ */
+    $resolveEvidenceUrl = function ($att): string {
+        if (!$att) {
+            return '';
+        }
+
+        // Ambil nilai baik dalam bentuk array maupun model object
+        $dataUri  = is_array($att) ? ($att['data_uri'] ?? '') : ($att->data_uri ?? '');
+        if ($dataUri !== '') {
+            return (string) $dataUri;
+        }
+
+        $path = ltrim((string) (is_array($att) ? ($att['file_path'] ?? '') : ($att->file_path ?? '')), '/');
+        $disk = (string) (is_array($att) ? ($att['disk'] ?? '') : ($att->disk ?? ''));
+        $rawUrl = (string) (is_array($att) ? ($att['image_url'] ?? $att['url'] ?? '') : ($att->image_url ?? $att->url ?? ''));
+
+        if ($disk === '' && config('filesystems.disks.r2')) {
+            $disk = 'r2';
+        }
+
+        if ($disk === 'r2' && $path !== '' && config('filesystems.disks.r2')) {
+            try {
+                $r2Url = rtrim((string) config('filesystems.disks.r2.url', ''), '/');
+                if ($r2Url !== '') {
+                    return $r2Url . '/' . $path;
+                }
+                return \Illuminate\Support\Facades\Storage::disk('r2')->temporaryUrl($path, now()->addMinutes(60));
+            } catch (\Throwable $e) {
+                // lanjut ke fallback
+            }
+        }
+
+        if ($rawUrl !== '' && preg_match('#^https?://#i', $rawUrl)) {
+            return $rawUrl;
+        }
+
+        if ($path !== '' && $disk !== '' && config("filesystems.disks.{$disk}")) {
+            try {
+                return \Illuminate\Support\Facades\Storage::disk($disk)->url($path);
+            } catch (\Throwable $e) {
+                // lanjut ke fallback
+            }
+        }
+
+        return $rawUrl !== '' ? $rawUrl : ($path !== '' ? asset('storage/' . $path) : '');
+    };
+
+    $parseSawAutoFlag = function ($att): bool {
+        if (!$att) return false;
+        $rawName = (string) (is_array($att) ? ($att['original_name'] ?? '') : ($att->original_name ?? ''));
+        return str_contains($rawName, '[SAW:OK]');
+    };
+
+    $cleanAttachmentName = function ($att): string {
+        $filePath = (string) (is_array($att) ? ($att['file_path'] ?? '') : ($att->file_path ?? ''));
+        $rawName  = (string) (is_array($att) ? ($att['original_name'] ?? basename($filePath)) : ($att->original_name ?? basename($filePath)));
+        return trim(str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', $rawName));
+    };
+
+    $getAttType = fn ($att) => strtolower((string) (is_array($att) ? ($att['attachment_type'] ?? $att['category'] ?? $att['type'] ?? '') : ($att->attachment_type ?? '')));
+
+    $sorted = $attachments->sortBy(function ($a) {
+        $ts = is_array($a) ? strtotime((string) ($a['created_at'] ?? 'now')) : ($a->created_at?->getTimestamp() ?? 0);
+        $so = is_array($a) ? ($a['sort_order'] ?? 0) : ($a->sort_order ?? 0);
+        $id = is_array($a) ? ($a['id'] ?? 0) : ($a->id ?? 0);
+        return [$ts, $so, $id];
+    })->values();
+
+    $products = $sorted->filter(fn ($a) => $getAttType($a) === 'product')->values();
+    $invoices = $sorted->filter(fn ($a) => in_array($getAttType($a), ['invoice', 'checkout', 'nota', 'receipt'], true))->values();
+    $untyped  = $sorted->filter(fn ($a) => !in_array($getAttType($a), ['product', 'invoice', 'checkout', 'nota', 'receipt'], true))->values();
+
+    $evidenceRows = collect();
+
+    if ($products->isNotEmpty() && $invoices->isNotEmpty()) {
+        $maxPair = max($products->count(), $invoices->count());
+        for ($i = 0; $i < $maxPair; $i++) {
+            $evidenceRows->push([
+                'left'  => $products->get($i) ? ['item' => $products->get($i), 'label' => 'Produk #' . ($i + 1)] : null,
+                'right' => $invoices->get($i) ? ['item' => $invoices->get($i), 'label' => 'Nota #' . ($i + 1)] : null,
+            ]);
+        }
+    } else {
+        for ($i = 0; $i < $sorted->count(); $i += 2) {
+            $leftItem  = $sorted->get($i);
+            $rightItem = $sorted->get($i + 1);
+            $evidenceRows->push([
+                'left'  => $leftItem ? [
+                    'item'  => $leftItem,
+                    'label' => ($getAttType($leftItem) === 'product' ? 'Produk' : (in_array($getAttType($leftItem), ['invoice', 'checkout', 'nota', 'receipt'], true) ? 'Nota' : 'Bukti')) . ' #' . ($i + 1),
+                ] : null,
+                'right' => $rightItem ? [
+                    'item'  => $rightItem,
+                    'label' => ($getAttType($rightItem) === 'product' ? 'Produk' : (in_array($getAttType($rightItem), ['invoice', 'checkout', 'nota', 'receipt'], true) ? 'Nota' : 'Bukti')) . ' #' . ($i + 2),
+                ] : null,
+            ]);
+        }
+    }
+
+    if ($products->isNotEmpty() && $invoices->isNotEmpty() && $untyped->isNotEmpty()) {
+        for ($i = 0; $i < $untyped->count(); $i += 2) {
+            $leftItem  = $untyped->get($i);
+            $rightItem = $untyped->get($i + 1);
+            $evidenceRows->push([
+                'left'  => $leftItem ? ['item' => $leftItem, 'label' => 'Bukti #' . ($i + 1)] : null,
+                'right' => $rightItem ? ['item' => $rightItem, 'label' => 'Bukti #' . ($i + 2)] : null,
+            ]);
+        }
+    }
 @endphp
 
 <style>
@@ -388,59 +550,67 @@
         </tr>
     </table>
 
-    {{-- ═══ LAMPIRAN SCREENSHOT BUKTI PERBANDINGAN VENDOR ═══ --}}
-    @if($attachments->isNotEmpty())
+    {{-- ═══ LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR (2 KOLOM + R2 + SAW) ═══ --}}
+    @if($evidenceRows->isNotEmpty())
         <div class="attachment-section">
-            <div class="attachment-header">
-                <h2>Lampiran Bukti Perbandingan Vendor</h2>
-                <p>
-                    <strong>No. Final PR:</strong> {{ $p['no'] ?? '-' }}
-                    &nbsp;|&nbsp;
-                    <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }}
-                    &nbsp;|&nbsp;
-                    <strong>Total Lampiran:</strong> {{ $attachments->count() }} file
-                </p>
-            </div>
-
-            @foreach($attachments as $idx => $att)
-                @php
-                    $typeRaw = strtolower((string) ($att['attachment_type'] ?? $att['category'] ?? $att['type'] ?? ''));
-                    $typeLabel = match ($typeRaw) {
-                        'checkout', 'nota', 'receipt', 'invoice' => 'Nota / Checkout',
-                        'product', 'barang', 'item'              => 'Barang / Produk',
-                        default                                  => ($typeRaw !== '' ? ucfirst($typeRaw) : 'Lampiran'),
-                    };
-                    $vendorName = $att['vendor']['company_name']
-                        ?? $att['vendor']['vendor_name']
-                        ?? $att['vendor_name']
-                        ?? null;
-                    $imgSrc = $att['image_url'] ?? $att['data_uri'] ?? null;
-                @endphp
-
-                <div class="attachment-card">
-                    <div class="attachment-card-title">
-                        Lampiran {{ $idx + 1 }} — {{ $typeLabel }}
-                        @if(!empty($vendorName))
-                            ({{ $vendorName }})
-                        @endif
-                    </div>
-                    <div class="attachment-card-body">
-                        @if($imgSrc)
-                            <img src="{{ $imgSrc }}" alt="Lampiran {{ $idx + 1 }}">
-                        @else
-                            <div style="padding: 20px; color: #777; font-style: italic;">
-                                Gambar lampiran tidak dapat dimuat.
+            <div class="doc-header">
+                <div>
+                    <h2 class="doc-title">LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR</h2>
+                    <div class="doc-meta">
+                        <div><strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp; <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }}</div>
+                        @if($winner)
+                            <div>
+                                <strong>Vendor Terpilih:</strong> {{ $vName($winner) }}
+                                (Rp {{ $money($winner['total_price'] ?? 0) }})
                             </div>
                         @endif
                     </div>
                 </div>
-            @endforeach
+                <div class="doc-meta" style="text-align: right;">
+                    <div><strong>Jumlah Lampiran:</strong> {{ $attachments->count() }} gambar</div>
+                    <div><strong>Tanggal Cetak:</strong> {{ now()->format('d/m/Y H:i') }}</div>
+                </div>
+            </div>
+
+            <div class="pair-rows">
+                @foreach($evidenceRows as $row)
+                    <div class="pair-row">
+                        @foreach(['left', 'right'] as $side)
+                            @php
+                                $cell    = $row[$side] ?? null;
+                                $autoSaw = $cell ? $parseSawAutoFlag($cell['item']) : false;
+                                $imgSrc  = $cell ? $resolveEvidenceUrl($cell['item']) : '';
+                            @endphp
+                            @if($cell)
+                                <div class="evidence-box {{ $autoSaw ? 'is-saw-selected' : '' }}">
+                                    <div class="evidence-caption">
+                                        <span class="caption-left">
+                                            <span>{{ $cell['label'] }}</span>
+                                            @if($autoSaw)
+                                                <span class="saw-check-badge">&#10003; Terpilih SAW</span>
+                                            @endif
+                                        </span>
+                                        <span>{{ \Illuminate\Support\Str::limit($cleanAttachmentName($cell['item']), 30) }}</span>
+                                    </div>
+                                    <div class="shot-cell">
+                                        @if($imgSrc !== '')
+                                            <img src="{{ $imgSrc }}" alt="{{ $cell['label'] }}">
+                                        @else
+                                            <span style="font-size: 10px; color: #6b7280; font-style: italic;">Gambar tidak tersedia</span>
+                                        @endif
+                                    </div>
+                                </div>
+                            @endif
+                        @endforeach
+                    </div>
+                @endforeach
+            </div>
         </div>
     @endif
 </div>
 </div>
 
-{{-- AUTO PRINT (TUNGGU SEMUA GAMBAR SELESAI DIMUAT) --}}
+{{-- AUTO PRINT (TUNGGU SEMUA GAMBAR R2 SELESAI DIMUAT) --}}
 <script>
     (function () {
         const returnUrl = document.referrer || null;
@@ -467,8 +637,7 @@
                 img.addEventListener('error', done, { once: true });
             });
 
-            // Fallback maksimal 4 detik agar dialog print tetap muncul meski ada gambar lambat
-            setTimeout(() => window.print(), 4000);
+            setTimeout(() => window.print(), 5000);
         }
 
         window.addEventListener('load', waitForImagesAndPrint);
