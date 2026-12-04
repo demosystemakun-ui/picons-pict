@@ -206,8 +206,8 @@
                 return '';
             }
 
-            $path = ltrim((string) ($att->file_path ?? ''), '/');
-            $disk = (string) ($att->disk ?? '');
+            $path = ltrim((string) data_get($att, 'file_path', ''), '/');
+            $disk = (string) data_get($att, 'disk', '');
 
             if ($disk === '' && config('filesystems.disks.r2')) {
                 $disk = 'r2';
@@ -225,8 +225,9 @@
                 }
             }
 
-            if (!empty($att->url) && preg_match('#^https?://#i', (string) $att->url)) {
-                return (string) $att->url;
+            $rawUrl = (string) data_get($att, 'url', '');
+            if ($rawUrl !== '' && preg_match('#^https?://#i', $rawUrl)) {
+                return $rawUrl;
             }
 
             if ($path !== '' && $disk !== '' && config("filesystems.disks.{$disk}")) {
@@ -237,25 +238,97 @@
                 }
             }
 
-            return !empty($att->url) ? (string) $att->url : ($path !== '' ? asset('storage/' . $path) : '');
+            return $rawUrl !== '' ? $rawUrl : ($path !== '' ? asset('storage/' . $path) : '');
         };
 
-        $parseSawAutoFlag = function ($att): bool {
+        // Kumpulkan kata kunci produk/vendor yang terpilih SAW
+        $sawSelectedKeywords = collect(data_get($procurement, 'saw_selected_keywords', []));
+
+        $sawCandidates = collect(
+            data_get($procurement, 'saw_recommended_items')
+            ?? data_get($procurement, 'saw_winners')
+            ?? data_get($procurement, 'recommended_items')
+            ?? data_get($procurement, 'winner_items')
+            ?? data_get($procurement, 'winner.items')
+            ?? data_get($procurement, 'winnerVendor.items')
+            ?? []
+        );
+
+        foreach ($sawCandidates as $cand) {
+            $title = strtolower(trim((string) (
+                data_get($cand, 'product_name')
+                ?? data_get($cand, 'item_name')
+                ?? data_get($cand, 'name')
+                ?? ''
+            )));
+            if ($title !== '') {
+                $sawSelectedKeywords->push($title);
+                foreach (preg_split('/[\s\/\-|(),]+/', $title) as $token) {
+                    $token = trim($token);
+                    if (mb_strlen($token) >= 4 && !in_array($token, ['meja', 'kerja', 'kantor', 'belajar', 'minimalis', 'printer', 'harga', 'satuan', 'terjual', 'rating'], true)) {
+                        $sawSelectedKeywords->push($token);
+                    }
+                }
+            }
+        }
+
+        foreach ([
+            data_get($procurement, 'winner.company_name'),
+            data_get($procurement, 'winner.vendor_name'),
+            data_get($procurement, 'winnerVendor.vendor_name'),
+        ] as $vName) {
+            $cleanVendor = strtolower(trim((string) $vName));
+            if ($cleanVendor !== '' && $cleanVendor !== 'shopee') {
+                $sawSelectedKeywords->push($cleanVendor);
+            }
+        }
+
+        $sawSelectedKeywords = $sawSelectedKeywords
+            ->map(fn ($k) => strtolower(trim((string) $k)))
+            ->filter(fn ($k) => mb_strlen($k) >= 3)
+            ->unique()
+            ->values();
+
+        $parseSawAutoFlag = function ($att) use ($sawSelectedKeywords): bool {
             if (!$att) {
                 return false;
             }
-            $rawName = (string) ($att->original_name ?? '');
+
+            foreach (['is_saw_selected', 'is_saw_winner', 'is_recommended', 'saw_selected', 'is_winner'] as $flagKey) {
+                $val = data_get($att, $flagKey);
+                if ($val === true || $val === 1 || $val === '1') {
+                    return true;
+                }
+            }
+
+            $rawName = (string) data_get($att, 'original_name', '');
             if (str_contains($rawName, '[SAW:OK]')) {
                 return true;
             }
             if (str_contains($rawName, '[SAW:NO]')) {
                 return false;
             }
+
+            $haystack = strtolower(trim(
+                $rawName . ' ' .
+                (string) data_get($att, 'file_path', '') . ' ' .
+                (string) data_get($att, 'caption', '') . ' ' .
+                (string) data_get($att, 'notes', '') . ' ' .
+                (string) data_get($att, 'vendor.company_name', '') . ' ' .
+                (string) data_get($att, 'vendor.vendor_name', '')
+            ));
+
+            foreach ($sawSelectedKeywords as $kw) {
+                if ($kw !== '' && str_contains($haystack, $kw)) {
+                    return true;
+                }
+            }
+
             return false;
         };
 
         $cleanAttachmentName = function ($att): string {
-            $rawName = (string) ($att->original_name ?? basename((string) ($att->file_path ?? '')));
+            $rawName = (string) (data_get($att, 'original_name') ?: basename((string) data_get($att, 'file_path', '')));
             return trim(str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', $rawName));
         };
 
