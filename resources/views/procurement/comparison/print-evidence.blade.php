@@ -25,6 +25,7 @@
             display: inline-flex;
             align-items: center;
             gap: 8px;
+            flex-wrap: wrap;
         }
         .btn-secondary {
             padding: 6px 10px;
@@ -241,90 +242,16 @@
             return $rawUrl !== '' ? $rawUrl : ($path !== '' ? asset('storage/' . $path) : '');
         };
 
-        // Kumpulkan kata kunci produk/vendor yang terpilih SAW
-        $sawSelectedKeywords = collect(data_get($procurement, 'saw_selected_keywords', []));
-
-        $sawCandidates = collect(
-            data_get($procurement, 'saw_recommended_items')
-            ?? data_get($procurement, 'saw_winners')
-            ?? data_get($procurement, 'recommended_items')
-            ?? data_get($procurement, 'winner_items')
-            ?? data_get($procurement, 'winner.items')
-            ?? data_get($procurement, 'winnerVendor.items')
-            ?? []
-        );
-
-        foreach ($sawCandidates as $cand) {
-            $title = strtolower(trim((string) (
-                data_get($cand, 'product_name')
-                ?? data_get($cand, 'item_name')
-                ?? data_get($cand, 'name')
-                ?? ''
-            )));
-            if ($title !== '') {
-                $sawSelectedKeywords->push($title);
-                foreach (preg_split('/[\s\/\-|(),]+/', $title) as $token) {
-                    $token = trim($token);
-                    if (mb_strlen($token) >= 4 && !in_array($token, ['meja', 'kerja', 'kantor', 'belajar', 'minimalis', 'printer', 'harga', 'satuan', 'terjual', 'rating'], true)) {
-                        $sawSelectedKeywords->push($token);
-                    }
-                }
-            }
-        }
-
-        foreach ([
-            data_get($procurement, 'winner.company_name'),
-            data_get($procurement, 'winner.vendor_name'),
-            data_get($procurement, 'winnerVendor.vendor_name'),
-        ] as $vName) {
-            $cleanVendor = strtolower(trim((string) $vName));
-            if ($cleanVendor !== '' && $cleanVendor !== 'shopee') {
-                $sawSelectedKeywords->push($cleanVendor);
-            }
-        }
-
-        $sawSelectedKeywords = $sawSelectedKeywords
-            ->map(fn ($k) => strtolower(trim((string) $k)))
-            ->filter(fn ($k) => mb_strlen($k) >= 3)
-            ->unique()
-            ->values();
-
-        $parseSawAutoFlag = function ($att) use ($sawSelectedKeywords): bool {
+        // Centang otomatis HANYA dari kolom is_saw_selected (tanpa tebakan kata kunci).
+        // Penanda lama [SAW:OK] di nama file tetap dihormati bila ada.
+        $parseSawAutoFlag = function ($att): bool {
             if (!$att) {
                 return false;
             }
-
-            foreach (['is_saw_selected', 'is_saw_winner', 'is_recommended', 'saw_selected', 'is_winner'] as $flagKey) {
-                $val = data_get($att, $flagKey);
-                if ($val === true || $val === 1 || $val === '1') {
-                    return true;
-                }
-            }
-
-            $rawName = (string) data_get($att, 'original_name', '');
-            if (str_contains($rawName, '[SAW:OK]')) {
+            if ((bool) data_get($att, 'is_saw_selected', false)) {
                 return true;
             }
-            if (str_contains($rawName, '[SAW:NO]')) {
-                return false;
-            }
-
-            $haystack = strtolower(trim(
-                $rawName . ' ' .
-                (string) data_get($att, 'file_path', '') . ' ' .
-                (string) data_get($att, 'caption', '') . ' ' .
-                (string) data_get($att, 'notes', '') . ' ' .
-                (string) data_get($att, 'vendor.company_name', '') . ' ' .
-                (string) data_get($att, 'vendor.vendor_name', '')
-            ));
-
-            foreach ($sawSelectedKeywords as $kw) {
-                if ($kw !== '' && str_contains($haystack, $kw)) {
-                    return true;
-                }
-            }
-
-            return false;
+            return str_contains((string) data_get($att, 'original_name', ''), '[SAW:OK]');
         };
 
         $cleanAttachmentName = function ($att): string {
@@ -386,7 +313,9 @@
             <strong>Dokumen Lampiran:</strong> Bukti Screenshot Harga Vendor (Tanda centang otomatis dari hasil seleksi SAW)
         </div>
         <div class="toolbar-actions">
-            <button type="button" onclick="clearSawMarks()" class="btn-secondary">Reset Centang Manual</button>
+            <button type="button" onclick="markAllSaw(true)" class="btn-secondary">Centang Semua</button>
+            <button type="button" onclick="markAllSaw(false)" class="btn-secondary">Kosongkan Semua</button>
+            <button type="button" onclick="clearSawMarks()" class="btn-secondary">Kembali ke Hasil SAW</button>
             <button type="button" onclick="window.print()" class="btn-print">
                 Cetak Lampiran Bukti Gambar
             </button>
@@ -507,6 +436,15 @@
                 const overrides = loadOverride();
                 const current = isSelected(box, overrides);
                 overrides[key] = !current;
+                saveOverride(overrides);
+                renderMarks();
+            };
+
+            window.markAllSaw = function (value) {
+                const overrides = {};
+                document.querySelectorAll('.evidence-box[data-att-key]').forEach((box) => {
+                    overrides[box.getAttribute('data-att-key')] = value;
+                });
                 saveOverride(overrides);
                 renderMarks();
             };

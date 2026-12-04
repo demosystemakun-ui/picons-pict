@@ -16,6 +16,13 @@ class ProcurementComparisonAttachment extends Model
         'disk',
         'original_name',
         'sort_order',
+         'saw_item_id',
+         'is_saw_selected',
+   ];
+
+protected $casts = [
+    'is_saw_selected' => 'boolean',
+
     ];
 
     public function procurementRequest(): BelongsTo
