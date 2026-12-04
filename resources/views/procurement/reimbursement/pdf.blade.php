@@ -11,7 +11,7 @@
         margin: 10mm 12mm 8mm 12mm;
     }
 
-    *, *::before, *::after { box-sizing: border-box; -webkit-box-sizing: border-box; }
+    * { box-sizing: border-box; }
 
     html, body {
         font-family: Calibri, Arial, Helvetica, sans-serif;
@@ -71,7 +71,6 @@
         max-width: 104px;
         width: auto;
         height: auto;
-        display: inline-block;
     }
     .kop-info-cell {
         text-align: center;
@@ -96,7 +95,6 @@
     /* ═══ LAMPIRAN PAGE BREAK & STYLING ═══ */
     .attachment-section {
         page-break-before: always;
-        break-before: page;
         width: 100%;
         margin-top: 24px;
     }
@@ -120,7 +118,6 @@
         border: 1px solid #000;
         margin-bottom: 16px;
         page-break-inside: avoid;
-        break-inside: avoid;
     }
     .attachment-card-title {
         background: #f3f4f6;
@@ -138,7 +135,6 @@
         max-height: 220mm;
         width: auto;
         height: auto;
-        display: inline-block;
     }
 
     @media print {
@@ -161,13 +157,20 @@
 
 <div class="sheet">
     @php
-    $mode = 'print';
+    $isPdfRender = !empty($isPdf) || (($mode ?? '') === 'pdf');
+    $mode = $isPdfRender ? 'pdf' : 'print';
+    $hasGd = extension_loaded('gd');
 
     $logoPath = public_path('logo/pict.png');
-    $logoMime = strtolower(pathinfo($logoPath, PATHINFO_EXTENSION)) === 'jpg' ? 'jpeg' : strtolower(pathinfo($logoPath, PATHINFO_EXTENSION));
-    $logoSrc = file_exists($logoPath)
-        ? 'data:image/' . ($logoMime ?: 'png') . ';base64,' . base64_encode(file_get_contents($logoPath))
-        : asset('logo/pict.png');
+    $logoSrc = null;
+    if (file_exists($logoPath)) {
+        // Di mode PDF, DomPDF butuh ekstensi GD untuk PNG
+        if (!$isPdfRender || $hasGd) {
+            $logoSrc = 'data:image/png;base64,' . base64_encode(file_get_contents($logoPath));
+        }
+    } elseif (!$isPdfRender) {
+        $logoSrc = asset('logo/pict.png');
+    }
 
     if (! function_exists('pr_final_checkbox')) {
         function pr_final_checkbox(bool $checked, string $mode = 'print', int $px = 16): string {
@@ -261,7 +264,9 @@
 <table class="kop-table">
     <tr>
         <td class="kop-logo-cell">
-            <img src="{{ $logoSrc }}" alt="PT Patimban International Car Terminal" class="kop-logo-img">
+            @if(!empty($logoSrc))
+                <img src="{{ $logoSrc }}" alt="PT Patimban International Car Terminal" class="kop-logo-img">
+            @endif
         </td>
         <td class="kop-info-cell">
             <div class="kop-company-name">PT PATIMBAN INTERNATIONAL CAR TERMINAL</div>
@@ -479,7 +484,7 @@
                         ?? $att['vendor']['vendor_name']
                         ?? $att['vendor_name']
                         ?? null;
-                    $imgSrc = $att['image_url'] ?? $att['data_uri'] ?? null;
+                    $imgSrc = $att['data_uri'] ?? (!$isPdfRender ? ($att['image_url'] ?? null) : null);
                 @endphp
 
                 <div class="attachment-card">
@@ -490,11 +495,11 @@
                         @endif
                     </div>
                     <div class="attachment-card-body">
-                        @if($imgSrc)
+                        @if(!empty($imgSrc) && (!$isPdfRender || $hasGd))
                             <img src="{{ $imgSrc }}" alt="Lampiran {{ $idx + 1 }}">
                         @else
-                            <div style="padding: 20px; color: #777; font-style: italic;">
-                                Gambar lampiran tidak dapat dimuat.
+                            <div style="padding: 16px; color: #555; font-style: italic;">
+                                Lampiran gambar tersedia pada versi cetak / halaman perbandingan.
                             </div>
                         @endif
                     </div>
@@ -504,6 +509,7 @@
     @endif
 </div>
 
+@if(!$isPdfRender)
 {{-- AUTO PRINT (TUNGGU SEMUA GAMBAR SELESAI DIMUAT) --}}
 <script>
     (function () {
@@ -547,6 +553,7 @@
         });
     })();
 </script>
+@endif
 
 </body>
 </html>

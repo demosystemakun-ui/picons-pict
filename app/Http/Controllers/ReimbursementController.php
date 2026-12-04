@@ -2,17 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Department;
 use App\Models\Reimbursement;
-use Barryvdh\DomPDF\Facade\Pdf;
+use App\Models\Signer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use App\Models\Department;
-use App\Models\Signer;
 
 class ReimbursementController extends Controller
 {
     /**
-     * Helper: Cek apakah user berhak mengakses reimbursement ini
+     * Helper: Cek apakah user berhak mengakses reimbursement ini.
      */
     private function authorizeAccess(Reimbursement $reimbursement)
     {
@@ -25,7 +24,7 @@ class ReimbursementController extends Controller
 
         // Admin Departemen: Hanya bisa akses departemennya sendiri
         if ($user->hasRole('Admin Departemen')) {
-            if ($reimbursement->department !== $user->department->name) {
+            if ($reimbursement->department !== optional($user->department)->name) {
                 abort(403, 'Anda tidak memiliki akses ke reimbursement departemen lain.');
             }
             return true;
@@ -46,24 +45,25 @@ class ReimbursementController extends Controller
 
         // Filter Berdasarkan Role
         if ($user->hasRole('Admin Departemen')) {
-            $query->where('department', $user->department->name);
+            $query->where('department', optional($user->department)->name);
         } elseif (!$user->hasRole('Super Admin') && !$user->hasRole('Admin Utama')) {
             $query->where('requested_by', $user->name);
         }
 
         $reimbursements = $query->paginate(15);
+
         return view('procurement.reimbursement.index', compact('reimbursements'));
     }
 
     public function create()
     {
         $user = auth()->user();
-        
+
         return view('procurement.reimbursement.create', array_merge(
             [
-                'number'        => Reimbursement::generateNumber(),
-                'userDeptName'  => $user->department->name ?? '',
-                'userName'      => $user->name,
+                'number'       => Reimbursement::generateNumber(),
+                'userDeptName' => optional($user->department)->name ?? '',
+                'userName'     => $user->name,
             ],
             $this->formData()
         ));
@@ -76,7 +76,7 @@ class ReimbursementController extends Controller
             'signerOptions' => Signer::where('is_active', true)->orderBy('name')->get()->groupBy('slot'),
         ];
     }
-    
+
     public function store(Request $request)
     {
         $data = $this->validated($request);
@@ -84,12 +84,13 @@ class ReimbursementController extends Controller
         $reimbursement = DB::transaction(function () use ($data) {
             $items = $data['items'];
             unset($data['items']);
-            
+
             // Set status default ke pending saat dibuat
-            $data['status'] = 'pending'; 
-            
+            $data['status'] = 'pending';
+
             $r = Reimbursement::create($data);
             $r->items()->createMany(array_values($items));
+
             return $r;
         });
 
@@ -100,8 +101,9 @@ class ReimbursementController extends Controller
     public function show(Reimbursement $reimbursement)
     {
         $this->authorizeAccess($reimbursement);
-        
+
         $reimbursement->load('items');
+
         return view('procurement.reimbursement.show', compact('reimbursement'));
     }
 
@@ -115,6 +117,7 @@ class ReimbursementController extends Controller
         }
 
         $reimbursement->load('items');
+
         return view('procurement.reimbursement.edit', array_merge(
             compact('reimbursement'),
             $this->formData()
@@ -134,6 +137,7 @@ class ReimbursementController extends Controller
         DB::transaction(function () use ($data, $reimbursement) {
             $items = $data['items'];
             unset($data['items']);
+
             $reimbursement->update($data);
             $reimbursement->items()->delete();
             $reimbursement->items()->createMany(array_values($items));
@@ -152,11 +156,12 @@ class ReimbursementController extends Controller
         }
 
         $reimbursement->delete();
+
         return redirect()->route('reimbursement.index')->with('success', 'Form reimbursement dihapus.');
     }
 
     /**
-     * FITUR APPROVE: Admin Input Nomor Surat & Validasi
+     * FITUR APPROVE: Admin Input Nomor Surat & Validasi.
      */
     public function approve(Request $request, Reimbursement $reimbursement)
     {
@@ -168,7 +173,7 @@ class ReimbursementController extends Controller
         }
 
         // Admin Departemen hanya bisa approve departemennya sendiri
-        if ($user->hasRole('Admin Departemen') && $reimbursement->department !== $user->department->name) {
+        if ($user->hasRole('Admin Departemen') && $reimbursement->department !== optional($user->department)->name) {
             abort(403, 'Anda hanya bisa menyetujui reimbursement departemen Anda sendiri.');
         }
 
@@ -199,18 +204,13 @@ class ReimbursementController extends Controller
         $this->authorizeAccess($reimbursement);
 
         $reimbursement->load('items');
+
         return view('procurement.reimbursement.print', compact('reimbursement'));
     }
 
     public function pdf(Reimbursement $reimbursement)
     {
-        $this->authorizeAccess($reimbursement);
-
-        $reimbursement->load('items');
-
-        return Pdf::loadView('procurement.reimbursement.pdf', compact('reimbursement'))
-            ->setPaper('a4', 'portrait')
-            ->stream('Reimbursement-' . str_replace('/', '-', $reimbursement->number) . '.pdf');
+        return $this->print($reimbursement);
     }
 
     private function validated(Request $request, $ignoreId = null): array
@@ -232,15 +232,15 @@ class ReimbursementController extends Controller
             'signers'         => 'nullable|array',
             'signers.*.name'  => 'nullable|string|max:150',
             'signers.*.title' => 'nullable|string|max:150',
-            'items'                => 'required|array|min:1',
-            'items.*.date_from'    => 'nullable|date',
-            'items.*.date_to'      => 'nullable|date|after_or_equal:items.*.date_from',
-            'items.*.description'  => 'required|string|max:255',
-            'items.*.receipt_no'   => 'nullable|string|max:100',
-            'items.*.purpose'      => 'nullable|string|max:255',
-            'items.*.qty'          => 'required|integer|min:1',
-            'items.*.unit'         => 'required|string|max:30',
-            'items.*.price'        => 'required|integer|min:0',
+            'items'               => 'required|array|min:1',
+            'items.*.date_from'   => 'nullable|date',
+            'items.*.date_to'     => 'nullable|date|after_or_equal:items.*.date_from',
+            'items.*.description' => 'required|string|max:255',
+            'items.*.receipt_no'  => 'nullable|string|max:100',
+            'items.*.purpose'     => 'nullable|string|max:255',
+            'items.*.qty'         => 'required|integer|min:1',
+            'items.*.unit'        => 'required|string|max:30',
+            'items.*.price'       => 'required|integer|min:0',
         ]);
     }
 }
