@@ -21,6 +21,7 @@ use App\Http\Controllers\UserController;
 use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\CashAdvanceController;
 use App\Http\Controllers\LiquidationController;
+use App\Http\Controllers\ProfileController;
 
 /* ═══════════════════════════════════════════════════════════════════
    AUTHENTICATION
@@ -60,6 +61,11 @@ Route::middleware(['auth'])->group(function () {
         Route::resource('users', UserController::class)->except(['show']);
     });
 
+    Route::middleware('auth')->group(function () {
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::put('/profile', [ProfileController::class, 'update']);
+});
     /* ─────────────────────────────────────────────
        CASH ADVANCE
     ───────────────────────────────────────────── */

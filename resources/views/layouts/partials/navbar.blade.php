@@ -122,7 +122,7 @@
                             <p class="text-xs text-gray-500">Signed in as</p>
                             <p class="text-sm font-semibold text-gray-900 truncate">{{ auth()->user()->email ?? '' }}</p>
                         </div>
-                        <a href="#" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">Profile</a>
+                        <a href="{{ route('profile.edit') }}" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">Profile</a>
                         <form method="POST" action="{{ route('logout') }}">
                             @csrf
                             <button type="submit"
