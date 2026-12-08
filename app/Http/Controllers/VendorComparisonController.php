@@ -528,6 +528,128 @@ class VendorComparisonController extends Controller
     }
 
     /**
+     * Admin menyetujui sekaligus 6 tanda tangan Final PR dan memvalidasi Final PR.
+     * Route: PATCH /procurement/{procurementRequest}/approve-all-final-signatures
+     */
+    public function approveAllFinalSignatures(ProcurementRequest $procurementRequest)
+    {
+        if (!auth()->user()?->hasAnyRole(['Super Admin', 'Admin'])) {
+            abort(403, 'Only Admin can approve all final signatures.');
+        }
+
+        $procurement = $procurementRequest;
+
+        if (!$procurement->exists) {
+            abort(404, 'PR tidak ditemukan.');
+        }
+
+        $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
+
+        DB::beginTransaction();
+        try {
+            $comparison = $this->findFinalComparison($procurement);
+
+            if (!$comparison) {
+                $winner = $procurement->winnerVendor()->first();
+                if (!$winner) {
+                    $this->autoPickWinner($procurement);
+                    $winner = $procurement->winnerVendor()->first();
+                }
+
+                if (!$winner) {
+                    DB::rollBack();
+                    return back()->with('error', 'Belum ada Vendor Pemenang yang valid untuk membuat Final PR.');
+                }
+
+                $comparison = ProcurementComparison::create([
+                    'procurement_request_id' => $procurement->id,
+                    'vendor_name'            => $winner->vendor_name,
+                    'total_price'            => $winner->total_price,
+                    'status'                 => 'pending_review_final',
+                    'is_selected'            => 1,
+                    'final_number'           => $this->generateFinalNumber($procurement),
+                ]);
+            }
+
+            $finalNumber = trim((string) ($comparison->final_number ?: $this->generateFinalNumber($procurement)));
+            $approverName = auth()->user()?->name ?: 'Approved';
+            $nowTimestamp = now();
+
+            $comparisonUpdate = [
+                'status'       => 'final_approved',
+                'final_number' => $finalNumber,
+                'is_selected'  => 1,
+            ];
+
+            $sixSigners = [
+                'ops_mgr'        => ['status' => 'ops_mgr_signed_at', 'by' => 'ops_mgr_signed_by'],
+                'fem_mgr'        => ['status' => 'fem_mgr_signed_at', 'by' => 'fem_mgr_signed_by'],
+                'coo'            => ['status' => 'coo_signed_at', 'by' => 'coo_signed_by'],
+                'accounting_mgr' => ['status' => 'accounting_mgr_signed_at', 'by' => 'accounting_mgr_signed_by'],
+                'cfo'            => ['status' => 'cfo_signed_at', 'by' => 'cfo_signed_by'],
+                'ceo'            => ['status' => 'ceo_signed_at', 'by' => 'ceo_signed_by'],
+            ];
+
+            foreach ($sixSigners as $key => $cols) {
+                foreach ([$key . '_status', $key . '_approval_status', $key . '_sign_status'] as $statusCol) {
+                    if (Schema::hasColumn('procurement_comparisons', $statusCol)) {
+                        $comparisonUpdate[$statusCol] = 'approved';
+                    }
+                }
+                foreach ([$cols['status'], $key . '_approved_at', $key . '_signed_at'] as $atCol) {
+                    if (Schema::hasColumn('procurement_comparisons', $atCol)) {
+                        $comparisonUpdate[$atCol] = $nowTimestamp;
+                    }
+                }
+                foreach ([$cols['by'], $key . '_approved_by', $key . '_signed_by'] as $byCol) {
+                    if (Schema::hasColumn('procurement_comparisons', $byCol)) {
+                        $comparisonUpdate[$byCol] = $approverName;
+                    }
+                }
+            }
+
+            ProcurementComparison::where('procurement_request_id', $procurement->id)
+                ->where('id', '!=', $comparison->id)
+                ->update(['is_selected' => 0]);
+
+            $comparison->update($comparisonUpdate);
+
+            $procurementUpdate = [
+                'status'       => 'processed',
+                'review_notes' => 'All 6 Final PR signatures approved by ' . $approverName . '. Final Number: ' . $finalNumber,
+            ];
+
+            foreach ($sixSigners as $key => $cols) {
+                foreach ([$key . '_status', $key . '_approval_status'] as $statusCol) {
+                    if (Schema::hasColumn('procurement_requests', $statusCol)) {
+                        $procurementUpdate[$statusCol] = 'approved';
+                    }
+                }
+                foreach ([$cols['status'], $key . '_approved_at', $key . '_signed_at'] as $atCol) {
+                    if (Schema::hasColumn('procurement_requests', $atCol)) {
+                        $procurementUpdate[$atCol] = $nowTimestamp;
+                    }
+                }
+            }
+
+            $procurement->update($procurementUpdate);
+
+            DB::commit();
+        } catch (Throwable $e) {
+            DB::rollBack();
+            Log::error('Approve All Final Signatures Error: ' . $e->getMessage(), [
+                'procurement_id' => $procurement->id,
+            ]);
+
+            return back()->with('error', 'Gagal menyetujui 6 tanda tangan Final PR: ' . $e->getMessage());
+        }
+
+        $this->notifyUserFinalApproved($procurement, $comparison->fresh());
+
+        return back()->with('success', 'Seluruh 6 tanda tangan Final PR berhasil disetujui dan divalidasi (' . $finalNumber . ').');
+    }
+
+    /**
      * Admin menyetujui format PR Final.
      * Route: PATCH /procurement/{procurementRequest}/approve-final-format
      */
@@ -545,11 +667,9 @@ class VendorComparisonController extends Controller
         try {
             $comparison = $this->findFinalComparison($procurement);
 
-            // Data final belum ada: buat otomatis dari vendor pemenang
             if (!$comparison) {
                 $winner = $procurement->winnerVendor()->first();
 
-                // Belum ada is_winner: hitung ulang pemenang dulu
                 if (!$winner) {
                     $this->autoPickWinner($procurement);
                     $winner = $procurement->winnerVendor()->first();
@@ -570,7 +690,6 @@ class VendorComparisonController extends Controller
                 ]);
             }
 
-            // Cek status SEBELUM mengubah apa pun
             if (!in_array($comparison->status, ['pending_review_final', 'revision'], true)) {
                 DB::rollBack();
                 return back()->with('error', 'Format tidak bisa disetujui. Status saat ini: "' . ($comparison->status ?? 'unknown') . '".');
@@ -606,7 +725,6 @@ class VendorComparisonController extends Controller
             return back()->with('error', 'Gagal menyetujui format PR Final: ' . $e->getMessage());
         }
 
-        // Notifikasi di luar transaksi supaya kegagalan WA tidak membatalkan data
         $this->notifyUserFormatApproved($procurement, $comparison->fresh());
 
         return back()->with('success', 'Format PR Final disetujui. Silakan cetak dan minta TTD Manajer.');
@@ -1217,7 +1335,7 @@ class VendorComparisonController extends Controller
         }
     }
 
-   private function syncAttachmentsWithSawWinners(ProcurementRequest $procurement): void
+    private function syncAttachmentsWithSawWinners(ProcurementRequest $procurement): void
     {
         if (!Schema::hasTable('procurement_comparison_attachments')) {
             return;
