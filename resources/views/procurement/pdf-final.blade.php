@@ -187,6 +187,12 @@
         $vendorRows = collect([collect()]);
     }
 
+    // ── TAMBAHAN LOGIKA: Cek apakah Final PR sudah di-validasi TTD lengkap ──
+    $isFinalApproved = false;
+    if (isset($p['finalComparison']) && !empty($p['finalComparison']['status'])) {
+        $isFinalApproved = $p['finalComparison']['status'] === 'final_approved';
+    }
+
     $topSignatures    = $p['signatures'] ?? [];
     $bottomSignatures = $p['bottom_signatures'] ?? [];
 
@@ -476,7 +482,8 @@
                         <tr>
                             <td class="sig-space">
                                 {{ $sig['name'] ?? '' }}
-                                @if(!empty($sig['approved']) && empty($isDraft))
+                                {{-- UBAH DISINI: Tambahkan && $isFinalApproved --}}
+                                @if(!empty($sig['approved']) && empty($isDraft) && $isFinalApproved)
                                     <div class="sig-ok">[ APPROVED ]</div>
                                 @endif
                             </td>
@@ -533,7 +540,8 @@
             @foreach($bottomSignatures as $sig)
                 <td class="sig-box-body" style="width: 20%;">
                     {{ $sig['name'] ?? '' }}
-                    @if(!empty($sig['approved']) && empty($isDraft))
+                    {{-- UBAH DISINI: Tambahkan && $isFinalApproved --}}
+                    @if(!empty($sig['approved']) && empty($isDraft) && $isFinalApproved)
                         <div class="sig-ok">[ APPROVED ]</div>
                     @endif
                 </td>
