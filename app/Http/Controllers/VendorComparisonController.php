@@ -527,13 +527,26 @@ class VendorComparisonController extends Controller
         return back()->with('success', 'Nomor Final PR berhasil diperbarui menjadi ' . $fullNumber);
     }
 
-    public function approveFinalFormat(ProcurementRequest $procurement)
+       public function approveFinalFormat(ProcurementRequest $procurement)
     {
         $comparison = $this->findFinalComparison($procurement);
 
+        // --- TAMBAHAN KODE: AUTO-CREATE JIKA DATA TIDAK DITEMUKAN ---
         if (!$comparison) {
-            return back()->with('error', 'Data Final PR tidak ditemukan.');
+            if ($procurement->winnerVendor) {
+                $comparison = ProcurementComparison::create([
+                    'procurement_request_id' => $procurement->id,
+                    'vendor_name'            => $procurement->winnerVendor->vendor_name,
+                    'total_price'            => $procurement->winnerVendor->total_price,
+                    'status'                 => 'pending_review_final',
+                    'is_selected'            => 1,
+                    'final_number'           => $this->generateFinalNumber($procurement),
+                ]);
+            } else {
+                return back()->with('error', 'Data Final PR tidak ditemukan dan belum ada Vendor Pemenang. Silakan pilih Vendor terlebih dahulu.');
+            }
         }
+        // ------------------------------------------------------------
 
         $resolvedFinalNumber = trim((string) $comparison->final_number);
 
@@ -568,7 +581,7 @@ class VendorComparisonController extends Controller
 
         return back()->with('error', 'Gagal Approve. Status saat ini: "' . ($comparison->status ?? 'unknown') . '".');
     }
-
+    
     private function notifyUserFormatApproved(ProcurementRequest $procurement, $comparison): void
     {
         try {
