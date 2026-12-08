@@ -52,7 +52,10 @@ class ProcurementRequest extends Model
         'is_fem_approved',
         'is_coo_approved',
 
-        // ── TAMBAHAN KOLOM FINAL APPROVAL ──
+        // ── TTD TAHAP FINAL PR (6 TTD: 3 ATAS FINAL + 3 BAWAH) ──
+        'is_final_ops_approved',
+        'is_final_fem_approved',
+        'is_final_coo_approved',
         'is_accounting_approved',
         'is_cfo_approved',
         'is_ceo_approved',
@@ -64,14 +67,17 @@ class ProcurementRequest extends Model
     ];
 
     protected $casts = [
-        'date'              => 'datetime',
-        'request_date'      => 'date',
-        'is_new_order'      => 'boolean',
-        'is_repeat_order'   => 'boolean',
-        'is_goods'          => 'boolean',
-        'is_services'       => 'boolean',
-        
-        // ── TAMBAHAN CASTS FINAL APPROVAL ──
+        'date'                   => 'datetime',
+        'request_date'           => 'date',
+        'is_new_order'           => 'boolean',
+        'is_repeat_order'        => 'boolean',
+        'is_goods'               => 'boolean',
+        'is_services'            => 'boolean',
+
+        // ── CASTS TTD TAHAP FINAL PR ──
+        'is_final_ops_approved'  => 'boolean',
+        'is_final_fem_approved'  => 'boolean',
+        'is_final_coo_approved'  => 'boolean',
         'is_accounting_approved' => 'boolean',
         'is_cfo_approved'        => 'boolean',
         'is_ceo_approved'        => 'boolean',
@@ -111,7 +117,7 @@ class ProcurementRequest extends Model
                     ->whereNotNull('final_number');
     }
 
-    public function user() 
+    public function user()
     {
         return $this->belongsTo(\App\Models\User::class, 'user_id');
     }

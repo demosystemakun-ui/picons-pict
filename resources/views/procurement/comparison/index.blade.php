@@ -768,6 +768,22 @@
                 </div>
 
                 <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 w-full lg:w-auto justify-end">
+                    @if($isAdmin && ($isPendingFinalReview || $isPendingFinalSign || $isFinalApproved))
+                        <button type="button"
+                                data-confirm-url="{{ route('procurement.approve-all-final-signatures', $procurement) }}"
+                                data-modal-title="Approve Final (6 TTD)"
+                                data-modal-message="Setujui dan isi ke-6 tanda tangan Final PR (Ops. MGR, FEM. MGR, COO, Accounting MGR, CFO, dan CEO) sekarang?"
+                                data-modal-btn="Approve 6 TTD"
+                                data-modal-theme="emerald"
+                                onclick="openComparisonConfirmModal(this.dataset)"
+                                class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 shadow-sm transition">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                            Approve Final (6 TTD)
+                        </button>
+                    @endif
+
                     @if($isPendingFinalReview)
                         @if($isAdmin)
                             <form id="reviewFinalNumberForm" action="{{ route('procurement.comparisons.update-final-number', $procurement) }}" method="POST" class="flex flex-wrap items-center gap-2">

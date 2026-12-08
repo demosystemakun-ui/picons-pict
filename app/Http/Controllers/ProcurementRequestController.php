@@ -623,15 +623,15 @@ class ProcurementRequestController extends Controller
         $procurement['reason_choose_vendor'] = $this->generateReasonText($procurementRequest);
 
         $procurement['signatures'] = [
-            ['role' => 'Ops. MGR', 'name' => $procurementRequest->ops_manager_name, 'approved' => (bool) $procurementRequest->is_ops_approved],
-            ['role' => 'FEM. MGR', 'name' => $procurementRequest->fem_manager_name, 'approved' => (bool) $procurementRequest->is_fem_approved],
-            ['role' => 'COO',      'name' => $procurementRequest->coo_name,         'approved' => (bool) $procurementRequest->is_coo_approved],
+            ['role' => 'Ops. MGR', 'name' => $procurementRequest->ops_manager_name, 'approved' => (bool) $procurementRequest->is_final_ops_approved],
+            ['role' => 'FEM. MGR', 'name' => $procurementRequest->fem_manager_name, 'approved' => (bool) $procurementRequest->is_final_fem_approved],
+            ['role' => 'COO',      'name' => $procurementRequest->coo_name,         'approved' => (bool) $procurementRequest->is_final_coo_approved],
         ];
 
         $procurement['bottom_signatures'] = [
-            ['role' => 'Accounting MGR', 'name' => $final?->accounting_mgr_name, 'approved' => (bool) $final?->is_accounting_approved],
-            ['role' => 'CFO',            'name' => $final?->cfo_name,            'approved' => (bool) $final?->is_cfo_approved],
-            ['role' => 'CEO',            'name' => $final?->ceo_name,            'approved' => (bool) $final?->is_ceo_approved],
+            ['role' => 'Accounting MGR', 'name' => $final?->accounting_mgr_name, 'approved' => (bool) $procurementRequest->is_accounting_approved],
+            ['role' => 'CFO',            'name' => $final?->cfo_name,            'approved' => (bool) $procurementRequest->is_cfo_approved],
+            ['role' => 'CEO',            'name' => $final?->ceo_name,            'approved' => (bool) $procurementRequest->is_ceo_approved],
         ];
 
         return $procurement;
@@ -821,6 +821,38 @@ class ProcurementRequestController extends Controller
             'is_pic_approved' => true, 'is_ops_approved' => true, 'is_fem_approved' => true, 'is_coo_approved' => true,
         ]);
         return back()->with('success', 'Semua TTD berhasil divalidasi. Silakan lanjut ke Vendor Comparison untuk memilih pemenang.');
+    }
+
+    public function approveAllFinalSignatures(Request $request, ProcurementRequest $procurementRequest)
+    {
+        if (!auth()->user()?->hasAnyRole(['Super Admin', 'Admin'])) {
+            abort(403, 'Only Admin can approve all final signatures.');
+        }
+
+        DB::beginTransaction();
+        try {
+            $procurementRequest->update([
+                'is_final_ops_approved'  => true,
+                'is_final_fem_approved'  => true,
+                'is_final_coo_approved'  => true,
+                'is_accounting_approved' => true,
+                'is_cfo_approved'        => true,
+                'is_ceo_approved'        => true,
+            ]);
+
+            $comparison = $this->resolveFinalComparisonRecord($procurementRequest);
+            if ($comparison && $comparison->status === 'pending_review_final' && !empty($comparison->final_number)) {
+                $comparison->update(['status' => 'pending_final_sign']);
+            }
+
+            DB::commit();
+
+            return back()->with('success', 'Seluruh 6 TTD Final PR (Ops. MGR, FEM. MGR, COO, Accounting MGR, CFO, CEO) berhasil di-approve.');
+        } catch (Throwable $e) {
+            DB::rollBack();
+            Log::error('Approve All Final Signatures Error: ' . $e->getMessage());
+            return back()->with('error', 'Gagal meng-approve 6 TTD Final PR: ' . $e->getMessage());
+        }
     }
 
     public function updateStatus(Request $request, ProcurementRequest $procurementRequest)
