@@ -527,61 +527,91 @@ class VendorComparisonController extends Controller
         return back()->with('success', 'Nomor Final PR berhasil diperbarui menjadi ' . $fullNumber);
     }
 
-       public function approveFinalFormat(ProcurementRequest $procurement)
+    /**
+     * Admin menyetujui format PR Final.
+     * Route: PATCH /procurement/{procurementRequest}/approve-final-format
+     */
+    public function approveFinalFormat(ProcurementRequest $procurementRequest)
     {
-        $comparison = $this->findFinalComparison($procurement);
+        $procurement = $procurementRequest;
 
-        // --- TAMBAHAN KODE: AUTO-CREATE JIKA DATA TIDAK DITEMUKAN ---
-        if (!$comparison) {
-            if ($procurement->winnerVendor) {
+        if (!$procurement->exists) {
+            abort(404, 'PR tidak ditemukan.');
+        }
+
+        $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
+
+        DB::beginTransaction();
+        try {
+            $comparison = $this->findFinalComparison($procurement);
+
+            // Data final belum ada: buat otomatis dari vendor pemenang
+            if (!$comparison) {
+                $winner = $procurement->winnerVendor()->first();
+
+                // Belum ada is_winner: hitung ulang pemenang dulu
+                if (!$winner) {
+                    $this->autoPickWinner($procurement);
+                    $winner = $procurement->winnerVendor()->first();
+                }
+
+                if (!$winner) {
+                    DB::rollBack();
+                    return back()->with('error', 'Belum ada Vendor Pemenang yang valid. Pastikan item vendor sesuai dengan item PR, lalu pilih vendor terlebih dahulu.');
+                }
+
                 $comparison = ProcurementComparison::create([
                     'procurement_request_id' => $procurement->id,
-                    'vendor_name'            => $procurement->winnerVendor->vendor_name,
-                    'total_price'            => $procurement->winnerVendor->total_price,
+                    'vendor_name'            => $winner->vendor_name,
+                    'total_price'            => $winner->total_price,
                     'status'                 => 'pending_review_final',
                     'is_selected'            => 1,
                     'final_number'           => $this->generateFinalNumber($procurement),
                 ]);
-            } else {
-                return back()->with('error', 'Data Final PR tidak ditemukan dan belum ada Vendor Pemenang. Silakan pilih Vendor terlebih dahulu.');
             }
-        }
-        // ------------------------------------------------------------
 
-        $resolvedFinalNumber = trim((string) $comparison->final_number);
+            // Cek status SEBELUM mengubah apa pun
+            if (!in_array($comparison->status, ['pending_review_final', 'revision'], true)) {
+                DB::rollBack();
+                return back()->with('error', 'Format tidak bisa disetujui. Status saat ini: "' . ($comparison->status ?? 'unknown') . '".');
+            }
 
-        if ($resolvedFinalNumber === '') {
-            $resolvedFinalNumber = $this->generateFinalNumber($procurement);
-        }
+            $resolvedFinalNumber = trim((string) $comparison->final_number);
+            if ($resolvedFinalNumber === '') {
+                $resolvedFinalNumber = $this->generateFinalNumber($procurement);
+            }
 
-        ProcurementComparison::where('procurement_request_id', $procurement->id)
-            ->where('id', '!=', $comparison->id)
-            ->update(['is_selected' => 0]);
+            ProcurementComparison::where('procurement_request_id', $procurement->id)
+                ->where('id', '!=', $comparison->id)
+                ->update(['is_selected' => 0]);
 
-        $updateData = [
-            'final_number' => $resolvedFinalNumber,
-            'is_selected'  => 1,
-        ];
-
-        if (in_array($comparison->status, ['pending_review_final', 'revision'], true)) {
-            $updateData['status'] = 'pending_final_sign';
-            $comparison->update($updateData);
+            $comparison->update([
+                'final_number' => $resolvedFinalNumber,
+                'is_selected'  => 1,
+                'status'       => 'pending_final_sign',
+            ]);
 
             $procurement->update([
                 'status'       => 'processed',
                 'review_notes' => null,
             ]);
 
-            $this->notifyUserFormatApproved($procurement, $comparison->fresh());
+            DB::commit();
+        } catch (Throwable $e) {
+            DB::rollBack();
+            Log::error('Approve Final Format Error: ' . $e->getMessage(), [
+                'procurement_id' => $procurement->id,
+            ]);
 
-            return back()->with('success', 'Format PR Final disetujui. Silakan cetak dan minta TTD Manajer.');
+            return back()->with('error', 'Gagal menyetujui format PR Final: ' . $e->getMessage());
         }
 
-        $comparison->update($updateData);
+        // Notifikasi di luar transaksi supaya kegagalan WA tidak membatalkan data
+        $this->notifyUserFormatApproved($procurement, $comparison->fresh());
 
-        return back()->with('error', 'Gagal Approve. Status saat ini: "' . ($comparison->status ?? 'unknown') . '".');
+        return back()->with('success', 'Format PR Final disetujui. Silakan cetak dan minta TTD Manajer.');
     }
-    
+
     private function notifyUserFormatApproved(ProcurementRequest $procurement, $comparison): void
     {
         try {
@@ -610,25 +640,91 @@ class VendorComparisonController extends Controller
         }
     }
 
-    public function validateFinalSignature(Request $request, ProcurementRequest $procurement)
+    /**
+     * Admin memvalidasi TTD PR Final (setelah dokumen fisik ditandatangani).
+     * Route: PATCH /procurement/{procurementRequest}/validate-final-signature
+     */
+    public function validateFinalSignature(Request $request, ProcurementRequest $procurementRequest)
     {
+        $procurement = $procurementRequest;
+
+        if (!$procurement->exists) {
+            abort(404, 'PR tidak ditemukan.');
+        }
+
+        $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
+
+        $request->validate([
+            'final_number' => [
+                'nullable',
+                'string',
+                'max:100',
+                function ($attribute, $value, $fail) use ($procurement) {
+                    $value = trim((string) $value);
+                    if ($value === '') {
+                        return;
+                    }
+
+                    $existsInFinal = ProcurementComparison::where('final_number', $value)
+                        ->where('procurement_request_id', '!=', $procurement->id)
+                        ->exists();
+
+                    $existsInNo = ProcurementRequest::where('no', $value)
+                        ->where('id', '!=', $procurement->id)
+                        ->exists();
+
+                    if ($existsInFinal || $existsInNo) {
+                        $fail('Nomor Final PR ini sudah digunakan.');
+                    }
+                },
+            ],
+        ]);
+
         $comparison = $this->findFinalComparison($procurement);
 
         if (!$comparison || $comparison->status !== 'pending_final_sign') {
-            return back()->with('error', 'Status tidak valid untuk validasi TTD Final.');
+            return back()->with('error', 'PR Final hanya bisa divalidasi setelah Format Review disetujui.');
         }
 
-        $finalNumber = trim((string) ($request->input('final_number') ?: $comparison->final_number ?: $this->generateFinalNumber($procurement)));
+        if (!$procurement->winnerVendor()->exists()) {
+            return back()->with('error', 'Belum ada Vendor Pemenang. Silakan pilih vendor terlebih dahulu.');
+        }
 
-        $comparison->update([
-            'status'       => 'final_approved',
-            'final_number' => $finalNumber,
-            'is_selected'  => 1,
-        ]);
+        $finalNumber = trim((string) (
+            $request->input('final_number')
+            ?: $comparison->final_number
+            ?: $this->generateFinalNumber($procurement)
+        ));
 
-        $this->notifyUserFinalApproved($procurement, $comparison);
+        DB::beginTransaction();
+        try {
+            ProcurementComparison::where('procurement_request_id', $procurement->id)
+                ->where('id', '!=', $comparison->id)
+                ->update(['is_selected' => 0]);
 
-        return back()->with('success', 'TTD Final berhasil divalidasi. Anda sekarang bisa membuat PO.');
+            $comparison->update([
+                'status'       => 'final_approved',
+                'final_number' => $finalNumber,
+                'is_selected'  => 1,
+            ]);
+
+            $procurement->update([
+                'review_notes' => 'PR Final signed by Manager. Final Number: ' . $finalNumber,
+            ]);
+
+            DB::commit();
+        } catch (Throwable $e) {
+            DB::rollBack();
+            Log::error('Validate Final Signature Error: ' . $e->getMessage(), [
+                'procurement_id' => $procurement->id,
+            ]);
+
+            return back()->with('error', 'Gagal memvalidasi TTD Final: ' . $e->getMessage());
+        }
+
+        $this->notifyUserFinalApproved($procurement, $comparison->fresh());
+
+        return back()->with('success', 'TTD Final berhasil divalidasi dengan nomor ' . $finalNumber . '. Anda sekarang bisa membuat PO.');
     }
 
     private function notifyUserFinalApproved(ProcurementRequest $procurement, $comparison): void
