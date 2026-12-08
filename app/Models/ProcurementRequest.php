@@ -52,6 +52,11 @@ class ProcurementRequest extends Model
         'is_fem_approved',
         'is_coo_approved',
 
+        // ── TAMBAHAN KOLOM FINAL APPROVAL ──
+        'is_accounting_approved',
+        'is_cfo_approved',
+        'is_ceo_approved',
+
         'status',
         'procurement_method',
         'review_notes',
@@ -65,6 +70,11 @@ class ProcurementRequest extends Model
         'is_repeat_order'   => 'boolean',
         'is_goods'          => 'boolean',
         'is_services'       => 'boolean',
+        
+        // ── TAMBAHAN CASTS FINAL APPROVAL ──
+        'is_accounting_approved' => 'boolean',
+        'is_cfo_approved'        => 'boolean',
+        'is_ceo_approved'        => 'boolean',
     ];
 
     /* ═══════════════════════════════════════════════════════════════
@@ -77,9 +87,9 @@ class ProcurementRequest extends Model
     }
 
     public function attachments()
-{
-    return $this->hasMany(ProcurementComparisonAttachment::class)->orderBy('sort_order');
-}
+    {
+        return $this->hasMany(ProcurementComparisonAttachment::class)->orderBy('sort_order');
+    }
 
     public function vendors()
     {
