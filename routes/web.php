@@ -213,6 +213,10 @@ Route::middleware(['auth'])->group(function () {
         Route::patch('/{procurementRequest}/approve-all-signatures', [ProcurementRequestController::class, 'approveAllSignatures'])
             ->name('approve-all-signatures');
 
+        Route::patch('/{procurementRequest}/approve-all-final-signatures', [VendorComparisonController::class, 'approveAllFinalSignatures'])
+            ->name('approve-all-final-signatures')
+            ->middleware('role:Super Admin|Admin');
+
         Route::patch('/{procurementRequest}/validate-signature', [ProcurementRequestController::class, 'validateSignature'])
             ->name('validate-signature')
             ->middleware('role:Super Admin|Admin');
