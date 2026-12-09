@@ -5,7 +5,11 @@
 <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
 <title>Procurement Request Form (Final) — {{ $procurement['no'] ?? '' }}</title>
 <style>
-    @page { margin: 0; }
+    @page {
+        size: A4 portrait;
+        margin: 0;
+    }
+
     * { box-sizing: border-box; -webkit-box-sizing: border-box; }
 
     body {
@@ -52,274 +56,274 @@
 
 <div class="sheet">
     @php
-    $mode = 'pdf';
+        $mode = 'pdf';
 
-    if (! function_exists('pr_final_checkbox')) {
-        function pr_final_checkbox(bool $checked, string $mode = 'print', int $px = 16): string {
-            if ($mode === 'pdf' && function_exists('imagecreatetruecolor')) {
-                $size  = 20;
-                $img   = imagecreatetruecolor($size, $size);
-                $white = imagecolorallocate($img, 255, 255, 255);
-                $black = imagecolorallocate($img, 0, 0, 0);
+        if (! function_exists('pr_final_checkbox')) {
+            function pr_final_checkbox(bool $checked, string $mode = 'print', int $px = 16): string {
+                if ($mode === 'pdf' && function_exists('imagecreatetruecolor')) {
+                    $size  = 20;
+                    $img   = imagecreatetruecolor($size, $size);
+                    $white = imagecolorallocate($img, 255, 255, 255);
+                    $black = imagecolorallocate($img, 0, 0, 0);
 
-                imagefill($img, 0, 0, $white);
-                imagesetthickness($img, 2);
-                imagerectangle($img, 1, 1, $size - 2, $size - 2, $black);
+                    imagefill($img, 0, 0, $white);
+                    imagesetthickness($img, 2);
+                    imagerectangle($img, 1, 1, $size - 2, $size - 2, $black);
 
-                if ($checked) {
-                    imagesetthickness($img, 3);
-                    imageline($img, 5, 10, 8, 14, $black);
-                    imageline($img, 8, 14, 15, 6, $black);
+                    if ($checked) {
+                        imagesetthickness($img, 3);
+                        imageline($img, 5, 10, 8, 14, $black);
+                        imageline($img, 8, 14, 15, 6, $black);
+                    }
+
+                    ob_start();
+                    imagepng($img);
+                    $png = ob_get_clean();
+                    imagedestroy($img);
+
+                    return '<img src="data:image/png;base64,' . base64_encode($png) . '" width="' . $px . '" height="' . $px . '" alt="">';
                 }
 
-                ob_start();
-                imagepng($img);
-                $png = ob_get_clean();
-                imagedestroy($img);
-
-                return '<img src="data:image/png;base64,' . base64_encode($png) . '" width="' . $px . '" height="' . $px . '" alt="">';
+                return '<span class="chk">' . ($checked ? '&#9745;' : '&#9744;') . '</span>';
             }
-
-            return '<span class="chk">' . ($checked ? '&#9745;' : '&#9744;') . '</span>';
         }
-    }
 
-    $p       = $procurement;
-    $vendors = collect($p['vendors'] ?? [])->values();
-    $winner  = $p['winner'] ?? null;
-    $budget  = strtolower(trim((string) ($p['budget_type'] ?? '')));
+        $p       = $procurement;
+        $vendors = collect($p['vendors'] ?? [])->values();
+        $winner  = $p['winner'] ?? null;
+        $budget  = strtolower(trim((string) ($p['budget_type'] ?? '')));
 
-    $money    = fn ($n) => number_format((float) $n, 0, ',', '.');
-    $taxLabel = fn ($v) => ((float) ($v['tax_ppn'] ?? 0)) > 0 ? 'Including Tax' : 'Exclude Tax';
-    $vName    = fn ($v) => trim((string) (($v['company_name'] ?? '') ?: ($v['vendor_name'] ?? '')));
+        $money    = fn ($n) => number_format((float) $n, 0, ',', '.');
+        $taxLabel = fn ($v) => ((float) ($v['tax_ppn'] ?? 0)) > 0 ? 'Including Tax' : 'Exclude Tax';
+        $vName    = fn ($v) => trim((string) (($v['company_name'] ?? '') ?: ($v['vendor_name'] ?? '')));
 
-    $vendorRows = $vendors->chunk(3);
-    if ($vendorRows->isEmpty()) {
-        $vendorRows = collect([collect()]);
-    }
+        $vendorRows = $vendors->chunk(3);
+        if ($vendorRows->isEmpty()) {
+            $vendorRows = collect([collect()]);
+        }
 
-    $topSignatures    = $p['signatures'] ?? [];
-    $bottomSignatures = $p['bottom_signatures'] ?? [];
-@endphp
+        $topSignatures    = $p['signatures'] ?? [];
+        $bottomSignatures = $p['bottom_signatures'] ?? [];
+    @endphp
 
-<style>
-    .fpr table { width: 100%; border-collapse: collapse; }
-    .fpr .main-table { table-layout: fixed; border: 1.5px solid #000; }
-    .fpr .main-table td { border: 1px solid #000; padding: .37em .65em; vertical-align: middle; word-wrap: break-word; }
+    <style>
+        .fpr table { width: 100%; border-collapse: collapse; }
+        .fpr .main-table { table-layout: fixed; border: 1.5px solid #000; }
+        .fpr .main-table td { border: 1px solid #000; padding: .37em .65em; vertical-align: middle; word-wrap: break-word; }
 
-    .fpr .title-cell { text-align: center; padding: .5em 0 .3em 0 !important; }
-    .fpr .bold-underline-title {
-        font-size: 1.6em; font-weight: bold; display: inline-block;
-        border-bottom: 2px solid #000; padding-bottom: 1px; line-height: 1.1;
-    }
-    .fpr .no-cell { text-align: center; padding: .3em 0 !important; }
+        .fpr .title-cell { text-align: center; padding: .5em 0 .3em 0 !important; }
+        .fpr .bold-underline-title {
+            font-size: 1.6em; font-weight: bold; display: inline-block;
+            border-bottom: 2px solid #000; padding-bottom: 1px; line-height: 1.1;
+        }
+        .fpr .no-cell { text-align: center; padding: .3em 0 !important; }
 
-    .fpr .label-col { font-weight: bold; }
-    .fpr .center { text-align: center; }
-    .fpr .bold { font-weight: bold; }
-    .fpr .hdr { text-align: center; font-weight: bold; }
-    .fpr .sub { font-weight: bold; }
-    .fpr .note { color: #c0392b; font-size: .85em; line-height: 1.4; }
-    .fpr .dj { font-family: 'DejaVu Sans', sans-serif; }
-    .fpr .chk { font-family: 'DejaVu Sans', sans-serif; font-size: 1.5em; }
+        .fpr .label-col { font-weight: bold; }
+        .fpr .center { text-align: center; }
+        .fpr .bold { font-weight: bold; }
+        .fpr .hdr { text-align: center; font-weight: bold; }
+        .fpr .sub { font-weight: bold; }
+        .fpr .note { color: #c0392b; font-size: .85em; line-height: 1.4; }
+        .fpr .dj { font-family: 'DejaVu Sans', sans-serif; }
+        .fpr .chk { font-family: 'DejaVu Sans', sans-serif; font-size: 1.5em; }
 
-    .fpr .cand-total { height: 4.5em; }
-    .fpr .reason-body { height: 9em; vertical-align: middle; line-height: 1.35; }
-    .fpr .final-body { height: 5em; }
+        .fpr .cand-total { height: 4.5em; }
+        .fpr .reason-body { height: 9em; vertical-align: middle; line-height: 1.35; }
+        .fpr .final-body { height: 5em; }
 
-    .fpr .approved-col { padding: 0 !important; vertical-align: top; }
-    .fpr table.inner td { border: none !important; border-bottom: 1px solid #000 !important; padding: .3em .5em; }
-    .fpr table.inner tr.last td { border-bottom: none !important; }
+        .fpr .approved-col { padding: 0 !important; vertical-align: top; }
+        .fpr table.inner td { border: none !important; border-bottom: 1px solid #000 !important; padding: .3em .5em; }
+        .fpr table.inner tr.last td { border-bottom: none !important; }
 
-    .fpr .sig-space { height: 4.6em; text-align: center; vertical-align: top !important; padding-top: .4em !important; }
-    .fpr .sig-label { text-align: right; font-weight: bold; }
-    .fpr .sig-ok { margin-top: .6em; font-size: .9em; color: #15803d; font-weight: bold; letter-spacing: .05em; }
+        .fpr .sig-space { height: 4.6em; text-align: center; vertical-align: top !important; padding-top: .4em !important; }
+        .fpr .sig-label { text-align: right; font-weight: bold; }
+        .fpr .sig-ok { margin-top: .6em; font-size: .9em; color: #15803d; font-weight: bold; letter-spacing: .05em; }
 
-    .fpr .sign-table { margin-top: 1.1em; page-break-inside: avoid; }
-    .fpr .sign-table td { border: none; padding: 0; vertical-align: top; }
-    .fpr .sign-table td.sig-box-body { height: 4.6em; text-align: center; padding: .4em; border: 1px solid #000; }
-    .fpr .sign-table td.sig-box-role { border: 1px solid #000; text-align: center; padding: .3em 0; }
-</style>
+        .fpr .sign-table { margin-top: 1.1em; page-break-inside: avoid; }
+        .fpr .sign-table td { border: none; padding: 0; vertical-align: top; }
+        .fpr .sign-table td.sig-box-body { height: 4.6em; text-align: center; padding: .4em; border: 1px solid #000; }
+        .fpr .sign-table td.sig-box-role { border: 1px solid #000; text-align: center; padding: .3em 0; }
+    </style>
 
-<div class="fpr">
-    <table class="main-table">
-        <colgroup>
-            @for($i = 0; $i < 12; $i++)
-                <col style="width: 8.3333%;">
-            @endfor
-        </colgroup>
-
-        {{-- ═══ HEADER ═══ --}}
-        <tr>
-            <td colspan="12" class="title-cell">
-                <span class="bold-underline-title">Procurement Request form</span>
-            </td>
-        </tr>
-        <tr>
-            <td colspan="12" class="no-cell">
-                <strong>No.</strong>
-                &nbsp;&nbsp;&nbsp;&nbsp;
-                <strong>{{ $p['no'] ?? '' }}</strong>
-            </td>
-        </tr>
-
-        {{-- ═══ BASIC INFO + BUDGET ISSUE ═══ --}}
-        <tr>
-            <td colspan="2" class="label-col">DATE</td>
-            <td colspan="4">{{ $p['date'] ?? '' }}</td>
-            <td colspan="2" rowspan="3" class="center">Budget<br>Issue</td>
-            <td colspan="2" class="center">Budgeted</td>
-            <td colspan="2" class="center">Non<br>Budgeted</td>
-        </tr>
-        <tr>
-            <td colspan="2" class="label-col">REQUEST BY</td>
-            <td colspan="4">{{ $p['request_by'] ?? '' }}</td>
-            <td colspan="2" rowspan="2" class="center">{!! pr_final_checkbox($budget === 'budgeted', $mode, 16) !!}</td>
-            <td colspan="2" rowspan="2" class="center">{!! pr_final_checkbox($budget === 'non budgeted', $mode, 16) !!}</td>
-        </tr>
-        <tr>
-            <td colspan="2" class="label-col">DIVISION</td>
-            <td colspan="4">{{ $p['division'] ?? '' }}</td>
-        </tr>
-        <tr>
-            <td colspan="2" class="label-col">PREPARED BY</td>
-            <td colspan="10">{{ $p['prepared_by'] ?? '' }}</td>
-        </tr>
-        <tr>
-            <td colspan="2" class="label-col">DESCRIPTIONS</td>
-            <td colspan="10">{{ $p['description'] ?? '' }}</td>
-        </tr>
-
-        {{-- ═══ CANDIDATES OF SUPPLIERS ═══ --}}
-        <tr><td colspan="12" class="sub dj">&bull; Candidates of suppliers</td></tr>
-
-        @foreach($vendorRows as $row)
-            @php $cells = $row->values()->all(); @endphp
-            <tr>
-                @for($i = 0; $i < 3; $i++)
-                    <td colspan="4" class="center">Company name</td>
+    <div class="fpr">
+        <table class="main-table">
+            <colgroup>
+                @for($i = 0; $i < 12; $i++)
+                    <col style="width: 8.3333%;">
                 @endfor
+            </colgroup>
+
+            {{-- ═══ HEADER ═══ --}}
+            <tr>
+                <td colspan="12" class="title-cell">
+                    <span class="bold-underline-title">Procurement Request form</span>
+                </td>
             </tr>
             <tr>
-                @for($i = 0; $i < 3; $i++)
-                    @php $v = $cells[$i] ?? null; @endphp
-                    <td colspan="4" class="center bold">{{ $v ? $vName($v) : '' }}</td>
-                @endfor
+                <td colspan="12" class="no-cell">
+                    <strong>No.</strong>
+                    &nbsp;&nbsp;&nbsp;&nbsp;
+                    <strong>{{ $p['no'] ?? '' }}</strong>
+                </td>
+            </tr>
+
+            {{-- ═══ BASIC INFO + BUDGET ISSUE ═══ --}}
+            <tr>
+                <td colspan="2" class="label-col">DATE</td>
+                <td colspan="4">{{ $p['date'] ?? '' }}</td>
+                <td colspan="2" rowspan="3" class="center">Budget<br>Issue</td>
+                <td colspan="2" class="center">Budgeted</td>
+                <td colspan="2" class="center">Non<br>Budgeted</td>
             </tr>
             <tr>
-                @for($i = 0; $i < 3; $i++)
-                    <td colspan="4" class="center">TOTAL price</td>
-                @endfor
+                <td colspan="2" class="label-col">REQUEST BY</td>
+                <td colspan="4">{{ $p['request_by'] ?? '' }}</td>
+                <td colspan="2" rowspan="2" class="center">{!! pr_final_checkbox($budget === 'budgeted', $mode, 16) !!}</td>
+                <td colspan="2" rowspan="2" class="center">{!! pr_final_checkbox($budget === 'non budgeted', $mode, 16) !!}</td>
             </tr>
             <tr>
-                @for($i = 0; $i < 3; $i++)
-                    @php $v = $cells[$i] ?? null; @endphp
-                    <td colspan="4" class="center cand-total">
-                        @if($v)
-                            <strong>Total : {{ $money($v['total_price'] ?? 0) }}</strong><br>
-                            <strong>{{ $taxLabel($v) }}</strong>
-                        @endif
-                    </td>
-                @endfor
+                <td colspan="2" class="label-col">DIVISION</td>
+                <td colspan="4">{{ $p['division'] ?? '' }}</td>
             </tr>
-        @endforeach
+            <tr>
+                <td colspan="2" class="label-col">PREPARED BY</td>
+                <td colspan="10">{{ $p['prepared_by'] ?? '' }}</td>
+            </tr>
+            <tr>
+                <td colspan="2" class="label-col">DESCRIPTIONS</td>
+                <td colspan="10">{{ $p['description'] ?? '' }}</td>
+            </tr>
 
-        {{-- ═══ NOTES ═══ --}}
-        <tr>
-            <td colspan="12" class="note dj">
-                &#8251; The contents of quotation should be attached (At least 3 or more)<br>
-                &#8251; If the supplier recommend similar products instead of our request, please indicate the reason
-            </td>
-        </tr>
+            {{-- ═══ CANDIDATES OF SUPPLIERS ═══ --}}
+            <tr><td colspan="12" class="sub dj">&bull; Candidates of suppliers</td></tr>
 
-        {{-- ═══ DECISION BY OPERATION GROUP + APPROVED BY ═══ --}}
-        <tr>
-            <td colspan="9" class="hdr">Decision by Operation group</td>
-            <td colspan="3" rowspan="5" class="approved-col">
-                <table class="inner">
-                    <tr><td class="center bold">Approved by</td></tr>
-                    @foreach($topSignatures as $sig)
-                        <tr>
-                            <td class="sig-space">
-                                {{ $sig['name'] ?? '' }}
-                                @if(!empty($sig['approved']))
-                                    <div class="sig-ok">[ APPROVED ]</div>
-                                @endif
-                            </td>
-                        </tr>
-                        <tr @if($loop->last) class="last" @endif>
-                            <td class="sig-label">{{ $sig['role'] ?? '' }}</td>
-                        </tr>
-                    @endforeach
-                </table>
-            </td>
-        </tr>
-        <tr>
-            <td colspan="5" class="center bold">Vendor/Supplier name</td>
-            <td colspan="4" class="center bold">Total Price</td>
-        </tr>
-        <tr>
-            <td colspan="5" class="center final-body">{{ $winner ? $vName($winner) : '-' }}</td>
-            <td colspan="4" class="center">
-                @if($winner)
-                    <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
-                    <strong>{{ $taxLabel($winner) }}</strong>
-                @else
-                    -
-                @endif
-            </td>
-        </tr>
-        <tr><td colspan="9" class="hdr">Reason why choose this vendor/supplier</td></tr>
-        <tr>
-            <td colspan="9" class="reason-body">{!! nl2br(e($p['reason_choose_vendor'] ?? '-')) !!}</td>
-        </tr>
+            @foreach($vendorRows as $row)
+                @php $cells = $row->values()->all(); @endphp
+                <tr>
+                    @for($i = 0; $i < 3; $i++)
+                        <td colspan="4" class="center">Company name</td>
+                    @endfor
+                </tr>
+                <tr>
+                    @for($i = 0; $i < 3; $i++)
+                        @php $v = $cells[$i] ?? null; @endphp
+                        <td colspan="4" class="center bold">{{ $v ? $vName($v) : '' }}</td>
+                    @endfor
+                </tr>
+                <tr>
+                    @for($i = 0; $i < 3; $i++)
+                        <td colspan="4" class="center">TOTAL price</td>
+                    @endfor
+                </tr>
+                <tr>
+                    @for($i = 0; $i < 3; $i++)
+                        @php $v = $cells[$i] ?? null; @endphp
+                        <td colspan="4" class="center cand-total">
+                            @if($v)
+                                <strong>Total : {{ $money($v['total_price'] ?? 0) }}</strong><br>
+                                <strong>{{ $taxLabel($v) }}</strong>
+                            @endif
+                        </td>
+                    @endfor
+                </tr>
+            @endforeach
 
-        {{-- ═══ FINAL DECISION ═══ --}}
-        <tr><td colspan="12" class="hdr">Final decision</td></tr>
-        <tr>
-            <td colspan="6" class="center bold">Vendor/Supplier name</td>
-            <td colspan="6" class="center bold">Total Price</td>
-        </tr>
-        <tr>
-            <td colspan="6" class="center final-body">{{ $winner ? $vName($winner) : '-' }}</td>
-            <td colspan="6" class="center">
-                @if($winner)
-                    <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
-                    <strong>{{ $taxLabel($winner) }}</strong>
-                @else
-                    -
-                @endif
-            </td>
-        </tr>
-    </table>
+            {{-- ═══ NOTES ═══ --}}
+            <tr>
+                <td colspan="12" class="note dj">
+                    &#8251; The contents of quotation should be attached (At least 3 or more)<br>
+                    &#8251; If the supplier recommend similar products instead of our request, please indicate the reason
+                </td>
+            </tr>
 
-    {{-- ═══ ACCOUNTING MGR / CFO / CEO ═══ --}}
-    <table class="sign-table">
-        <tr>
-            @foreach($bottomSignatures as $sig)
-                <td class="sig-box-body" style="width: 20%;">
-                    {{ $sig['name'] ?? '' }}
-                    @if(!empty($sig['approved']))
-                        <div class="sig-ok">[ APPROVED ]</div>
+            {{-- ═══ DECISION BY OPERATION GROUP + APPROVED BY ═══ --}}
+            <tr>
+                <td colspan="9" class="hdr">Decision by Operation group</td>
+                <td colspan="3" rowspan="5" class="approved-col">
+                    <table class="inner">
+                        <tr><td class="center bold">Approved by</td></tr>
+                        @foreach($topSignatures as $sig)
+                            <tr>
+                                <td class="sig-space">
+                                    {{ $sig['name'] ?? '' }}
+                                    @if(!empty($sig['approved']))
+                                        <div class="sig-ok">[ APPROVED ]</div>
+                                    @endif
+                                </td>
+                            </tr>
+                            <tr @if($loop->last) class="last" @endif>
+                                <td class="sig-label">{{ $sig['role'] ?? '' }}</td>
+                            </tr>
+                        @endforeach
+                    </table>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="5" class="center bold">Vendor/Supplier name</td>
+                <td colspan="4" class="center bold">Total Price</td>
+            </tr>
+            <tr>
+                <td colspan="5" class="center final-body">{{ $winner ? $vName($winner) : '-' }}</td>
+                <td colspan="4" class="center">
+                    @if($winner)
+                        <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
+                        <strong>{{ $taxLabel($winner) }}</strong>
+                    @else
+                        -
                     @endif
                 </td>
-                @if(!$loop->last)
-                    <td style="width: 5%;"></td>
-                @endif
-            @endforeach
-            <td></td>
-        </tr>
-        <tr>
-            @foreach($bottomSignatures as $sig)
-                <td class="sig-box-role">{{ $sig['role'] ?? '' }}</td>
-                @if(!$loop->last)
-                    <td></td>
-                @endif
-            @endforeach
-            <td></td>
-        </tr>
-    </table>
-</div>
+            </tr>
+            <tr><td colspan="9" class="hdr">Reason why choose this vendor/supplier</td></tr>
+            <tr>
+                <td colspan="9" class="reason-body">{!! nl2br(e($p['reason_choose_vendor'] ?? '-')) !!}</td>
+            </tr>
+
+            {{-- ═══ FINAL DECISION ═══ --}}
+            <tr><td colspan="12" class="hdr">Final decision</td></tr>
+            <tr>
+                <td colspan="6" class="center bold">Vendor/Supplier name</td>
+                <td colspan="6" class="center bold">Total Price</td>
+            </tr>
+            <tr>
+                <td colspan="6" class="center final-body">{{ $winner ? $vName($winner) : '-' }}</td>
+                <td colspan="6" class="center">
+                    @if($winner)
+                        <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
+                        <strong>{{ $taxLabel($winner) }}</strong>
+                    @else
+                        -
+                    @endif
+                </td>
+            </tr>
+        </table>
+
+        {{-- ═══ ACCOUNTING MGR / CFO / CEO ═══ --}}
+        <table class="sign-table">
+            <tr>
+                @foreach($bottomSignatures as $sig)
+                    <td class="sig-box-body" style="width: 20%;">
+                        {{ $sig['name'] ?? '' }}
+                        @if(!empty($sig['approved']))
+                            <div class="sig-ok">[ APPROVED ]</div>
+                        @endif
+                    </td>
+                    @if(!$loop->last)
+                        <td style="width: 5%;"></td>
+                    @endif
+                @endforeach
+                <td></td>
+            </tr>
+            <tr>
+                @foreach($bottomSignatures as $sig)
+                    <td class="sig-box-role">{{ $sig['role'] ?? '' }}</td>
+                    @if(!$loop->last)
+                        <td></td>
+                    @endif
+                @endforeach
+                <td></td>
+            </tr>
+        </table>
+    </div>
 </div>
 
 </body>
