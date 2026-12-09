@@ -421,8 +421,8 @@ class ProcurementRequestController extends Controller
             $procurementRequest->update($validated);
 
             foreach ($procurementRequest->items as $oldItem) {
-                if ($oldItem->picture && Storage::disk('supabase-procurement_request')->exists($oldItem->picture)) {
-                    Storage::disk('supabase-procurement_request')->delete($oldItem->picture);
+                if ($oldItem->picture && Storage::disk('r2')->exists($oldItem->picture)) {
+                    Storage::disk('r2')->delete($oldItem->picture);
                 }
             }
 
@@ -431,12 +431,12 @@ class ProcurementRequestController extends Controller
             foreach ($request->items as $index => $itemData) {
                 $picturePath = $itemData['existing_picture'] ?? null;
                 if ($request->hasFile("items.{$index}.picture")) {
-                    if ($picturePath && Storage::disk('supabase-procurement_request')->exists($picturePath)) {
-                        Storage::disk('supabase-procurement_request')->delete($picturePath);
+                    if ($picturePath && Storage::disk('r2')->exists($picturePath)) {
+                        Storage::disk('r2')->delete($picturePath);
                     }
                     $pic = $request->file("items.{$index}.picture");
                     $picName = time() . '_' . $index . '_' . preg_replace('/\s+/', '_', $pic->getClientOriginalName());
-                    $picturePath = $pic->storeAs('attachments/procurement-items', $picName, 'supabase-procurement_request');
+                    $picturePath = $pic->storeAs('attachments/procurement-items', $picName, 'r2');
                 }
 
                 $procurementRequest->items()->create([
@@ -477,8 +477,8 @@ class ProcurementRequestController extends Controller
         }
 
         foreach ($procurementRequest->items as $item) {
-            if ($item->picture && Storage::disk('supabase-procurement_request')->exists($item->picture)) {
-                Storage::disk('supabase-procurement_request')->delete($item->picture);
+            if ($item->picture && Storage::disk('r2')->exists($item->picture)) {
+                Storage::disk('r2')->delete($item->picture);
             }
         }
         $procurementRequest->items()->delete();
@@ -525,10 +525,7 @@ class ProcurementRequestController extends Controller
             return $path;
         }
 
-        $projectId = 'thlvvgolwryzhdxjgyvz';
-        $bucket    = env('SUPABASE_PROCUREMENT_REQUEST_BUCKET', 'procurement_request');
-
-        return "https://{$projectId}.supabase.co/storage/v1/object/public/{$bucket}/" . ltrim($path, '/');
+        return Storage::disk('r2')->url(ltrim($path, '/'));
     }
 
     private function resolveAttachmentDataUri(array $att): ?string
@@ -539,13 +536,8 @@ class ProcurementRequestController extends Controller
         }
 
         try {
-            $bucket = env('SUPABASE_PROCUREMENT_REQUEST_BUCKET', 'procurement_request');
-            if (str_contains($path, "/{$bucket}/")) {
-                $path = explode("/{$bucket}/", $path, 2)[1];
-            }
-
             if (!str_starts_with($path, 'http://') && !str_starts_with($path, 'https://')) {
-                $disk = Storage::disk('supabase-procurement_request');
+                $disk = Storage::disk('r2');
                 if ($disk->exists($path)) {
                     $binary = $disk->get($path);
                     $mime   = $disk->mimeType($path) ?: 'image/jpeg';
@@ -562,7 +554,7 @@ class ProcurementRequestController extends Controller
                 }
             }
         } catch (Throwable $e) {
-            Log::warning('Gagal memuat gambar lampiran untuk PDF Final PR: ' . $e->getMessage());
+            Log::warning('Gagal memuat gambar lampiran dari R2 untuk PDF Final PR: ' . $e->getMessage());
         }
 
         return null;
@@ -703,14 +695,12 @@ class ProcurementRequestController extends Controller
         $pdfContent = $pdf->output();
 
         try {
-            Storage::disk('supabase-procurement_request')->put($filePath, $pdfContent);
-            $projectId = 'thlvvgolwryzhdxjgyvz';
-            $bucket = env('SUPABASE_PROCUREMENT_REQUEST_BUCKET', 'procurement_request');
-            $pdfUrl = "https://{$projectId}.supabase.co/storage/v1/object/public/{$bucket}/{$filePath}";
+            Storage::disk('r2')->put($filePath, $pdfContent, 'public');
+            $pdfUrl = Storage::disk('r2')->url($filePath);
 
             return redirect()->away($pdfUrl);
         } catch (Throwable $e) {
-            Log::warning('Gagal upload PDF PR ke Supabase Storage, fallback ke stream langsung: ' . $e->getMessage(), [
+            Log::warning('Gagal upload PDF PR ke Cloudflare R2, fallback ke stream langsung: ' . $e->getMessage(), [
                 'procurement_id' => $procurementRequest->id,
                 'path'           => $filePath,
             ]);
@@ -749,14 +739,12 @@ class ProcurementRequestController extends Controller
         $pdfContent = $pdf->output();
 
         try {
-            Storage::disk('supabase-procurement_request')->put($filePath, $pdfContent);
-            $projectId = 'thlvvgolwryzhdxjgyvz';
-            $bucket = env('SUPABASE_PROCUREMENT_REQUEST_BUCKET', 'procurement_request');
-            $pdfUrl = "https://{$projectId}.supabase.co/storage/v1/object/public/{$bucket}/{$filePath}";
+            Storage::disk('r2')->put($filePath, $pdfContent, 'public');
+            $pdfUrl = Storage::disk('r2')->url($filePath);
 
             return redirect()->away($pdfUrl);
         } catch (Throwable $e) {
-            Log::warning('Gagal upload PDF Final PR ke Supabase Storage, fallback ke stream langsung: ' . $e->getMessage(), [
+            Log::warning('Gagal upload PDF Final PR ke Cloudflare R2, fallback ke stream langsung: ' . $e->getMessage(), [
                 'procurement_id' => $procurementRequest->id,
                 'path'           => $filePath,
             ]);
@@ -1030,15 +1018,6 @@ class ProcurementRequestController extends Controller
         return "{$winner->vendor_name} was selected because it offers the best value for money and meets all the required specifications for this procurement.";
     }
 
-    /**
-     * Susun data untuk Print / PDF PR Awal.
-     *
-     * ATURAN KOLOM "REQUIRED SPEC (Detail and reason of it)":
-     *  - 1 barang  → mode 'text'  : teks bebas (required_spec manual, atau otomatis dari
-     *                               nama + Brand/Type/Model/Capacity/specs + Reason barang).
-     *  - >1 barang → mode 'table' : required_spec dikosongkan, view menampilkan tabel
-     *                               "No | Detail & Reason | No | Detail & Reason".
-     */
     private function mapToPrintData(ProcurementRequest $model): array
     {
         $model->loadMissing('items', 'finalComparison');

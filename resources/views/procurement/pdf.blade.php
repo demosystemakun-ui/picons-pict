@@ -49,6 +49,7 @@
     }
 
     table { width: 100%; border-collapse: collapse; }
+    tr { page-break-inside: avoid; }
 
     .main-table {
         table-layout: fixed;
@@ -60,6 +61,17 @@
         padding: 3.5px 6px;
         vertical-align: middle;
         word-wrap: break-word;
+    }
+
+    .nested-table {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+    }
+    .nested-table th,
+    .nested-table td {
+        word-wrap: break-word;
+        overflow-wrap: break-word;
     }
 
     .title-cell {
@@ -109,10 +121,10 @@
     }
     .item-cell {
         vertical-align: middle !important;
-        padding: 4px 6px !important;
-        font-size: 10px;
-        line-height: 1.3;
-        height: 22px;
+        padding: 3px 5px !important;
+        font-size: 9.5px;
+        line-height: 1.25;
+        height: 20px;
     }
     .target-body {
         height: 48px;
@@ -126,7 +138,7 @@
         text-align: center;
         vertical-align: middle !important;
         font-weight: normal;
-        font-size: 10.5px;
+        font-size: 9.5px;
     }
 
     .chk {
@@ -174,9 +186,6 @@
 <body>
 
 @php
-    /* ═══════════════════════════════════════════════════════════════
-       HELPERS
-    ═══════════════════════════════════════════════════════════════ */
     if (! function_exists('pr_form_nl2p')) {
         function pr_form_nl2p(?string $str): string {
             $cleaned = preg_replace("/[\r\n]{3,}/", "\n\n", trim($str ?? ''));
@@ -214,10 +223,6 @@
         }
     }
 
-    /**
-     * Format teks menjadi: Nama Barang (Brand: X, Type: Y, Reason: Z)
-     * Mengabaikan field yang kosong atau berisi '-'
-     */
     if (! function_exists('pr_form_detail_text')) {
         function pr_form_detail_text(?array $it): string {
             if (!$it) return '';
@@ -247,9 +252,6 @@
         }
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       DATA NORMALIZATION
-    ═══════════════════════════════════════════════════════════════ */
     $orderType = $procurement['order_type'] ?? [
         'new_order'    => false,
         'repeat_order' => false,
@@ -304,7 +306,6 @@
     ];
 @endphp
 
-{{-- ═══ WATERMARK DRAFT ═══ --}}
 @if(isset($isDraft) && $isDraft)
     <div class="watermark">DRAFT</div>
 @endif
@@ -352,21 +353,14 @@
                 <td colspan="4" class="section-hint">{{ $section['hint'] }}</td>
             </tr>
             <tr>
-                {{-- JIKA BARANG LEBIH DARI 1, TAMPILKAN TABEL DETAIL & REASON --}}
                 @if($section['label'] === 'Required spec' && $itemCount > 1)
                     <td colspan="5" style="padding: 0; border: 1px solid #000;">
-                        <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
-                            <colgroup>
-                                <col style="width: 5%;">
-                                <col style="width: 45%;">
-                                <col style="width: 5%;">
-                                <col style="width: 45%;">
-                            </colgroup>
+                        <table class="nested-table">
                             <tr>
-                                <th style="text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
-                                <th style="text-align: left; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail &amp; Reason</th>
-                                <th style="text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
-                                <th style="text-align: left; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail &amp; Reason</th>
+                                <th width="6%" style="text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 3px 2px; font-weight: normal; font-size: 9px;">No</th>
+                                <th width="44%" style="text-align: left; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 3px 5px; font-weight: normal; font-size: 9px;">Detail &amp; Reason</th>
+                                <th width="6%" style="text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 3px 2px; font-weight: normal; font-size: 9px;">No</th>
+                                <th width="44%" style="text-align: left; border-bottom: 1px solid #000; padding: 3px 5px; font-weight: normal; font-size: 9px;">Detail &amp; Reason</th>
                             </tr>
                             @for($i = 0; $i < $rowCount; $i++)
                                 @php
@@ -377,50 +371,37 @@
                                     $rowBorder    = $i < $rowCount - 1 ? 'border-bottom: 1px solid #000;' : '';
                                 @endphp
                                 <tr>
-                                    <td style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 2px; font-size: 10px;">{{ $left ? $i + 1 : '' }}</td>
-                                    <td style="border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 6px; font-size: 10px; line-height: 1.25; vertical-align: top;">{{ $leftDetails }}</td>
-                                    <td style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 2px; font-size: 10px;">{{ $right ? $i + $rowCount + 1 : '' }}</td>
-                                    <td style="{{ $rowBorder }} padding: 4px 6px; font-size: 10px; line-height: 1.25; vertical-align: top;">{{ $rightDetails }}</td>
+                                    <td width="6%" style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 3px 2px; font-size: 9px;">{{ $left ? $i + 1 : '' }}</td>
+                                    <td width="44%" style="border-right: 1px solid #000; {{ $rowBorder }} padding: 3px 5px; font-size: 9px; line-height: 1.2; vertical-align: top;">{{ $leftDetails }}</td>
+                                    <td width="6%" style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 3px 2px; font-size: 9px;">{{ $right ? $i + $rowCount + 1 : '' }}</td>
+                                    <td width="44%" style="{{ $rowBorder }} padding: 3px 5px; font-size: 9px; line-height: 1.2; vertical-align: top;">{{ $rightDetails }}</td>
                                 </tr>
                             @endfor
                         </table>
                     </td>
                 @else
-                    {{-- KOTAK TEKS BIASA (UNTUK BACKGROUND, PURPOSE, ATAU JIKA BARANG HANYA 1) --}}
                     <td colspan="5" class="section-body">{!! pr_form_nl2p($section['value']) !!}</td>
                 @endif
             </tr>
         @endforeach
 
-        {{-- ─── PURCHASE ITEMS (HANYA NAMA DAN QTY) ─── --}}
+        {{-- PURCHASE ITEMS --}}
         <tr>
             <td colspan="5" style="padding: 0; border: 1px solid #000;">
-                <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
-                    <colgroup>
-                        {{-- Sisi Kiri (Total 50%) --}}
-                        <col style="width: 5%;">
-                        <col style="width: 35%;">
-                        <col style="width: 10%;">
-                        {{-- Sisi Kanan (Total 50%) --}}
-                        <col style="width: 5%;">
-                        <col style="width: 35%;">
-                        <col style="width: 10%;">
-                    </colgroup>
+                <table class="nested-table">
                     <tr>
-                        <td colspan="6" style="text-align: center; font-style: italic; font-size: 9px; border: none; border-bottom: 1px solid #000; padding: 3px 6px;">
+                        <td colspan="6" style="text-align: center; font-style: italic; font-size: 8.5px; border: none; border-bottom: 1px solid #000; padding: 2px 5px;">
                             (Is it match to our requirement?)
                         </td>
                     </tr>
                     <tr>
-                        {{-- Kolom Kiri --}}
-                        <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">No.</th>
-                        <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
-                        <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">Quantity</th>
+                        <th width="6%" style="text-align: center; font-weight: normal; font-size: 9px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 3px 2px;">No.</th>
+                        <th width="34%" style="text-align: center; font-weight: normal; font-size: 9px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 3px 5px;">Request purchase item</th>
+                        <th width="10%" style="text-align: center; font-weight: normal; font-size: 9px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 3px 2px;">Quantity</th>
                         
-                        {{-- Kolom Kanan --}}
-                        <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">No.</th>
-                        <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
-                        <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-bottom: 1px solid #000; padding: 4px 2px;">Quantity</th>
+                        <th width="6%" style="text-align: center; font-weight: normal; font-size: 9px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 3px 2px;">No.</th>
+                        <th width="34%" style="text-align: center; font-weight: normal; font-size: 9px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 3px 5px;">Request purchase item</th>
+                        <th width="10%" style="text-align: center; font-weight: normal; font-size: 9px; border: none; border-bottom: 1px solid #000; padding: 3px 2px;">Quantity</th>
                     </tr>
                     @for($i = 0; $i < $rowCount; $i++)
                         @php
@@ -428,33 +409,17 @@
                             $right        = $rightItems[$i] ?? null;
                             $isLastRow    = ($i === $rowCount - 1);
                             $bottomBorder = $isLastRow ? 'border-bottom: none;' : 'border-bottom: 1px solid #000;';
-                            
-                            // HANYA AMBIL NAMA BARANG TANPA DETAIL
                             $leftText     = $left ? ($left['item'] ?? $left['item_name'] ?? '') : '';
                             $rightText    = $right ? ($right['item'] ?? $right['item_name'] ?? '') : '';
                         @endphp
                         <tr>
-                            {{-- Data Kiri --}}
-                            <td class="qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">
-                                {{ $left ? $i + 1 : '' }}
-                            </td>
-                            <td class="item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
-                                {{ $leftText }}
-                            </td>
-                            <td class="qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">
-                                {{ $left !== null ? (int) ($left['quantity'] ?? 0) : '' }}
-                            </td>
+                            <td width="6%" class="qty" style="border: none; border-right: 1px solid #000; padding: 3px 2px; {{ $bottomBorder }}">{{ $left ? $i + 1 : '' }}</td>
+                            <td width="34%" class="item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">{{ $leftText }}</td>
+                            <td width="10%" class="qty" style="border: none; border-right: 1px solid #000; padding: 3px 2px; {{ $bottomBorder }}">{{ $left !== null ? (int) ($left['quantity'] ?? 0) : '' }}</td>
 
-                            {{-- Data Kanan --}}
-                            <td class="qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">
-                                {{ $right ? $i + $rowCount + 1 : '' }}
-                            </td>
-                            <td class="item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
-                                {{ $rightText }}
-                            </td>
-                            <td class="qty" style="border: none; padding: 4px 2px; {{ $bottomBorder }}">
-                                {{ $right !== null ? (int) ($right['quantity'] ?? 0) : '' }}
-                            </td>
+                            <td width="6%" class="qty" style="border: none; border-right: 1px solid #000; padding: 3px 2px; {{ $bottomBorder }}">{{ $right ? $i + $rowCount + 1 : '' }}</td>
+                            <td width="34%" class="item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">{{ $rightText }}</td>
+                            <td width="10%" class="qty" style="border: none; padding: 3px 2px; {{ $bottomBorder }}">{{ $right !== null ? (int) ($right['quantity'] ?? 0) : '' }}</td>
                         </tr>
                     @endfor
                 </table>
@@ -484,8 +449,6 @@
                     <div class="sig-box">
                         <div class="sig-space" style="position: relative;">
                             {{ $name }}
-
-                            {{-- TAMPILKAN STEMPEL APPROVED JIKA SUDAH VALIDASI --}}
                             @if($isApproved)
                                 <div style="margin-top: 6px; font-size: 8.5px; color: #15803d; font-weight: bold; letter-spacing: 0.5px;">
                                     [ APPROVED ]
