@@ -60,17 +60,12 @@
             'hint'  => '(What is the effect to purchase it? What is if not purchase it?)',
             'value' => $procurement['purpose'] ?? '',
         ],
-    ];
-
-    // LOGIKA: Jika barang <= 1, tampilkan Required Spec.
-    // Jika barang > 1, Required Spec dihilangkan karena sudah digabung ke nama barang.
-    if (count($items) <= 1) {
-        $textSections[] = [
+        [
             'label' => 'Required spec',
             'hint'  => '(Detail and reason of it)',
             'value' => $procurement['required_spec'] ?? '',
-        ];
-    }
+        ],
+    ];
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -330,7 +325,67 @@
                 <td colspan="4" class="section-hint">{{ $section['hint'] }}</td>
             </tr>
             <tr>
-                <td colspan="5" class="section-body">{!! pr_form_nl2p($section['value']) !!}</td>
+                @if($section['label'] === 'Required spec' && empty($section['value']) && count($items) > 0)
+                    {{-- TAMPILAN TABEL DETAIL BARANG (SESUAI GAMBAR 4) --}}
+                    <td colspan="5" style="padding: 0; border: 1px solid #000;">
+                        <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                            <tr>
+                                <th style="width: 5%; text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
+                                <th style="width: 45%; text-align: left; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail & Reason</th>
+                                <th style="width: 5%; text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
+                                <th style="width: 45%; text-align: left; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail & Reason</th>
+                            </tr>
+                            @for($i = 0; $i < $rowCount; $i++)
+                                @php
+                                    // Proses Data Kiri
+                                    $left = $leftItems[$i] ?? null;
+                                    $leftDetails = '';
+                                    if ($left) {
+                                        $d = [];
+                                        if (!empty($left['brand'])) $d[] = 'Brand: ' . $left['brand'];
+                                        if (!empty($left['type'])) $d[] = 'Type: ' . $left['type'];
+                                        if (!empty($left['model'])) $d[] = 'Model: ' . $left['model'];
+                                        if (!empty($left['capacity'])) $d[] = 'Capacity: ' . $left['capacity'];
+                                        if (!empty($left['specs'])) $d[] = trim($left['specs']);
+                                        if (!empty($left['requirement'])) $d[] = $left['requirement'];
+                                        
+                                        $leftDetails = ($left['item'] ?? $left['item_name'] ?? '');
+                                        if (count($d) > 0) {
+                                            $leftDetails .= ' (' . implode(' - ', array_filter($d)) . ')';
+                                        }
+                                    }
+
+                                    // Proses Data Kanan
+                                    $right = $rightItems[$i] ?? null;
+                                    $rightDetails = '';
+                                    if ($right) {
+                                        $d = [];
+                                        if (!empty($right['brand'])) $d[] = 'Brand: ' . $right['brand'];
+                                        if (!empty($right['type'])) $d[] = 'Type: ' . $right['type'];
+                                        if (!empty($right['model'])) $d[] = 'Model: ' . $right['model'];
+                                        if (!empty($right['capacity'])) $d[] = 'Capacity: ' . $right['capacity'];
+                                        if (!empty($right['specs'])) $d[] = trim($right['specs']);
+                                        if (!empty($right['requirement'])) $d[] = $right['requirement'];
+                                        
+                                        $rightDetails = ($right['item'] ?? $right['item_name'] ?? '');
+                                        if (count($d) > 0) {
+                                            $rightDetails .= ' (' . implode(' - ', array_filter($d)) . ')';
+                                        }
+                                    }
+                                @endphp
+                                <tr>
+                                    <td style="text-align: center; border-right: 1px solid #000; {{ $i < $rowCount - 1 ? 'border-bottom: 1px solid #000;' : '' }} padding: 4px; font-size: 10px;">{{ $left ? $i + 1 : '' }}</td>
+                                    <td style="border-right: 1px solid #000; {{ $i < $rowCount - 1 ? 'border-bottom: 1px solid #000;' : '' }} padding: 4px 6px; font-size: 10px; vertical-align: top;">{{ $leftDetails }}</td>
+                                    <td style="text-align: center; border-right: 1px solid #000; {{ $i < $rowCount - 1 ? 'border-bottom: 1px solid #000;' : '' }} padding: 4px; font-size: 10px;">{{ $right ? $i + $rowCount + 1 : '' }}</td>
+                                    <td style="{{ $i < $rowCount - 1 ? 'border-bottom: 1px solid #000;' : '' }} padding: 4px 6px; font-size: 10px; vertical-align: top;">{{ $rightDetails }}</td>
+                                </tr>
+                            @endfor
+                        </table>
+                    </td>
+                @else
+                    {{-- TAMPILAN TEXT BOX BIASA (JIKA DIISI MANUAL / KOSONG) --}}
+                    <td colspan="5" class="section-body">{!! pr_form_nl2p($section['value']) !!}</td>
+                @endif
             </tr>
         @endforeach
 
@@ -360,6 +415,10 @@
                             $right = $rightItems[$i] ?? null;
                             $isLastRow = ($i === $rowCount - 1);
                             $bottomBorder = $isLastRow ? 'border-bottom: none;' : 'border-bottom: 1px solid #000;';
+                            
+                            // HANYA TAMPILKAN NAMA BARANG
+                            $leftText = $left ? ($left['item'] ?? $left['item_name'] ?? '') : '';
+                            $rightText = $right ? ($right['item'] ?? $right['item_name'] ?? '') : '';
                         @endphp
                         <tr>
                             {{-- Data Kiri --}}
@@ -367,7 +426,7 @@
                                 {{ $left ? $i + 1 : '' }}
                             </td>
                             <td class="item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
-                                {{ $left ? ($left['item'] ?? '-') : '' }}
+                                {{ $leftText }}
                             </td>
                             <td class="qty" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
                                 {{ $left !== null ? (int) ($left['quantity'] ?? 0) : '' }}
@@ -378,7 +437,7 @@
                                 {{ $right ? $i + $rowCount + 1 : '' }}
                             </td>
                             <td class="item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
-                                {{ $right ? ($right['item'] ?? '-') : '' }}
+                                {{ $rightText }}
                             </td>
                             <td class="qty" style="border: none; {{ $bottomBorder }}">
                                 {{ $right !== null ? (int) ($right['quantity'] ?? 0) : '' }}
@@ -456,5 +515,3 @@
 
 </body>
 </html>
-
-<!-- sbfjbjsbs -->
