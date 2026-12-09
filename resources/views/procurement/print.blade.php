@@ -31,9 +31,9 @@
             $name = trim((string) ($it['item'] ?? $it['item_name'] ?? ''));
             $d    = [];
 
-            if (!empty($it['brand']) && trim($it['brand']) !== '-')    $d[] = 'Brand: ' . trim($it['brand']);
-            if (!empty($it['type']) && trim($it['type']) !== '-')      $d[] = 'Type: ' . trim($it['type']);
-            if (!empty($it['model']) && trim($it['model']) !== '-')    $d[] = 'Model: ' . trim($it['model']);
+            if (!empty($it['brand']) && trim($it['brand']) !== '-')       $d[] = 'Brand: ' . trim($it['brand']);
+            if (!empty($it['type']) && trim($it['type']) !== '-')         $d[] = 'Type: ' . trim($it['type']);
+            if (!empty($it['model']) && trim($it['model']) !== '-')       $d[] = 'Model: ' . trim($it['model']);
             if (!empty($it['capacity']) && trim($it['capacity']) !== '-') $d[] = 'Capacity: ' . trim($it['capacity']);
 
             if (!empty($it['specs'])) {
@@ -363,11 +363,17 @@
                 @if($section['label'] === 'Required spec' && $itemCount > 1)
                     <td colspan="5" style="padding: 0; border: 1px solid #000;">
                         <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                            <colgroup>
+                                <col style="width: 5%;">
+                                <col style="width: 45%;">
+                                <col style="width: 5%;">
+                                <col style="width: 45%;">
+                            </colgroup>
                             <tr>
-                                <th style="width: 5%; text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
-                                <th style="width: 45%; text-align: left; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail &amp; Reason</th>
-                                <th style="width: 5%; text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
-                                <th style="width: 45%; text-align: left; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail &amp; Reason</th>
+                                <th style="text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
+                                <th style="text-align: left; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail &amp; Reason</th>
+                                <th style="text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
+                                <th style="text-align: left; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail &amp; Reason</th>
                             </tr>
                             @for($i = 0; $i < $rowCount; $i++)
                                 @php
@@ -378,9 +384,9 @@
                                     $rowBorder    = $i < $rowCount - 1 ? 'border-bottom: 1px solid #000;' : '';
                                 @endphp
                                 <tr>
-                                    <td style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 4px; font-size: 10px;">{{ $left ? $i + 1 : '' }}</td>
+                                    <td style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 2px; font-size: 10px;">{{ $left ? $i + 1 : '' }}</td>
                                     <td style="border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 6px; font-size: 10px; line-height: 1.25; vertical-align: top;">{{ $leftDetails }}</td>
-                                    <td style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 4px; font-size: 10px;">{{ $right ? $i + $rowCount + 1 : '' }}</td>
+                                    <td style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 2px; font-size: 10px;">{{ $right ? $i + $rowCount + 1 : '' }}</td>
                                     <td style="{{ $rowBorder }} padding: 4px 6px; font-size: 10px; line-height: 1.25; vertical-align: top;">{{ $rightDetails }}</td>
                                 </tr>
                             @endfor
@@ -397,6 +403,16 @@
         <tr>
             <td colspan="5" style="padding: 0; border: 1px solid #000;">
                 <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                    <colgroup>
+                        {{-- Sisi Kiri (Total 50%) --}}
+                        <col style="width: 5%;">
+                        <col style="width: 35%;">
+                        <col style="width: 10%;">
+                        {{-- Sisi Kanan (Total 50%) --}}
+                        <col style="width: 5%;">
+                        <col style="width: 35%;">
+                        <col style="width: 10%;">
+                    </colgroup>
                     <tr>
                         <td colspan="6" style="text-align: center; font-style: italic; font-size: 9px; border: none; border-bottom: 1px solid #000; padding: 3px 6px;">
                             (Is it match to our requirement?)
@@ -404,14 +420,14 @@
                     </tr>
                     <tr>
                         {{-- Kolom Kiri --}}
-                        <th style="width: 5%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">No.</th>
-                        <th style="width: 35%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
-                        <th style="width: 10%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Quantity</th>
+                        <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">No.</th>
+                        <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
+                        <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">Quantity</th>
                         
                         {{-- Kolom Kanan --}}
-                        <th style="width: 5%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">No.</th>
-                        <th style="width: 35%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
-                        <th style="width: 10%; text-align: center; font-weight: normal; border: none; border-bottom: 1px solid #000; padding: 4px 6px;">Quantity</th>
+                        <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">No.</th>
+                        <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
+                        <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-bottom: 1px solid #000; padding: 4px 2px;">Quantity</th>
                     </tr>
                     @for($i = 0; $i < $rowCount; $i++)
                         @php
@@ -426,24 +442,24 @@
                         @endphp
                         <tr>
                             {{-- Data Kiri --}}
-                            <td class="qty" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
+                            <td class="qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">
                                 {{ $left ? $i + 1 : '' }}
                             </td>
                             <td class="item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
                                 {{ $leftText }}
                             </td>
-                            <td class="qty" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
+                            <td class="qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">
                                 {{ $left !== null ? (int) ($left['quantity'] ?? 0) : '' }}
                             </td>
 
                             {{-- Data Kanan --}}
-                            <td class="qty" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
+                            <td class="qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">
                                 {{ $right ? $i + $rowCount + 1 : '' }}
                             </td>
                             <td class="item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
                                 {{ $rightText }}
                             </td>
-                            <td class="qty" style="border: none; {{ $bottomBorder }}">
+                            <td class="qty" style="border: none; padding: 4px 2px; {{ $bottomBorder }}">
                                 {{ $right !== null ? (int) ($right['quantity'] ?? 0) : '' }}
                             </td>
                         </tr>
