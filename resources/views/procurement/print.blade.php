@@ -1,10 +1,6 @@
 {{--
     resources/views/procurement/print.blade.php
     Print-optimized A4 Procurement Request form.
-
-    REQUIRED SPEC:
-      - 1 barang  (required_spec_mode = 'text')  → kotak teks (template 1)
-      - >1 barang (required_spec_mode = 'table') → tabel No | Detail & Reason (template 2)
 --}}
 
 @php
@@ -25,34 +21,31 @@
     }
 
     /**
-     * Gabungkan nama barang + detail (brand/type/model/capacity/specs) + reason
-     * menjadi satu teks untuk kolom "Detail & Reason".
-     * Contoh: "Rompi (Brand: X, Type: Y, Warna biru, Reason: untuk operasional)"
+     * Format teks menjadi: Nama Barang (Brand: X, Type: Y, Reason: Z)
+     * Mengabaikan field yang kosong atau berisi '-'
      */
     if (! function_exists('pr_form_detail_text')) {
         function pr_form_detail_text(?array $it): string {
-            if (!$it) {
-                return '';
-            }
+            if (!$it) return '';
 
             $name = trim((string) ($it['item'] ?? $it['item_name'] ?? ''));
             $d    = [];
 
-            if (!empty($it['brand']))    $d[] = 'Brand: ' . trim($it['brand']);
-            if (!empty($it['type']))     $d[] = 'Type: ' . trim($it['type']);
-            if (!empty($it['model']))    $d[] = 'Model: ' . trim($it['model']);
-            if (!empty($it['capacity'])) $d[] = 'Capacity: ' . trim($it['capacity']);
+            if (!empty($it['brand']) && trim($it['brand']) !== '-')    $d[] = 'Brand: ' . trim($it['brand']);
+            if (!empty($it['type']) && trim($it['type']) !== '-')      $d[] = 'Type: ' . trim($it['type']);
+            if (!empty($it['model']) && trim($it['model']) !== '-')    $d[] = 'Model: ' . trim($it['model']);
+            if (!empty($it['capacity']) && trim($it['capacity']) !== '-') $d[] = 'Capacity: ' . trim($it['capacity']);
 
             if (!empty($it['specs'])) {
                 foreach (preg_split('/\r\n|\r|\n/', (string) $it['specs']) as $line) {
                     $line = trim($line);
-                    if ($line !== '') {
+                    if ($line !== '' && $line !== '-') {
                         $d[] = $line;
                     }
                 }
             }
 
-            if (!empty($it['requirement'])) {
+            if (!empty($it['requirement']) && trim($it['requirement']) !== '-') {
                 $d[] = 'Reason: ' . trim((string) $it['requirement']);
             }
 
@@ -71,13 +64,10 @@
     ];
 
     $items      = array_values($procurement['purchase_items'] ?? []);
-    $rowCount   = max((int) ceil(count($items) / 2), 4);
+    $itemCount  = count($items);
+    $rowCount   = max((int) ceil($itemCount / 2), 4);
     $leftItems  = array_slice($items, 0, $rowCount);
     $rightItems = array_slice($items, $rowCount);
-
-    // Mode Required Spec: tabel jika barang > 1, selain itu teks
-    $useSpecTable = ($procurement['required_spec_mode'] ?? null) === 'table'
-        || (($procurement['required_spec_mode'] ?? null) === null && count($items) > 1);
 
     $signatures = $procurement['signatures'] ?? [
         ['role' => 'PIC',         'name' => ''],
@@ -310,11 +300,11 @@
 </head>
 <body>
 
-{{-- ═══ WATERMARK DRAFT ═══ --}}
+{{-- ═══ TAMBAHAN WATERMARK DRAFT ═══ --}}
 @if(isset($isDraft) && $isDraft)
     <div class="watermark">DRAFT</div>
 @endif
-{{-- ═════════════════════════ --}}
+{{-- ═════════════════════════════════ --}}
 
 <div class="sheet">
     <table class="main-table">
@@ -369,8 +359,8 @@
                 <td colspan="4" class="section-hint">{{ $section['hint'] }}</td>
             </tr>
             <tr>
-                @if($section['label'] === 'Required spec' && $useSpecTable && count($items) > 1)
-                    {{-- TEMPLATE 2: BARANG > 1 → TABEL DETAIL & REASON --}}
+                {{-- JIKA BARANG LEBIH DARI 1, TAMPILKAN TABEL DETAIL & REASON --}}
+                @if($section['label'] === 'Required spec' && $itemCount > 1)
                     <td colspan="5" style="padding: 0; border: 1px solid #000;">
                         <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
                             <tr>
@@ -397,13 +387,13 @@
                         </table>
                     </td>
                 @else
-                    {{-- TEMPLATE 1: BARANG 1 (ATAU BACKGROUND/PURPOSE) → KOTAK TEKS --}}
+                    {{-- KOTAK TEKS BIASA (UNTUK BACKGROUND, PURPOSE, ATAU JIKA BARANG HANYA 1) --}}
                     <td colspan="5" class="section-body">{!! pr_form_nl2p($section['value']) !!}</td>
                 @endif
             </tr>
         @endforeach
 
-        {{-- ─── PURCHASE ITEMS (2 COLUMNS: TOP-TO-BOTTOM LEFT, THEN RIGHT) ─── --}}
+        {{-- ─── PURCHASE ITEMS (HANYA NAMA DAN QTY) ─── --}}
         <tr>
             <td colspan="5" style="padding: 0; border: 1px solid #000;">
                 <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
@@ -430,7 +420,7 @@
                             $isLastRow = ($i === $rowCount - 1);
                             $bottomBorder = $isLastRow ? 'border-bottom: none;' : 'border-bottom: 1px solid #000;';
                             
-                            // HANYA TAMPILKAN NAMA BARANG
+                            // HANYA AMBIL NAMA BARANG TANPA DETAIL
                             $leftText  = $left ? ($left['item'] ?? $left['item_name'] ?? '') : '';
                             $rightText = $right ? ($right['item'] ?? $right['item_name'] ?? '') : '';
                         @endphp
