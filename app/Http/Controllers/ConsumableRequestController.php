@@ -584,7 +584,7 @@ class ConsumableRequestController extends Controller
             ->with('success', 'Successfully consolidated Consumable Requests into Purchase Requisition (PR).');
     }
 
-    public function processConsolidation(Request $request)
+          public function processConsolidation(Request $request)
     {
         $user = auth()->user();
 
@@ -617,7 +617,8 @@ class ConsumableRequestController extends Controller
             foreach ($cr->items as $item) {
                 $totalQuantity += $item->quantity;
 
-                $requirement = collect([
+                // Gabungkan alasan (purpose) ke dalam requirement note
+                $purposes = collect([
                     $item->purpose_1,
                     $item->purpose_2,
                     $item->purpose_3,
@@ -630,7 +631,7 @@ class ConsumableRequestController extends Controller
                     'model'                      => $item->model,
                     'capacity'                   => $item->capacity,
                     'specs'                      => $item->specs,
-                    'item_requirement_note'      => $requirement,
+                    'item_requirement_note'      => $purposes, // Alasan masuk sini
                     'quantity'                   => $item->quantity,
                     'unit'                       => $item->unit,
                     'picture'                    => $item->picture,

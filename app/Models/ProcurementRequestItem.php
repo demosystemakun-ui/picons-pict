@@ -6,10 +6,15 @@ use Illuminate\Database\Eloquent\Model;
 
 class ProcurementRequestItem extends Model
 {
+    /**
+     * The attributes that are mass assignable.
+     *
+     * @var array<int, string>
+     */
     protected $fillable = [
         'procurement_request_id',
-        'consumable_request_item_id', // 🌟 BARU: Traceability ke Consumable Request
-        'department_id',              // 🌟 BARU: Untuk Distribusi Stok
+        'consumable_request_item_id', // Traceability ke Consumable Request
+        'department_id',              // Untuk Distribusi Stok
         'item_name',
         'brand',
         'type',

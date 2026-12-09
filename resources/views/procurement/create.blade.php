@@ -291,7 +291,8 @@
                 </div>
 
                 {{-- REQUIRED SPEC: dropdown label + nilai, bisa tambah baris --}}
-                <div>
+                {{-- Diberi ID requiredSpecSection agar bisa disembunyikan via JS jika item > 1 --}}
+                <div id="requiredSpecSection">
                     <div class="flex items-center justify-between mb-1.5">
                         <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
                             Required Spec <span class="text-gray-400 font-normal">(opsional)</span>
@@ -347,6 +348,15 @@
                     <div class="space-y-2">
                         @foreach($prefill['items'] as $index => $item)
                             <div class="rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/30 p-3">
+                                {{-- HIDDEN INPUTS UNTUK MENYIMPAN DATA DARI CONSUMABLE --}}
+                                <input type="hidden" name="items[{{ $index }}][brand]" value="{{ $item['brand'] ?? '' }}">
+                                <input type="hidden" name="items[{{ $index }}][type]" value="{{ $item['type'] ?? '' }}">
+                                <input type="hidden" name="items[{{ $index }}][model]" value="{{ $item['model'] ?? '' }}">
+                                <input type="hidden" name="items[{{ $index }}][capacity]" value="{{ $item['capacity'] ?? '' }}">
+                                <input type="hidden" name="items[{{ $index }}][specs]" value="{{ $item['specs'] ?? '' }}">
+                                <input type="hidden" name="items[{{ $index }}][consumable_request_item_id]" value="{{ $item['consumable_request_item_id'] ?? '' }}">
+                                <input type="hidden" name="items[{{ $index }}][department_id]" value="{{ $item['department_id'] ?? '' }}">
+
                                 <div class="grid grid-cols-12 gap-2">
                                     <div class="col-span-12 sm:col-span-5">
                                         <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-1">Item Name</label>
@@ -364,7 +374,7 @@
                                                class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2.5">
                                     </div>
                                     <div class="col-span-12 sm:col-span-5">
-                                        <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-1">Requirement / Spec</label>
+                                        <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-1">Requirement / Reason</label>
                                         <input type="text" name="items[{{ $index }}][item_requirement_note]" value="{{ $item['item_requirement_note'] ?? '' }}"
                                                class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2.5">
                                     </div>
@@ -621,6 +631,27 @@
         });
     }
 
+    function toggleRequiredSpec() {
+        const specSection = document.getElementById('requiredSpecSection');
+        if (!specSection) return;
+
+        // Cek jumlah item dari prefill
+        const prefillCount = {{ isset($prefill['items']) ? count($prefill['items']) : 0 }};
+        let totalItems = prefillCount;
+
+        // Jika bukan dari prefill, hitung dari input manual
+        if (prefillCount === 0) {
+            totalItems = document.querySelectorAll('#manualItemContainer .item-row').length;
+        }
+
+        // Jika barang lebih dari 1, sembunyikan Required Spec (karena sudah digabung ke kolom masing-masing item)
+        if (totalItems > 1) {
+            specSection.style.display = 'none';
+        } else {
+            specSection.style.display = 'block';
+        }
+    }
+
     function addManualItem() {
         const container = document.getElementById('manualItemContainer');
         if (!container) return;
@@ -646,7 +677,7 @@
                 <input type="text" name="items[${manualItemIndex}][unit]" value="Pcs" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
             <div class="col-span-4 sm:col-span-1 flex justify-center pb-1">
-                <button type="button" onclick="this.closest('.item-row').remove()" class="p-2 text-rose-500 hover:bg-rose-50 rounded-md transition" title="Hapus Baris">
+                <button type="button" onclick="this.closest('.item-row').remove(); toggleRequiredSpec();" class="p-2 text-rose-500 hover:bg-rose-50 rounded-md transition" title="Hapus Baris">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                 </button>
             </div>
@@ -654,6 +685,7 @@
 
         container.appendChild(newRow);
         manualItemIndex++;
+        toggleRequiredSpec(); // Panggil fungsi untuk mengecek dan menyembunyikan spec
     }
 
     // ====== REQUIRED SPEC (dropdown label + nilai, bisa tambah baris) ======
@@ -850,6 +882,7 @@
         initRequesterSearchSelect();
         initApprovalSignerSync();
         initRequiredSpec();
+        toggleRequiredSpec(); // Cek awal saat halaman dimuat
     });
 </script>
 @endpush

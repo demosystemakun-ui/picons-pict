@@ -317,6 +317,14 @@
                 <div id="manualItemContainer" class="space-y-3">
                     @foreach($procurementRequest->items as $index => $item)
                         <div class="item-row grid grid-cols-12 gap-3 items-end p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30">
+                            {{-- HIDDEN INPUTS: Wajib ada agar data dari Consumable tidak hilang saat di-edit --}}
+                            <input type="hidden" name="items[{{ $index }}][brand]" value="{{ $item->brand }}">
+                            <input type="hidden" name="items[{{ $index }}][type]" value="{{ $item->type }}">
+                            <input type="hidden" name="items[{{ $index }}][model]" value="{{ $item->model }}">
+                            <input type="hidden" name="items[{{ $index }}][capacity]" value="{{ $item->capacity }}">
+                            <input type="hidden" name="items[{{ $index }}][specs]" value="{{ $item->specs }}">
+                            <input type="hidden" name="items[{{ $index }}][consumable_request_item_id]" value="{{ $item->consumable_request_item_id }}">
+                            <input type="hidden" name="items[{{ $index }}][department_id]" value="{{ $item->department_id }}">
                             <input type="hidden" name="items[{{ $index }}][existing_picture]" value="{{ $item->picture }}">
 
                             <div class="col-span-12 sm:col-span-4">
@@ -345,7 +353,8 @@
                             <div class="col-span-12 sm:col-span-12 flex justify-end mt-2 sm:mt-0">
                                 @if($loop->index > 0)
                                     <button type="button" onclick="this.closest('.item-row').remove()" class="text-xs text-rose-500 hover:text-rose-700 font-medium flex items-center gap-1">
-                                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Hapus Item
+                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                        Hapus Item
                                     </button>
                                 @endif
                             </div>

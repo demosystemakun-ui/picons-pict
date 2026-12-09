@@ -168,9 +168,16 @@ class ProcurementRequestController extends Controller
             'coo_name' => 'nullable|string|max:255',
             'items' => 'nullable|array',
             'items.*.item_name' => 'required_with:items|string|max:255',
+            'items.*.brand' => 'nullable|string|max:255',
+            'items.*.type' => 'nullable|string|max:255',
+            'items.*.model' => 'nullable|string|max:255',
+            'items.*.capacity' => 'nullable|string|max:255',
+            'items.*.specs' => 'nullable|string',
             'items.*.item_requirement_note' => 'nullable|string',
             'items.*.quantity' => 'required_with:items|numeric|min:0.01',
             'items.*.unit' => 'nullable|string|max:50',
+            'items.*.consumable_request_item_id' => 'nullable|integer',
+            'items.*.department_id' => 'nullable|integer',
             'consumable_request_ids' => 'nullable|array',
             'consumable_request_ids.*' => 'exists:consumable_requests,id',
         ];
@@ -235,10 +242,17 @@ class ProcurementRequestController extends Controller
 
             foreach ($itemsData as $item) {
                 $procurementRequest->items()->create([
-                    'item_name' => $item['item_name'],
-                    'item_requirement_note' => $item['item_requirement_note'] ?? null,
-                    'quantity' => $item['quantity'],
-                    'unit' => $item['unit'] ?? 'Pcs',
+                    'item_name'                  => $item['item_name'],
+                    'brand'                      => $item['brand'] ?? null,
+                    'type'                       => $item['type'] ?? null,
+                    'model'                      => $item['model'] ?? null,
+                    'capacity'                   => $item['capacity'] ?? null,
+                    'specs'                      => $item['specs'] ?? null,
+                    'item_requirement_note'      => $item['item_requirement_note'] ?? null,
+                    'quantity'                   => $item['quantity'],
+                    'unit'                       => $item['unit'] ?? 'Pcs',
+                    'consumable_request_item_id' => $item['consumable_request_item_id'] ?? null,
+                    'department_id'              => $item['department_id'] ?? null,
                 ]);
             }
 
@@ -338,9 +352,16 @@ class ProcurementRequestController extends Controller
             'coo_name' => 'nullable|string|max:255',
             'items' => 'required|array|min:1',
             'items.*.item_name' => 'required|string|max:255',
+            'items.*.brand' => 'nullable|string|max:255',
+            'items.*.type' => 'nullable|string|max:255',
+            'items.*.model' => 'nullable|string|max:255',
+            'items.*.capacity' => 'nullable|string|max:255',
+            'items.*.specs' => 'nullable|string',
             'items.*.item_requirement_note' => 'nullable|string',
             'items.*.quantity' => 'required|numeric|min:0.01',
             'items.*.unit' => 'nullable|string|max:50',
+            'items.*.consumable_request_item_id' => 'nullable|integer',
+            'items.*.department_id' => 'nullable|integer',
             'items.*.picture' => 'nullable|image|max:2048',
             'items.*.existing_picture' => 'nullable|string',
         ];
@@ -419,11 +440,18 @@ class ProcurementRequestController extends Controller
                 }
 
                 $procurementRequest->items()->create([
-                    'item_name' => $itemData['item_name'],
-                    'item_requirement_note' => $itemData['item_requirement_note'] ?? null,
-                    'quantity' => $itemData['quantity'],
-                    'unit' => $itemData['unit'] ?? null,
-                    'picture' => $picturePath,
+                    'item_name'                  => $itemData['item_name'],
+                    'brand'                      => $itemData['brand'] ?? null,
+                    'type'                       => $itemData['type'] ?? null,
+                    'model'                      => $itemData['model'] ?? null,
+                    'capacity'                   => $itemData['capacity'] ?? null,
+                    'specs'                      => $itemData['specs'] ?? null,
+                    'item_requirement_note'      => $itemData['item_requirement_note'] ?? null,
+                    'quantity'                   => $itemData['quantity'],
+                    'unit'                       => $itemData['unit'] ?? 'Pcs',
+                    'consumable_request_item_id' => $itemData['consumable_request_item_id'] ?? null,
+                    'department_id'              => $itemData['department_id'] ?? null,
+                    'picture'                    => $picturePath,
                 ]);
             }
 
@@ -1044,17 +1072,30 @@ class ProcurementRequestController extends Controller
             'background' => $model->background,
             'purpose' => $model->purpose,
             'required_spec' => $requiredSpec,
+            
+            // PERBAIKAN: Tambahkan brand, type, model, capacity, specs ke dalam array purchase_items
             'purchase_items' => $model->items->isNotEmpty()
                 ? $model->items->map(fn ($item) => [
                     'item' => $item->item_name,
+                    'brand' => $item->brand,
+                    'type' => $item->type,
+                    'model' => $item->model,
+                    'capacity' => $item->capacity,
+                    'specs' => $item->specs,
                     'requirement' => $item->item_requirement_note,
                     'quantity' => $item->quantity,
                 ])->toArray()
                 : [[
                     'item' => $model->item_name,
+                    'brand' => null,
+                    'type' => null,
+                    'model' => null,
+                    'capacity' => null,
+                    'specs' => null,
                     'requirement' => $model->item_requirement_note,
                     'quantity' => $model->quantity,
                 ]],
+                
             'target_purchase' => $model->target_purchase,
             'signatures' => [
                 ['role' => 'PIC', 'name' => $model->pic_name, 'approved' => (bool) $model->is_pic_approved],
