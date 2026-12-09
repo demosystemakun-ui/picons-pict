@@ -225,27 +225,27 @@ class ConsumableRequestController extends Controller
         }
     }
 
-   public function show(ConsumableRequest $consumableRequest)
-{
-    $user = auth()->user();
+    public function show(ConsumableRequest $consumableRequest)
+    {
+        $user = auth()->user();
 
-    if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
-        // Izinkan
-    } elseif ($user->hasRole('Admin Departemen')) {
-        if (optional($consumableRequest->user)->department_id !== $user->department_id) {
+        if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
+            // Izinkan
+        } elseif ($user->hasRole('Admin Departemen')) {
+            if (optional($consumableRequest->user)->department_id !== $user->department_id) {
+                abort(403, 'Unauthorized action.');
+            }
+        } elseif ($consumableRequest->user_id !== auth()->id()) {
             abort(403, 'Unauthorized action.');
         }
-    } elseif ($consumableRequest->user_id !== auth()->id()) {
-        abort(403, 'Unauthorized action.');
+
+        $consumableRequest->load(['items', 'user']);
+
+        return view('consumable-requests.show', array_merge(
+            ['consumableRequest' => $consumableRequest],
+            $this->formData()
+        ));
     }
-
-    $consumableRequest->load(['items', 'user']);
-
-    return view('consumable-requests.show', array_merge(
-        ['consumableRequest' => $consumableRequest],
-        $this->formData()
-    ));
-}
 
     public function edit(ConsumableRequest $consumableRequest)
     {
@@ -584,7 +584,47 @@ class ConsumableRequestController extends Controller
             ->with('success', 'Successfully consolidated Consumable Requests into Purchase Requisition (PR).');
     }
 
-          public function processConsolidation(Request $request)
+    /**
+     * Susun teks "Required Spec" (Detail & Reason) untuk PR yang hanya berisi 1 barang.
+     * Format tiap baris "Label : nilai" agar bisa diparsing ulang oleh form PR (spec rows).
+     */
+    private function buildSingleItemRequiredSpec(array $item): string
+    {
+        $lines = [];
+
+        if (!empty($item['item_name'])) {
+            $lines[] = trim((string) $item['item_name']);
+        }
+        if (!empty($item['brand'])) {
+            $lines[] = 'Brand : ' . trim((string) $item['brand']);
+        }
+        if (!empty($item['type'])) {
+            $lines[] = 'Type : ' . trim((string) $item['type']);
+        }
+        if (!empty($item['model'])) {
+            $lines[] = 'Model : ' . trim((string) $item['model']);
+        }
+        if (!empty($item['capacity'])) {
+            $lines[] = 'Capacity : ' . trim((string) $item['capacity']);
+        }
+
+        if (!empty($item['specs'])) {
+            foreach (preg_split('/\r\n|\r|\n/', (string) $item['specs']) as $specLine) {
+                $specLine = trim($specLine);
+                if ($specLine !== '') {
+                    $lines[] = $specLine;
+                }
+            }
+        }
+
+        if (!empty($item['item_requirement_note'])) {
+            $lines[] = 'Reason : ' . trim((string) $item['item_requirement_note']);
+        }
+
+        return implode("\n", $lines);
+    }
+
+    public function processConsolidation(Request $request)
     {
         $user = auth()->user();
 
@@ -593,12 +633,13 @@ class ConsumableRequestController extends Controller
         }
 
         $validated = $request->validate([
-            'no'            => 'required|string|max:100',
-            'background'    => 'nullable|string',
-            'purpose'       => 'nullable|string',
-            'required_spec' => 'nullable|string',
-            'request_ids'   => 'required|array|min:1',
-            'request_ids.*' => 'exists:consumable_requests,id',
+            'no'              => 'required|string|max:100',
+            'target_purchase' => 'nullable|string|max:255',
+            'background'      => 'nullable|string',
+            'purpose'         => 'nullable|string',
+            'required_spec'   => 'nullable|string',
+            'request_ids'     => 'required|array|min:1',
+            'request_ids.*'   => 'exists:consumable_requests,id',
         ]);
 
         $consumableRequests = ConsumableRequest::with('items', 'user')
@@ -611,13 +652,10 @@ class ConsumableRequestController extends Controller
         }
 
         $itemsPayload = [];
-        $totalQuantity = 0;
 
         foreach ($consumableRequests as $cr) {
             foreach ($cr->items as $item) {
-                $totalQuantity += $item->quantity;
-
-                // Gabungkan alasan (purpose) ke dalam requirement note
+                // Gabungkan alasan (purpose 1-3) menjadi "Reason" per barang
                 $purposes = collect([
                     $item->purpose_1,
                     $item->purpose_2,
@@ -631,7 +669,7 @@ class ConsumableRequestController extends Controller
                     'model'                      => $item->model,
                     'capacity'                   => $item->capacity,
                     'specs'                      => $item->specs,
-                    'item_requirement_note'      => $purposes, // Alasan masuk sini
+                    'item_requirement_note'      => $purposes,
                     'quantity'                   => $item->quantity,
                     'unit'                       => $item->unit,
                     'picture'                    => $item->picture,
@@ -641,13 +679,29 @@ class ConsumableRequestController extends Controller
             }
         }
 
+        /*
+         * ATURAN TEMPLATE REQUIRED SPEC:
+         *  - 1 barang   → template teks: Detail & Reason masuk ke kolom Required Spec.
+         *                 (jika admin mengisi manual, isian admin yang dipakai)
+         *  - >1 barang  → template tabel: Required Spec dikosongkan, Detail & Reason
+         *                 per barang ditampilkan sebagai tabel saat Print/PDF.
+         */
+        $requiredSpec = null;
+        if (count($itemsPayload) === 1) {
+            $manualSpec   = trim((string) ($validated['required_spec'] ?? ''));
+            $requiredSpec = $manualSpec !== ''
+                ? $manualSpec
+                : $this->buildSingleItemRequiredSpec($itemsPayload[0]);
+        }
+
         $prefillData = [
-            'no'            => $validated['no'],
-            'background'    => $validated['background'] ?: 'Consolidation automatically from ' . $consumableRequests->count() . ' Approved Consumable Requests.',
-            'purpose'       => $validated['purpose'] ?: 'Meeting operational consumable needs.',
-            'required_spec' => $validated['required_spec'] ?? null,
-            'items'         => $itemsPayload,
-            'request_ids'   => $validated['request_ids'],
+            'no'              => $validated['no'],
+            'target_purchase' => $validated['target_purchase'] ?? null,
+            'background'      => $validated['background'] ?: 'Consolidation automatically from ' . $consumableRequests->count() . ' Approved Consumable Requests.',
+            'purpose'         => $validated['purpose'] ?: 'Meeting operational consumable needs.',
+            'required_spec'   => $requiredSpec,
+            'items'           => $itemsPayload,
+            'request_ids'     => $validated['request_ids'],
         ];
 
         session()->flash('prefill_pr_data', $prefillData);

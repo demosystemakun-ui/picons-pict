@@ -1030,29 +1030,55 @@ class ProcurementRequestController extends Controller
         return "{$winner->vendor_name} was selected because it offers the best value for money and meets all the required specifications for this procurement.";
     }
 
+    /**
+     * Susun data untuk Print / PDF PR Awal.
+     *
+     * ATURAN KOLOM "REQUIRED SPEC (Detail and reason of it)":
+     *  - 1 barang  → mode 'text'  : teks bebas (required_spec manual, atau otomatis dari
+     *                               nama + Brand/Type/Model/Capacity/specs + Reason barang).
+     *  - >1 barang → mode 'table' : required_spec dikosongkan, view menampilkan tabel
+     *                               "No | Detail & Reason | No | Detail & Reason".
+     */
     private function mapToPrintData(ProcurementRequest $model): array
     {
         $model->loadMissing('items', 'finalComparison');
         $final = $this->resolveFinalComparisonRecord($model);
-        $specBlocks = [];
         $itemCount = $model->items->count();
 
-        foreach ($model->items as $item) {
-            $lines = [];
-            if ($itemCount > 1 && !empty($item->item_name)) $lines[] = $item->item_name;
-            if (!empty($item->brand)) $lines[] = 'Brand : ' . $item->brand;
-            if (!empty($item->type)) $lines[] = 'Type : ' . $item->type;
-            if (!empty($item->model)) $lines[] = 'Model : ' . $item->model;
-            if (!empty($item->capacity)) $lines[] = 'Capacity : ' . $item->capacity;
-            if (!empty($item->specs)) {
-                $specsLines = array_filter(array_map('trim', explode("\n", $item->specs)));
-                $lines = array_merge($lines, $specsLines);
-            }
-            if (count($lines)) $specBlocks[] = implode("\n", $lines);
-        }
+        $isMultiItem = $itemCount > 1;
 
-        $autoSpec = !empty($specBlocks) ? implode("\n\n", $specBlocks) : '';
-        $requiredSpec = !empty($model->required_spec) ? $model->required_spec : $autoSpec;
+        if ($isMultiItem) {
+            $requiredSpec     = '';
+            $requiredSpecMode = 'table';
+        } else {
+            $requiredSpecMode = 'text';
+
+            if (!empty(trim((string) $model->required_spec))) {
+                $requiredSpec = $model->required_spec;
+            } else {
+                $lines = [];
+                $item  = $model->items->first();
+
+                if ($item) {
+                    if (!empty($item->item_name)) $lines[] = $item->item_name;
+                    if (!empty($item->brand))     $lines[] = 'Brand : ' . $item->brand;
+                    if (!empty($item->type))      $lines[] = 'Type : ' . $item->type;
+                    if (!empty($item->model))     $lines[] = 'Model : ' . $item->model;
+                    if (!empty($item->capacity))  $lines[] = 'Capacity : ' . $item->capacity;
+
+                    if (!empty($item->specs)) {
+                        $specsLines = array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string) $item->specs)));
+                        $lines = array_merge($lines, $specsLines);
+                    }
+
+                    if (!empty($item->item_requirement_note)) {
+                        $lines[] = 'Reason : ' . trim((string) $item->item_requirement_note);
+                    }
+                }
+
+                $requiredSpec = implode("\n", $lines);
+            }
+        }
 
         $printDate = $final?->request_date ?? $model->date;
 
@@ -1072,8 +1098,8 @@ class ProcurementRequestController extends Controller
             'background' => $model->background,
             'purpose' => $model->purpose,
             'required_spec' => $requiredSpec,
-            
-            // PERBAIKAN: Tambahkan brand, type, model, capacity, specs ke dalam array purchase_items
+            'required_spec_mode' => $requiredSpecMode,
+
             'purchase_items' => $model->items->isNotEmpty()
                 ? $model->items->map(fn ($item) => [
                     'item' => $item->item_name,
@@ -1095,7 +1121,7 @@ class ProcurementRequestController extends Controller
                     'requirement' => $model->item_requirement_note,
                     'quantity' => $model->quantity,
                 ]],
-                
+
             'target_purchase' => $model->target_purchase,
             'signatures' => [
                 ['role' => 'PIC', 'name' => $model->pic_name, 'approved' => (bool) $model->is_pic_approved],

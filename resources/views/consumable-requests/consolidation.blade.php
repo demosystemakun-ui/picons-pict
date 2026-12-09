@@ -51,6 +51,20 @@
                     <textarea name="purpose" rows="2" placeholder="Optional, e.g., To support operational activities..."
                               class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm focus:ring-primary-500 focus:border-primary-500">{{ old('purpose') }}</textarea>
                 </div>
+
+                {{-- FIELD REQUIRED SPEC (Opsional) --}}
+                <div class="md:col-span-2">
+                    <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">
+                        Required Spec <span class="text-gray-400 font-normal">(Optional)</span>
+                    </label>
+                    <textarea name="required_spec" rows="2" placeholder="Biarkan kosong jika ingin otomatis mengambil detail & reason dari Consumable Request..."
+                              class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm focus:ring-primary-500 focus:border-primary-500">{{ old('required_spec') }}</textarea>
+                    <p class="text-[11px] text-gray-500 mt-1">
+                        Jika dikosongkan: <strong>1 barang</strong> → Detail &amp; Reason otomatis masuk ke kolom Required Spec (format teks).
+                        <strong>Lebih dari 1 barang</strong> → sistem otomatis membuat tabel Detail &amp; Reason per barang pada saat Print/PDF
+                        (isian manual di sini hanya dipakai untuk 1 barang).
+                    </p>
+                </div>
             </div>
         </div>
 

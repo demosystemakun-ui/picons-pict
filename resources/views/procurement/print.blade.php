@@ -1,6 +1,10 @@
 {{--
     resources/views/procurement/print.blade.php
     Print-optimized A4 Procurement Request form.
+
+    REQUIRED SPEC:
+      - 1 barang  (required_spec_mode = 'text')  → kotak teks (template 1)
+      - >1 barang (required_spec_mode = 'table') → tabel No | Detail & Reason (template 2)
 --}}
 
 @php
@@ -20,6 +24,42 @@
         }
     }
 
+    /**
+     * Gabungkan nama barang + detail (brand/type/model/capacity/specs) + reason
+     * menjadi satu teks untuk kolom "Detail & Reason".
+     * Contoh: "Rompi (Brand: X, Type: Y, Warna biru, Reason: untuk operasional)"
+     */
+    if (! function_exists('pr_form_detail_text')) {
+        function pr_form_detail_text(?array $it): string {
+            if (!$it) {
+                return '';
+            }
+
+            $name = trim((string) ($it['item'] ?? $it['item_name'] ?? ''));
+            $d    = [];
+
+            if (!empty($it['brand']))    $d[] = 'Brand: ' . trim($it['brand']);
+            if (!empty($it['type']))     $d[] = 'Type: ' . trim($it['type']);
+            if (!empty($it['model']))    $d[] = 'Model: ' . trim($it['model']);
+            if (!empty($it['capacity'])) $d[] = 'Capacity: ' . trim($it['capacity']);
+
+            if (!empty($it['specs'])) {
+                foreach (preg_split('/\r\n|\r|\n/', (string) $it['specs']) as $line) {
+                    $line = trim($line);
+                    if ($line !== '') {
+                        $d[] = $line;
+                    }
+                }
+            }
+
+            if (!empty($it['requirement'])) {
+                $d[] = 'Reason: ' . trim((string) $it['requirement']);
+            }
+
+            return $name . (count($d) ? ' (' . implode(', ', $d) . ')' : '');
+        }
+    }
+
     /* ═══════════════════════════════════════════════════════════════
        DATA NORMALIZATION
     ═══════════════════════════════════════════════════════════════ */
@@ -34,6 +74,10 @@
     $rowCount   = max((int) ceil(count($items) / 2), 4);
     $leftItems  = array_slice($items, 0, $rowCount);
     $rightItems = array_slice($items, $rowCount);
+
+    // Mode Required Spec: tabel jika barang > 1, selain itu teks
+    $useSpecTable = ($procurement['required_spec_mode'] ?? null) === 'table'
+        || (($procurement['required_spec_mode'] ?? null) === null && count($items) > 1);
 
     $signatures = $procurement['signatures'] ?? [
         ['role' => 'PIC',         'name' => ''],
@@ -266,11 +310,11 @@
 </head>
 <body>
 
-{{-- ═══ TAMBAHAN WATERMARK DRAFT ═══ --}}
+{{-- ═══ WATERMARK DRAFT ═══ --}}
 @if(isset($isDraft) && $isDraft)
     <div class="watermark">DRAFT</div>
 @endif
-{{-- ═════════════════════════════════ --}}
+{{-- ═════════════════════════ --}}
 
 <div class="sheet">
     <table class="main-table">
@@ -325,65 +369,35 @@
                 <td colspan="4" class="section-hint">{{ $section['hint'] }}</td>
             </tr>
             <tr>
-                @if($section['label'] === 'Required spec' && empty($section['value']) && count($items) > 0)
-                    {{-- TAMPILAN TABEL DETAIL BARANG (SESUAI GAMBAR 4) --}}
+                @if($section['label'] === 'Required spec' && $useSpecTable && count($items) > 1)
+                    {{-- TEMPLATE 2: BARANG > 1 → TABEL DETAIL & REASON --}}
                     <td colspan="5" style="padding: 0; border: 1px solid #000;">
                         <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
                             <tr>
                                 <th style="width: 5%; text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
-                                <th style="width: 45%; text-align: left; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail & Reason</th>
+                                <th style="width: 45%; text-align: left; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail &amp; Reason</th>
                                 <th style="width: 5%; text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
-                                <th style="width: 45%; text-align: left; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail & Reason</th>
+                                <th style="width: 45%; text-align: left; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail &amp; Reason</th>
                             </tr>
                             @for($i = 0; $i < $rowCount; $i++)
                                 @php
-                                    // Proses Data Kiri
-                                    $left = $leftItems[$i] ?? null;
-                                    $leftDetails = '';
-                                    if ($left) {
-                                        $d = [];
-                                        if (!empty($left['brand'])) $d[] = 'Brand: ' . $left['brand'];
-                                        if (!empty($left['type'])) $d[] = 'Type: ' . $left['type'];
-                                        if (!empty($left['model'])) $d[] = 'Model: ' . $left['model'];
-                                        if (!empty($left['capacity'])) $d[] = 'Capacity: ' . $left['capacity'];
-                                        if (!empty($left['specs'])) $d[] = trim($left['specs']);
-                                        if (!empty($left['requirement'])) $d[] = $left['requirement'];
-                                        
-                                        $leftDetails = ($left['item'] ?? $left['item_name'] ?? '');
-                                        if (count($d) > 0) {
-                                            $leftDetails .= ' (' . implode(' - ', array_filter($d)) . ')';
-                                        }
-                                    }
-
-                                    // Proses Data Kanan
-                                    $right = $rightItems[$i] ?? null;
-                                    $rightDetails = '';
-                                    if ($right) {
-                                        $d = [];
-                                        if (!empty($right['brand'])) $d[] = 'Brand: ' . $right['brand'];
-                                        if (!empty($right['type'])) $d[] = 'Type: ' . $right['type'];
-                                        if (!empty($right['model'])) $d[] = 'Model: ' . $right['model'];
-                                        if (!empty($right['capacity'])) $d[] = 'Capacity: ' . $right['capacity'];
-                                        if (!empty($right['specs'])) $d[] = trim($right['specs']);
-                                        if (!empty($right['requirement'])) $d[] = $right['requirement'];
-                                        
-                                        $rightDetails = ($right['item'] ?? $right['item_name'] ?? '');
-                                        if (count($d) > 0) {
-                                            $rightDetails .= ' (' . implode(' - ', array_filter($d)) . ')';
-                                        }
-                                    }
+                                    $left         = $leftItems[$i] ?? null;
+                                    $right        = $rightItems[$i] ?? null;
+                                    $leftDetails  = pr_form_detail_text($left);
+                                    $rightDetails = pr_form_detail_text($right);
+                                    $rowBorder    = $i < $rowCount - 1 ? 'border-bottom: 1px solid #000;' : '';
                                 @endphp
                                 <tr>
-                                    <td style="text-align: center; border-right: 1px solid #000; {{ $i < $rowCount - 1 ? 'border-bottom: 1px solid #000;' : '' }} padding: 4px; font-size: 10px;">{{ $left ? $i + 1 : '' }}</td>
-                                    <td style="border-right: 1px solid #000; {{ $i < $rowCount - 1 ? 'border-bottom: 1px solid #000;' : '' }} padding: 4px 6px; font-size: 10px; vertical-align: top;">{{ $leftDetails }}</td>
-                                    <td style="text-align: center; border-right: 1px solid #000; {{ $i < $rowCount - 1 ? 'border-bottom: 1px solid #000;' : '' }} padding: 4px; font-size: 10px;">{{ $right ? $i + $rowCount + 1 : '' }}</td>
-                                    <td style="{{ $i < $rowCount - 1 ? 'border-bottom: 1px solid #000;' : '' }} padding: 4px 6px; font-size: 10px; vertical-align: top;">{{ $rightDetails }}</td>
+                                    <td style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 4px; font-size: 10px;">{{ $left ? $i + 1 : '' }}</td>
+                                    <td style="border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 6px; font-size: 10px; line-height: 1.25; vertical-align: top;">{{ $leftDetails }}</td>
+                                    <td style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 4px; font-size: 10px;">{{ $right ? $i + $rowCount + 1 : '' }}</td>
+                                    <td style="{{ $rowBorder }} padding: 4px 6px; font-size: 10px; line-height: 1.25; vertical-align: top;">{{ $rightDetails }}</td>
                                 </tr>
                             @endfor
                         </table>
                     </td>
                 @else
-                    {{-- TAMPILAN TEXT BOX BIASA (JIKA DIISI MANUAL / KOSONG) --}}
+                    {{-- TEMPLATE 1: BARANG 1 (ATAU BACKGROUND/PURPOSE) → KOTAK TEKS --}}
                     <td colspan="5" class="section-body">{!! pr_form_nl2p($section['value']) !!}</td>
                 @endif
             </tr>
@@ -417,7 +431,7 @@
                             $bottomBorder = $isLastRow ? 'border-bottom: none;' : 'border-bottom: 1px solid #000;';
                             
                             // HANYA TAMPILKAN NAMA BARANG
-                            $leftText = $left ? ($left['item'] ?? $left['item_name'] ?? '') : '';
+                            $leftText  = $left ? ($left['item'] ?? $left['item_name'] ?? '') : '';
                             $rightText = $right ? ($right['item'] ?? $right['item_name'] ?? '') : '';
                         @endphp
                         <tr>
