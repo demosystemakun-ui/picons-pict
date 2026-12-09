@@ -60,12 +60,17 @@
             'hint'  => '(What is the effect to purchase it? What is if not purchase it?)',
             'value' => $procurement['purpose'] ?? '',
         ],
-        [
+    ];
+
+    // LOGIKA: Jika barang <= 1, tampilkan Required Spec.
+    // Jika barang > 1, Required Spec dihilangkan karena sudah digabung ke nama barang.
+    if (count($items) <= 1) {
+        $textSections[] = [
             'label' => 'Required spec',
             'hint'  => '(Detail and reason of it)',
             'value' => $procurement['required_spec'] ?? '',
-        ],
-    ];
+        ];
+    }
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -334,14 +339,19 @@
             <td colspan="5" style="padding: 0; border: 1px solid #000;">
                 <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
                     <tr>
-                        <td colspan="4" style="text-align: center; font-style: italic; font-size: 9px; border: none; border-bottom: 1px solid #000; padding: 3px 6px;">
+                        <td colspan="6" style="text-align: center; font-style: italic; font-size: 9px; border: none; border-bottom: 1px solid #000; padding: 3px 6px;">
                             (Is it match to our requirement?)
                         </td>
                     </tr>
                     <tr>
-                        <th style="width: 40%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
+                        {{-- Kolom Kiri --}}
+                        <th style="width: 5%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">No.</th>
+                        <th style="width: 35%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
                         <th style="width: 10%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Quantity</th>
-                        <th style="width: 40%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
+                        
+                        {{-- Kolom Kanan --}}
+                        <th style="width: 5%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">No.</th>
+                        <th style="width: 35%; text-align: center; font-weight: normal; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
                         <th style="width: 10%; text-align: center; font-weight: normal; border: none; border-bottom: 1px solid #000; padding: 4px 6px;">Quantity</th>
                     </tr>
                     @for($i = 0; $i < $rowCount; $i++)
@@ -352,7 +362,10 @@
                             $bottomBorder = $isLastRow ? 'border-bottom: none;' : 'border-bottom: 1px solid #000;';
                         @endphp
                         <tr>
-                            {{-- Kolom Kiri --}}
+                            {{-- Data Kiri --}}
+                            <td class="qty" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
+                                {{ $left ? $i + 1 : '' }}
+                            </td>
                             <td class="item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
                                 {{ $left ? ($left['item'] ?? '-') : '' }}
                             </td>
@@ -360,7 +373,10 @@
                                 {{ $left !== null ? (int) ($left['quantity'] ?? 0) : '' }}
                             </td>
 
-                            {{-- Kolom Kanan --}}
+                            {{-- Data Kanan --}}
+                            <td class="qty" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
+                                {{ $right ? $i + $rowCount + 1 : '' }}
+                            </td>
                             <td class="item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">
                                 {{ $right ? ($right['item'] ?? '-') : '' }}
                             </td>
@@ -440,3 +456,5 @@
 
 </body>
 </html>
+
+<!-- sbfjbjsbs -->
