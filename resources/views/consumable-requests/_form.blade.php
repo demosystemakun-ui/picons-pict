@@ -2,13 +2,16 @@
 @php
     $isEdit = isset($consumableRequest) && !empty($consumableRequest->id);
     $signerList = collect($signers ?? []);
-    $authUser = auth()->user();$isAdminRole = $authUser && ($authUser->hasRole('Super Admin')
+    $authUser = auth()->user();
+    $isAdminRole = $authUser && (
+        $authUser->hasRole('Super Admin')
         || $authUser->hasRole('Admin Utama')
         || $authUser->hasRole('Admin Departemen')
     );
 
     $defaultDate = old('date');
-    if (!$defaultDate) {$defaultDate = ($isEdit && !empty($consumableRequest->date))
+    if (!$defaultDate) {
+        $defaultDate = ($isEdit && !empty($consumableRequest->date))
             ? \Carbon\Carbon::parse($consumableRequest->date)->format('Y-m-d')
             : date('Y-m-d');
     }
@@ -29,14 +32,20 @@
 
     $initialItems = old('items');
     if (!is_array($initialItems)) {
-        $initialItems =$isEdit
+        $initialItems = $isEdit
             ? ($consumableRequest->items ?? collect())->map(function ($item) {
                 $picPath = (string) ($item->picture ?? '');
-                $r2Base = rtrim((string) config('filesystems.disks.r2.url', ''), '/');$picUrl = '';
+                $picUrl = '';
                 if ($picPath !== '') {
-                    $picUrl = str_starts_with($picPath, 'http')
-                        ? $picPath
-                        : ($r2Base !== '' ?$r2Base . '/' . ltrim($picPath, '/') : asset('storage/' . ltrim($picPath, '/')));
+                    if (preg_match('/^https?:\/\//i', $picPath)) {
+                        $picUrl = $picPath;
+                    } else {
+                        try {
+                            $picUrl = \Illuminate\Support\Facades\Storage::disk('r2')->url($picPath);
+                        } catch (\Throwable $e) {
+                            $picUrl = asset('storage/' . ltrim($picPath, '/'));
+                        }
+                    }
                 }
 
                 return [
@@ -48,7 +57,7 @@
                     'specs'            => $item->specs ?? '',
                     'purpose_1'        => $item->purpose_1 ?? '',
                     'purpose_2'        => $item->purpose_2 ?? '',
-                    'purpose_3'        =>$item->purpose_3 ?? '',
+                    'purpose_3'        => $item->purpose_3 ?? '',
                     'quantity'         => $item->quantity ?? $item->quantity_requested ?? 1,
                     'unit'             => $item->unit ?? 'Pcs',
                     'existing_picture' => $picPath,
@@ -81,7 +90,7 @@
         <div class="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300">
             <p class="font-semibold mb-1">Periksa kembali inputan Anda:</p>
             <ul class="list-disc list-inside space-y-0.5">
-                @foreach ($errors->all() as$error)
+                @foreach ($errors->all() as $error)
                     <li>{{ $error }}</li>
                 @endforeach
             </ul>
@@ -209,7 +218,7 @@
                                 $deptName = is_object($dept) ? ($dept->name ?? '') : (string) $dept;
                             @endphp
                             @if($deptName !== '')
-                                <option value="{{ $deptName }}" {{ $defaultDepartment ===$deptName ? 'selected' : '' }}>
+                                <option value="{{ $deptName }}" {{ $defaultDepartment === $deptName ? 'selected' : '' }}>
                                     {{ $deptName }}
                                 </option>
                             @endif
@@ -237,15 +246,15 @@
                                 onchange="syncSignerInput(this, 'request_by')"
                                 class="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
                             <option value="">— Select from Master Signers —</option>
-                            @foreach($signerList as$signer)
+                            @foreach($signerList as $signer)
                                 @php
-                                    $signerName =$signer->name ?? '';
-                                    $signerTitle =$signer->position ?? $signer->title ?? $signer->role ?? '';
-                                    $label =$signerName . ($signerTitle ? ' — ' . $signerTitle : '');
+                                    $signerName = $signer->name ?? '';
+                                    $signerTitle = $signer->position ?? $signer->title ?? $signer->role ?? '';
+                                    $label = $signerName . ($signerTitle ? ' — ' . $signerTitle : '');
                                 @endphp
                                 @if($signerName !== '')
                                     <option value="{{ $signerName }}"
-                                            {{ $defaultRequestBy ===$signerName ? 'selected' : '' }}>
+                                            {{ $defaultRequestBy === $signerName ? 'selected' : '' }}>
                                         {{ $label }}
                                     </option>
                                 @endif
@@ -272,15 +281,15 @@
                             onchange="syncSignerInput(this, 'approved_by')"
                             class="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
                         <option value="">— Select from Master Signers —</option>
-                        @foreach($signerList as$signer)
+                        @foreach($signerList as $signer)
                             @php
-                                $signerName =$signer->name ?? '';
-                                $signerTitle =$signer->position ?? $signer->title ?? $signer->role ?? '';
-                                $label =$signerName . ($signerTitle ? ' — ' . $signerTitle : '');
+                                $signerName = $signer->name ?? '';
+                                $signerTitle = $signer->position ?? $signer->title ?? $signer->role ?? '';
+                                $label = $signerName . ($signerTitle ? ' — ' . $signerTitle : '');
                             @endphp
                             @if($signerName !== '')
                                 <option value="{{ $signerName }}"
-                                        {{ $defaultApprovedBy ===$signerName ? 'selected' : '' }}>
+                                        {{ $defaultApprovedBy === $signerName ? 'selected' : '' }}>
                                     {{ $label }}
                                 </option>
                             @endif
@@ -305,15 +314,15 @@
                             onchange="syncSignerInput(this, 'verified_by')"
                             class="w-full h-9 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors">
                         <option value="">— Select from Master Signers —</option>
-                        @foreach($signerList as$signer)
+                        @foreach($signerList as $signer)
                             @php
-                                $signerName =$signer->name ?? '';
-                                $signerTitle =$signer->position ?? $signer->title ?? $signer->role ?? '';
-                                $label =$signerName . ($signerTitle ? ' — ' . $signerTitle : '');
+                                $signerName = $signer->name ?? '';
+                                $signerTitle = $signer->position ?? $signer->title ?? $signer->role ?? '';
+                                $label = $signerName . ($signerTitle ? ' — ' . $signerTitle : '');
                             @endphp
                             @if($signerName !== '')
                                 <option value="{{ $signerName }}"
-                                        {{ $defaultVerifiedBy ===$signerName ? 'selected' : '' }}>
+                                        {{ $defaultVerifiedBy === $signerName ? 'selected' : '' }}>
                                     {{ $label }}
                                 </option>
                             @endif
