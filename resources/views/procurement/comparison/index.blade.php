@@ -115,6 +115,111 @@
             'rejected'       => [],
         ]];
     };
+
+    /* ═══════════════════════════════════════════════════════════════
+       CHECKLIST TRACKING BARANG PR AWAL VS HASIL SCAN/COMPARE VENDOR
+    ═══════════════════════════════════════════════════════════════ */
+    $prItemsList = ($procurement->items && $procurement->items->count() > 0)
+        ? $procurement->items
+        : collect([(object) [
+            'id'                    => 0,
+            'item_name'             => $procurement->item_name,
+            'brand'                 => null,
+            'type'                  => null,
+            'model'                 => null,
+            'capacity'              => null,
+            'specs'                 => null,
+            'item_requirement_note' => $procurement->item_requirement_note,
+            'quantity'              => $procurement->quantity,
+            'unit'                  => 'Pcs',
+        ]]);
+
+    // Kumpulkan semua nama produk & kategori yang sudah masuk di vendor comparison
+    $comparedEntries = [];
+    foreach ($vendorsCollection as $v) {
+        $vLabel = $v->vendor_name . ($v->marketplace ? " ({$v->marketplace})" : '');
+
+        foreach (($v->items ?? collect()) as $vi) {
+            $comparedEntries[] = [
+                'vendor' => $vLabel,
+                'text'   => mb_strtolower(trim($vi->product_name . ' ' . ($vi->variant ?? ''))),
+            ];
+        }
+
+        if (preg_match('/<!--SAW_CANDIDATES:(.*?)-->/s', (string) ($v->notes ?? ''), $mCand)) {
+            $candArr = json_decode($mCand[1], true);
+            if (is_array($candArr)) {
+                foreach ($candArr as $cRow) {
+                    $comparedEntries[] = [
+                        'vendor' => $vLabel,
+                        'text'   => mb_strtolower(trim(($cRow['category_label'] ?? '') . ' ' . ($cRow['product_name'] ?? '') . ' ' . ($cRow['variant'] ?? ''))),
+                    ];
+                }
+            }
+        }
+    }
+
+    $stopWords = ['unit', 'pcs', 'set', 'box', 'rim', 'botol', 'pack', 'buah', 'untuk', 'dan', 'dengan', 'yang', 'all', 'in', 'one'];
+
+    $prChecklist = $prItemsList->map(function ($prItem) use ($comparedEntries, $stopWords) {
+        $rawName = trim((string) ($prItem->item_name ?? ''));
+        // Hilangkan satuan dalam kurung di akhir nama, misal "Laptop (Unit)" -> "Laptop"
+        $cleanName = trim((string) preg_replace('/\([^)]*\)\s*$/', '', $rawName));
+
+        $specParts = array_filter([
+            $prItem->brand ? 'Brand: ' . $prItem->brand : null,
+            $prItem->type ? 'Type: ' . $prItem->type : null,
+            $prItem->model ? 'Model: ' . $prItem->model : null,
+            $prItem->capacity ? 'Cap: ' . $prItem->capacity : null,
+        ]);
+
+        // Ekstrak kata kunci dari nama barang + brand/type/model
+        $searchSource = mb_strtolower($cleanName . ' ' . ($prItem->brand ?? '') . ' ' . ($prItem->type ?? '') . ' ' . ($prItem->model ?? ''));
+        $tokens = preg_split('/[\s\-\/\(\),\.]+/', $searchSource, -1, PREG_SPLIT_NO_EMPTY);
+        $keywords = array_values(array_filter($tokens, fn ($t) => mb_strlen($t) >= 3 && !in_array($t, $stopWords, true)));
+
+        // Ambil minimal 1-2 kata kunci utama dari nama barang
+        $nameTokens = array_values(array_filter(
+            preg_split('/[\s\-\/\(\),\.]+/', mb_strtolower($cleanName), -1, PREG_SPLIT_NO_EMPTY),
+            fn ($t) => mb_strlen($t) >= 3 && !in_array($t, $stopWords, true)
+        ));
+
+        $matchedVendors = [];
+        foreach ($comparedEntries as $entry) {
+            if (empty($nameTokens)) {
+                continue;
+            }
+
+            // Cocok jika frase nama bersih ada langsung, atau minimal 1 kata utama nama barang + 1 kata pendukung cocok
+            $isDirectMatch = str_contains($entry['text'], mb_strtolower($cleanName));
+            $nameHitCount  = 0;
+            foreach ($nameTokens as $nt) {
+                if (str_contains($entry['text'], $nt)) {
+                    $nameHitCount++;
+                }
+            }
+
+            $requiredHits = count($nameTokens) >= 2 ? 2 : 1;
+            if ($isDirectMatch || $nameHitCount >= $requiredHits) {
+                $matchedVendors[$entry['vendor']] = true;
+            }
+        }
+
+        return [
+            'item_name'       => $rawName,
+            'spec_summary'    => implode(' • ', $specParts),
+            'specs_detail'    => $prItem->specs,
+            'note'            => $prItem->item_requirement_note,
+            'quantity'        => $prItem->quantity,
+            'unit'            => $prItem->unit ?? '',
+            'is_compared'     => count($matchedVendors) > 0,
+            'matched_vendors' => array_keys($matchedVendors),
+        ];
+    });
+
+    $totalPrItemsCount    = $prChecklist->count();
+    $comparedPrItemsCount = $prChecklist->where('is_compared', true)->count();
+    $pendingPrItemsCount  = $totalPrItemsCount - $comparedPrItemsCount;
 @endphp
 
 @section('content')
@@ -176,6 +281,144 @@
             </ul>
         </div>
     @endif
+
+    {{-- ═══ CHECKLIST TARGET BARANG YANG HARUS DIBELI (PR AWAL) ═══ --}}
+    <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden"
+             x-data="{ showChecklist: {{ $pendingPrItemsCount > 0 ? 'true' : 'false' }}, filterStatus: 'all' }">
+        <div @click="showChecklist = !showChecklist"
+             class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gradient-to-r from-indigo-50/80 to-blue-50/40 dark:from-indigo-900/20 dark:to-blue-900/10 flex flex-wrap items-center justify-between gap-3 cursor-pointer select-none hover:bg-indigo-50/90 dark:hover:bg-indigo-900/30 transition">
+            <div class="flex items-center gap-3">
+                <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 shrink-0">
+                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+                    </svg>
+                </div>
+                <div>
+                    <h2 class="text-sm font-semibold text-gray-900 dark:text-white">
+                        Daftar Barang PR Awal yang Harus Dicari &amp; Di-compare
+                    </h2>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                        Status otomatis tercentang setelah screenshot/data vendor untuk barang tersebut dimasukkan
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2.5">
+                <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                    ✓ Sudah: {{ $comparedPrItemsCount }}/{{ $totalPrItemsCount }}
+                </span>
+                @if($pendingPrItemsCount > 0)
+                    <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/40 px-3 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                        ⏳ Belum: {{ $pendingPrItemsCount }}
+                    </span>
+                @else
+                    <span class="inline-flex items-center gap-1 rounded-full bg-teal-100 dark:bg-teal-900/40 px-3 py-1 text-xs font-semibold text-teal-800 dark:text-teal-300">
+                        Lengkap Semua
+                    </span>
+                @endif
+                <svg :class="{ 'rotate-180': showChecklist }" class="h-4 w-4 text-gray-500 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+            </div>
+        </div>
+
+        <div x-show="showChecklist" x-transition class="p-5 space-y-3">
+            {{-- Filter Tab Kecil --}}
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="inline-flex rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 p-1 text-xs">
+                    <button type="button" @click="filterStatus = 'all'"
+                            :class="filterStatus === 'all' ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white shadow-sm font-semibold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700'"
+                            class="px-3 py-1 rounded-md transition">
+                        Semua ({{ $totalPrItemsCount }})
+                    </button>
+                    <button type="button" @click="filterStatus = 'pending'"
+                            :class="filterStatus === 'pending' ? 'bg-amber-500 text-white shadow-sm font-semibold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700'"
+                            class="px-3 py-1 rounded-md transition">
+                        Belum Di-compare ({{ $pendingPrItemsCount }})
+                    </button>
+                    <button type="button" @click="filterStatus = 'done'"
+                            :class="filterStatus === 'done' ? 'bg-emerald-600 text-white shadow-sm font-semibold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700'"
+                            class="px-3 py-1 rounded-md transition">
+                        Sudah Di-compare ({{ $comparedPrItemsCount }})
+                    </button>
+                </div>
+                <span class="text-[11px] text-gray-400 dark:text-gray-500">
+                    Acuan spesifikasi sesuai form PR Awal
+                </span>
+            </div>
+
+            <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
+                <table class="w-full text-left text-xs">
+                    <thead>
+                        <tr class="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/60 text-gray-600 dark:text-gray-300">
+                            <th class="px-3.5 py-2.5 w-10 text-center font-semibold">No</th>
+                            <th class="px-3.5 py-2.5 font-semibold">Barang &amp; Spesifikasi Diminta</th>
+                            <th class="px-3.5 py-2.5 w-20 text-center font-semibold">Qty</th>
+                            <th class="px-3.5 py-2.5 w-44 text-center font-semibold">Status Compare</th>
+                            <th class="px-3.5 py-2.5 font-semibold">Terdeteksi di Vendor</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 dark:divide-gray-700/80">
+                        @foreach($prChecklist as $idx => $chk)
+                            <tr x-show="filterStatus === 'all' || (filterStatus === 'done' && {{ $chk['is_compared'] ? 'true' : 'false' }}) || (filterStatus === 'pending' && {{ !$chk['is_compared'] ? 'true' : 'false' }})"
+                                class="{{ $chk['is_compared'] ? 'bg-emerald-50/35 dark:bg-emerald-950/15' : 'bg-amber-50/25 dark:bg-amber-950/10' }}">
+                                <td class="px-3.5 py-2.5 text-center font-mono text-gray-500 dark:text-gray-400">
+                                    {{ $idx + 1 }}
+                                </td>
+                                <td class="px-3.5 py-2.5">
+                                    <div class="font-semibold text-gray-900 dark:text-white">
+                                        {{ $chk['item_name'] }}
+                                    </div>
+                                    @if(!empty($chk['spec_summary']))
+                                        <div class="text-[11px] text-indigo-700 dark:text-indigo-300 font-medium mt-0.5">
+                                            {{ $chk['spec_summary'] }}
+                                        </div>
+                                    @endif
+                                    @if(!empty($chk['specs_detail']))
+                                        <div class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                                            Spec: {{ $chk['specs_detail'] }}
+                                        </div>
+                                    @endif
+                                    @if(!empty($chk['note']))
+                                        <div class="text-[11px] text-gray-400 dark:text-gray-500 italic mt-0.5">
+                                            Note: {{ $chk['note'] }}
+                                        </div>
+                                    @endif
+                                </td>
+                                <td class="px-3.5 py-2.5 text-center font-bold text-gray-800 dark:text-gray-200">
+                                    {{ rtrim(rtrim(number_format((float) $chk['quantity'], 2, '.', ''), '0'), '.') }}
+                                </td>
+                                <td class="px-3.5 py-2.5 text-center">
+                                    @if($chk['is_compared'])
+                                        <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                            ✓ Sudah Di-compare
+                                        </span>
+                                    @else
+                                        <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/50 border border-amber-200 dark:border-amber-800 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                                            ⏳ Belum Di-compare
+                                        </span>
+                                    @endif
+                                </td>
+                                <td class="px-3.5 py-2.5 text-[11px]">
+                                    @if(count($chk['matched_vendors']) > 0)
+                                        <div class="flex flex-wrap gap-1">
+                                            @foreach($chk['matched_vendors'] as $mv)
+                                                <span class="rounded bg-white dark:bg-gray-800 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 font-medium text-emerald-800 dark:text-emerald-300">
+                                                    {{ $mv }}
+                                                </span>
+                                            @endforeach
+                                        </div>
+                                    @else
+                                        <span class="text-gray-400 dark:text-gray-500 italic">Belum ada screenshot/input vendor</span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
 
     {{-- ═══ AI SCAN & MANUAL INPUT SECTION ═══ --}}
     @if($canShowInputForms)
