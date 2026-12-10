@@ -479,28 +479,6 @@
                 </div>
             </div>
         </section>
-
-        {{-- STICKY ACTION BAR --}}
-        <div class="sticky bottom-4 z-10">
-            <div class="flex items-center justify-between gap-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-800/95 backdrop-blur px-4 py-2.5 shadow-lg">
-                <p class="hidden sm:block text-xs text-gray-500 dark:text-gray-400">
-                    Please verify all data is correct before saving.
-                </p>
-                <div class="flex items-center gap-2 w-full sm:w-auto">
-                    <a href="{{ url()->previous() }}"
-                       class="flex-1 sm:flex-none inline-flex items-center justify-center h-9 px-3.5 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                        Cancel
-                    </a>
-                    <button type="submit"
-                            class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-md bg-primary-600 hover:bg-primary-700 text-sm font-semibold text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800 transition">
-                        <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
-                        </svg>
-                        Save Request
-                    </button>
-                </div>
-            </div>
-        </div>
     </form>
 </div>
 @endsection
