@@ -12,7 +12,7 @@
 
     {{-- ═══ BRAND / LOGO + CLOSE BUTTON ═══ --}}
     <div class="relative flex items-center justify-center h-20 px-5 bg-white border-b border-gray-200 shrink-0">
-        <img src="{{asset('logo/pict.png') }}"
+        <img src="{{ asset('logo/pict.png') }}"
              alt="PICONS Logo"
              class="w-36 h-16 object-contain rounded-lg shrink-0">
 
@@ -57,7 +57,7 @@
         </div>
 
         <p id="sidebarNoResult" class="hidden text-xs text-white-500 px-2 py-4 text-center">
-           Menu not found. Try a different keyword.
+            Menu not found. Try a different keyword.
         </p>
 
         {{-- ─── Dashboard ─── --}}
@@ -72,7 +72,7 @@
             @include('layouts.partials.sidebar-group', [
                 'label'  => 'Master Data',
                 'icon'   => 'archive',
-                'active' => request()->routeIs(['items.*', 'categories.*', 'units.*', 'vendors.*', 'departments.*', 'signers.*']),
+                'active' => request()->routeIs(['items.*', 'categories.*', 'units.*', 'vendors.*', 'departments.*', 'signers.*', 'users.*']),
                 'links'  => [
                     ['route' => 'departments.index', 'label' => 'Departments'],
                     ['route' => 'signers.index',     'label' => 'Signers'],
@@ -100,7 +100,7 @@
         @php
             $consumableLinks = [];
             if (auth()->check()) {
-                $consumableLinks[] = auth()->user()->hasRole('Super Admin, Admin')
+                $consumableLinks[] = auth()->user()->hasAnyRole(['Super Admin', 'Admin'])
                     ? ['route' => 'consumable-requests.index',    'label' => 'Request List']
                     : ['route' => 'consumable-requests.my-index', 'label' => 'My Requests'];
             }
@@ -116,19 +116,18 @@
         {{-- ─── Procurement ─── --}}
         @php
             $procurementLinks = [];
-            
+
             if (auth()->check()) {
                 $procurementLinks[] = ['route' => 'procurement.index', 'label' => 'Procurement Request'];
-                
+
                 if (auth()->user()->hasAnyRole(['Super Admin', 'Admin'])) {
                     $procurementLinks[] = ['route' => 'procurement.comparisons.global', 'label' => 'Vendor Comparison'];
                 }
-                
+
                 $procurementLinks[] = ['route' => 'procurement.purchases.index', 'label' => 'Purchase Orders (PO)'];
-                
-                $procurementLinks[] = ['route' => 'cash-advances.index', 'label' => 'Cash Advance'];
-                $procurementLinks[] = ['route' => 'reimbursement.index', 'label' => 'Reimbursement'];
-                $procurementLinks[] = ['route' => null,                 'label' => 'Liquidation'];
+                $procurementLinks[] = ['route' => 'cash-advances.index',         'label' => 'Cash Advance'];
+                $procurementLinks[] = ['route' => 'reimbursement.index',         'label' => 'Reimbursement'];
+                $procurementLinks[] = ['route' => null,                          'label' => 'Liquidation'];
             }
         @endphp
 
@@ -145,21 +144,32 @@
         @include('layouts.partials.sidebar-group', [
             'label'  => 'Reports',
             'icon'   => 'bar-chart-3',
-            'active' => request()->routeIs('reports.*'), // ═══ UBAH AGAR MENYALA SAAT DIBUKA ═══
+            'active' => request()->routeIs('reports.*'),
             'links'  => [
-                ['route' => 'reports.index', 'label' => 'Purchase & Vendor Report'], // ═══ RUTE LAPORAN BARU ═══
+                ['route' => 'reports.index', 'label' => 'Purchase & Vendor Report'],
             ],
         ])
 
         {{-- ─── Settings ─── --}}
+        @php
+            $settingsLinks = [
+                ['route' => null, 'label' => 'Users'],
+                ['route' => null, 'label' => 'Roles & Permissions'],
+            ];
+
+            if (auth()->check() && auth()->user()->hasRole('Super Admin')) {
+                $settingsLinks[] = [
+                    'route' => 'system.backup.sql',
+                    'label' => 'Backup Database (.SQL)',
+                ];
+            }
+        @endphp
+
         @include('layouts.partials.sidebar-group', [
             'label'  => 'Settings',
             'icon'   => 'settings',
-            'active' => false,
-            'links'  => [
-                ['route' => null, 'label' => 'Users'],
-                ['route' => null, 'label' => 'Roles & Permissions'],
-            ],
+            'active' => request()->routeIs('system.backup.*'),
+            'links'  => $settingsLinks,
         ])
     </nav>
 </aside>

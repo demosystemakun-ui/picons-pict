@@ -2,26 +2,27 @@
 
 use App\Http\Controllers\Api\ItemLookupController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\CashAdvanceController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\ConsumableRequestController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DatabaseBackupController;
 use App\Http\Controllers\DepartmentController;
-use App\Http\Controllers\ItemController;
 use App\Http\Controllers\InventoryStockController;
+use App\Http\Controllers\ItemController;
+use App\Http\Controllers\LiquidationController;
 use App\Http\Controllers\ProcurementRequestController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\ReimbursementController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SignerController;
 use App\Http\Controllers\UnitController;
-use App\Http\Controllers\VendorController;
+use App\Http\Controllers\UserController;
 use App\Http\Controllers\VendorComparisonController;
+use App\Http\Controllers\VendorController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\UserController;
-use App\Http\Controllers\PurchaseController;
-use App\Http\Controllers\CashAdvanceController;
-use App\Http\Controllers\LiquidationController;
-use App\Http\Controllers\ProfileController;
 
 /* ═══════════════════════════════════════════════════════════════════
    AUTHENTICATION
@@ -59,6 +60,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/users/nonaktif', [UserController::class, 'nonaktifIndex'])->name('users.nonaktif.index');
         Route::get('/users/{user}/nonaktif', [UserController::class, 'nonaktif'])->name('users.nonaktif');
         Route::resource('users', UserController::class)->except(['show']);
+
+        // Backup Database (.SQL) — Khusus Super Admin
+        Route::get('/system/backup-sql', [DatabaseBackupController::class, 'download'])->name('system.backup.sql');
     });
 
     Route::middleware('auth')->group(function () {
@@ -162,7 +166,7 @@ Route::middleware(['auth'])->group(function () {
             ]);
     })->name('items.search');
 
-   /* ─────────────────────────────────────────────
+    /* ─────────────────────────────────────────────
        PROCUREMENT & VENDOR COMPARISON
     ───────────────────────────────────────────── */
     Route::prefix('procurement')->name('procurement.')->group(function () {
