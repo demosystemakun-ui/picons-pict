@@ -19,6 +19,13 @@
     $isRejected           = in_array($statusPR2, ['rejected'], true) || in_array($statusPR1, ['rejected'], true);
     $isProcessed          = $statusPR1 === 'processed';
 
+    $isAllFinalSignaturesApproved = (bool) $procurement->is_final_ops_approved
+        && (bool) $procurement->is_final_fem_approved
+        && (bool) $procurement->is_final_coo_approved
+        && (bool) $procurement->is_accounting_approved
+        && (bool) $procurement->is_cfo_approved
+        && (bool) $procurement->is_ceo_approved;
+
     $canShowInputForms = in_array($statusPR1, ['approved', 'revision'], true);
     $isAdmin = auth()->user()?->hasAnyRole(['Super Admin', 'Admin']) ?? false;
 
@@ -134,7 +141,6 @@
             'unit'                  => 'Pcs',
         ]]);
 
-    // Kumpulkan semua nama produk & kategori yang sudah masuk di vendor comparison
     $comparedEntries = [];
     foreach ($vendorsCollection as $v) {
         $vLabel = $v->vendor_name . ($v->marketplace ? " ({$v->marketplace})" : '');
@@ -163,7 +169,6 @@
 
     $prChecklist = $prItemsList->map(function ($prItem) use ($comparedEntries, $stopWords) {
         $rawName = trim((string) ($prItem->item_name ?? ''));
-        // Hilangkan satuan dalam kurung di akhir nama, misal "Laptop (Unit)" -> "Laptop"
         $cleanName = trim((string) preg_replace('/\([^)]*\)\s*$/', '', $rawName));
 
         $specParts = array_filter([
@@ -173,12 +178,6 @@
             $prItem->capacity ? 'Cap: ' . $prItem->capacity : null,
         ]);
 
-        // Ekstrak kata kunci dari nama barang + brand/type/model
-        $searchSource = mb_strtolower($cleanName . ' ' . ($prItem->brand ?? '') . ' ' . ($prItem->type ?? '') . ' ' . ($prItem->model ?? ''));
-        $tokens = preg_split('/[\s\-\/\(\),\.]+/', $searchSource, -1, PREG_SPLIT_NO_EMPTY);
-        $keywords = array_values(array_filter($tokens, fn ($t) => mb_strlen($t) >= 3 && !in_array($t, $stopWords, true)));
-
-        // Ambil minimal 1-2 kata kunci utama dari nama barang
         $nameTokens = array_values(array_filter(
             preg_split('/[\s\-\/\(\),\.]+/', mb_strtolower($cleanName), -1, PREG_SPLIT_NO_EMPTY),
             fn ($t) => mb_strlen($t) >= 3 && !in_array($t, $stopWords, true)
@@ -190,7 +189,6 @@
                 continue;
             }
 
-            // Cocok jika frase nama bersih ada langsung, atau minimal 1 kata utama nama barang + 1 kata pendukung cocok
             $isDirectMatch = str_contains($entry['text'], mb_strtolower($cleanName));
             $nameHitCount  = 0;
             foreach ($nameTokens as $nt) {
@@ -323,7 +321,6 @@
         </div>
 
         <div x-show="showChecklist" x-transition class="p-5 space-y-3">
-            {{-- Filter Tab Kecil --}}
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="inline-flex rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 p-1 text-xs">
                     <button type="button" @click="filterStatus = 'all'"
@@ -1011,7 +1008,7 @@
                 </div>
 
                 <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 w-full lg:w-auto justify-end">
-                    @if($isAdmin && ($isPendingFinalReview || $isPendingFinalSign || $isFinalApproved))
+                    @if($isAdmin && !$isAllFinalSignaturesApproved && ($isPendingFinalReview || $isPendingFinalSign || $isFinalApproved))
                         <button type="button"
                                 data-confirm-url="{{ route('procurement.approve-all-final-signatures', $procurement) }}"
                                 data-modal-title="Approve Final (6 TTD)"
@@ -1075,8 +1072,14 @@
                             </div>
                         @endif
                     @elseif($isPendingFinalSign)
-                        <a href="{{ route('procurement.pdf.final', $procurement) }}" target="_blank" class="rounded-lg border border-teal-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30">
+                        <a href="{{ route('procurement.print.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                            </svg>
                             Print PR Final
+                        </a>
+                        <a href="{{ route('procurement.pdf.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30 transition">
+                            PDF PR Final
                         </a>
 
                         @if($isAdmin)
@@ -1112,7 +1115,14 @@
                             </div>
                         @endif
 
-                        <a href="{{ route('procurement.pdf.final', $procurement) }}" target="_blank" class="rounded-lg border border-teal-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30">
+                        <a href="{{ route('procurement.print.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                            </svg>
+                            Print Final PR
+                        </a>
+
+                        <a href="{{ route('procurement.pdf.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30 transition">
                             View Final PR PDF
                         </a>
                     @elseif(!$isRejected)
