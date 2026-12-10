@@ -174,7 +174,7 @@
     $leftItems  = array_slice($rawItems, 0, $rowCount);
     $rightItems = array_slice($rawItems, $rowCount);
 
-    $signatures = [
+    $rawSignatures = [
         [
             'role'     => 'PIC',
             'name'     => $procurementRequest->pic_name ?? '',
@@ -200,6 +200,14 @@
             'approved' => (bool) $procurementRequest->is_coo_approved,
         ],
     ];
+
+    // ---> LOGIKA BARU: Filter tanda tangan yang kosong <---
+    $signatures = array_values(array_filter($rawSignatures, function($sig) {
+        return !empty(trim($sig['name'] ?? ''));
+    }));
+    
+    $sigCount = count($signatures);
+    $sigWidth = $sigCount > 0 ? (100 / $sigCount) : 100;
 @endphp
 
 @section('content')
@@ -581,11 +589,12 @@
                 </tr>
             </table>
 
-            {{-- SIGNATURES --}}
-            <table class="pr-sign-table">
+            {{-- ═══ SIGNATURES (DINAMIS) ═══ --}}
+            @if($sigCount > 0)
+            <table class="pr-sign-table" style="table-layout: fixed; width: 100%;">
                 <tr>
                     @foreach ($signatures as $sign)
-                        <td class="pr-sig-col">
+                        <td style="width: {{ $sigWidth }}%; padding: 0 6px;">
                             <div class="pr-sig-box">
                                 <div class="pr-sig-space">
                                     <div>{{ $sign['name'] }}</div>
@@ -605,12 +614,10 @@
                                 <div class="pr-sig-label">{{ $sign['role'] }}</div>
                             </div>
                         </td>
-                        @if(!$loop->last)
-                            <td class="pr-sig-gap"></td>
-                        @endif
                     @endforeach
                 </tr>
             </table>
+            @endif
         </div>
     </div>
 
@@ -715,8 +722,6 @@
     .pr-chk { font-family: 'DejaVu Sans', sans-serif; font-size: 12px; margin-right: 2px; }
     .pr-sign-table { width: 100%; margin-top: 12px; border-collapse: collapse; border: none !important; page-break-inside: avoid; }
     .pr-sign-table td { border: none !important; vertical-align: top; padding: 0; }
-    .pr-sig-col { width: 23%; }
-    .pr-sig-gap { width: 2.66%; }
     .pr-sig-box { border: 1px solid #000; background-color: #fff; }
     .pr-sig-space { height: 54px; text-align: center; vertical-align: top; font-size: 9.5px; padding-top: 5px; }
     .pr-sig-label { border-top: 1px solid #000; text-align: center; font-size: 9.5px; padding: 4px 0; background-color: #fff; }
