@@ -169,7 +169,6 @@ Route::middleware(['auth'])->group(function () {
 
         Route::get('/', [ProcurementRequestController::class, 'index'])->name('index');
 
-        // Dibuka untuk semua user login (jika ingin batasi lagi nanti, tambahkan ->middleware('role:Super Admin|Admin'))
         Route::get('/comparisons-list', [VendorComparisonController::class, 'globalIndex'])
             ->name('comparisons.global');
 
@@ -180,7 +179,6 @@ Route::middleware(['auth'])->group(function () {
             ->name('update-number')
             ->middleware('role:Super Admin|Admin');
 
-        // Input & kelola Vendor Comparison dibuka untuk semua user login
         Route::prefix('/{procurement}/comparisons')->name('comparisons.')->group(function () {
             Route::get('/',  [VendorComparisonController::class, 'index'])->name('index');
             Route::get('/print-evidence', [VendorComparisonController::class, 'printEvidence'])->name('print-evidence');
@@ -213,7 +211,7 @@ Route::middleware(['auth'])->group(function () {
         Route::patch('/{procurementRequest}/approve-all-signatures', [ProcurementRequestController::class, 'approveAllSignatures'])
             ->name('approve-all-signatures');
 
-        Route::patch('/{procurementRequest}/approve-all-final-signatures', [VendorComparisonController::class, 'approveAllFinalSignatures'])
+        Route::patch('/{procurementRequest}/approve-all-final-signatures', [ProcurementRequestController::class, 'approveAllFinalSignatures'])
             ->name('approve-all-final-signatures')
             ->middleware('role:Super Admin|Admin');
 
