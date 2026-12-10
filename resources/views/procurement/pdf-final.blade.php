@@ -187,14 +187,25 @@
         $vendorRows = collect([collect()]);
     }
 
-    // ── TAMBAHAN LOGIKA: Cek apakah Final PR sudah di-validasi TTD lengkap ──
-    $isFinalApproved = false;
-    if (isset($p['finalComparison']) && !empty($p['finalComparison']['status'])) {
-        $isFinalApproved = $p['finalComparison']['status'] === 'final_approved';
-    }
-
     $topSignatures    = $p['signatures'] ?? [];
     $bottomSignatures = $p['bottom_signatures'] ?? [];
+
+    /* ═══ HELPER CEK STATUS APPROVED PER KOLOM TTD ═══ */
+    $isSigApproved = function (array $sig) use ($p): bool {
+        if (!empty($sig['approved'])) {
+            return true;
+        }
+        $role = strtolower(trim((string) ($sig['role'] ?? '')));
+        return match (true) {
+            str_contains($role, 'ops')        => !empty($p['is_final_ops_approved']),
+            str_contains($role, 'fem')        => !empty($p['is_final_fem_approved']),
+            str_contains($role, 'coo')        => !empty($p['is_final_coo_approved']),
+            str_contains($role, 'accounting') => !empty($p['is_accounting_approved']),
+            str_contains($role, 'cfo')        => !empty($p['is_cfo_approved']),
+            str_contains($role, 'ceo')        => !empty($p['is_ceo_approved']),
+            default                           => false,
+        };
+    };
 
     /* ═══ HELPER RESOLVE GAMBAR UNTUK DOMPDF (BASE64 DARI R2 / URL) ═══ */
     $resolvePdfImage = function ($att): ?string {
@@ -482,8 +493,7 @@
                         <tr>
                             <td class="sig-space">
                                 {{ $sig['name'] ?? '' }}
-                                {{-- UBAH DISINI: Tambahkan && $isFinalApproved --}}
-                                @if(!empty($sig['approved']) && empty($isDraft) && $isFinalApproved)
+                                @if($isSigApproved($sig))
                                     <div class="sig-ok">[ APPROVED ]</div>
                                 @endif
                             </td>
@@ -540,8 +550,7 @@
             @foreach($bottomSignatures as $sig)
                 <td class="sig-box-body" style="width: 20%;">
                     {{ $sig['name'] ?? '' }}
-                    {{-- UBAH DISINI: Tambahkan && $isFinalApproved --}}
-                    @if(!empty($sig['approved']) && empty($isDraft) && $isFinalApproved)
+                    @if($isSigApproved($sig))
                         <div class="sig-ok">[ APPROVED ]</div>
                     @endif
                 </td>
@@ -629,7 +638,6 @@
             </table>
         </div>
     @endif
-</div>
 </div>
 
 </body>
