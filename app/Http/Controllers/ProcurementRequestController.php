@@ -563,7 +563,7 @@ class ProcurementRequestController extends Controller
     private function buildFinalPrViewData(ProcurementRequest $procurementRequest): array
     {
         $procurement = $this->mapToPrintData($procurementRequest);
-        $procurementRequest->load('vendors.items', 'winnerVendor.items', 'finalComparison', 'attachments.vendor');
+        $procurementRequest->load('items', 'vendors.items', 'winnerVendor.items', 'finalComparison', 'attachments.vendor');
 
         $final  = $this->resolveFinalComparisonRecord($procurementRequest);
         $winner = $procurementRequest->winnerVendor;
@@ -582,7 +582,29 @@ class ProcurementRequestController extends Controller
         $procurement['cfo_name']            = $final?->cfo_name ?? '';
         $procurement['ceo_name']            = $final?->ceo_name ?? '';
 
+        // Daftar Master Item PR untuk tabel Lampiran Price Comparison
+        $procurement['items'] = $procurementRequest->items->isNotEmpty()
+            ? $procurementRequest->items->map(fn ($item) => [
+                'id'        => $item->id,
+                'item_name' => $item->item_name,
+                'brand'     => $item->brand,
+                'type'      => $item->type,
+                'model'     => $item->model,
+                'quantity'  => (float) $item->quantity,
+                'unit'      => $item->unit ?? 'Pcs',
+            ])->toArray()
+            : [[
+                'id'        => null,
+                'item_name' => $procurementRequest->item_name,
+                'brand'     => null,
+                'type'      => null,
+                'model'     => null,
+                'quantity'  => (float) ($procurementRequest->quantity ?? 1),
+                'unit'      => 'Pcs',
+            ]];
+
         $procurement['vendors'] = $procurementRequest->vendors()->orderBy('total_price')->get()->map(fn ($v) => [
+            'id'                 => $v->id,
             'vendor_name'        => $v->vendor_name,
             'marketplace'        => $v->marketplace,
             'company_name'       => $v->company_name,
@@ -598,13 +620,17 @@ class ProcurementRequestController extends Controller
             'tax_note'           => $v->tax_note,
             'is_winner'          => (bool) $v->is_winner,
             'items'              => $v->items->map(fn ($it) => [
-                'product_name' => $it->product_name,
-                'variant'      => $it->variant,
-                'sku'          => $it->sku,
-                'quantity'     => (float) $it->quantity,
-                'unit_price'   => (float) $it->unit_price,
-                'subtotal'     => (float) $it->subtotal,
-                'stock_status' => $it->stock_status,
+                'id'                          => $it->id,
+                'procurement_request_item_id' => $it->procurement_request_item_id ?? null,
+                'item_name'                   => $it->product_name,
+                'product_name'                => $it->product_name,
+                'variant'                     => $it->variant,
+                'sku'                         => $it->sku,
+                'quantity'                    => (float) $it->quantity,
+                'unit'                        => $it->unit ?? '',
+                'unit_price'                  => (float) $it->unit_price,
+                'subtotal'                    => (float) $it->subtotal,
+                'stock_status'                => $it->stock_status,
             ])->toArray(),
         ])->toArray();
 
@@ -641,6 +667,13 @@ class ProcurementRequestController extends Controller
         })->toArray();
 
         $procurement['reason_choose_vendor'] = $this->generateReasonText($procurementRequest);
+
+        $procurement['is_final_ops_approved']  = (bool) $procurementRequest->is_final_ops_approved;
+        $procurement['is_final_fem_approved']  = (bool) $procurementRequest->is_final_fem_approved;
+        $procurement['is_final_coo_approved']  = (bool) $procurementRequest->is_final_coo_approved;
+        $procurement['is_accounting_approved'] = (bool) $procurementRequest->is_accounting_approved;
+        $procurement['is_cfo_approved']        = (bool) $procurementRequest->is_cfo_approved;
+        $procurement['is_ceo_approved']        = (bool) $procurementRequest->is_ceo_approved;
 
         $procurement['signatures'] = [
             ['role' => 'Ops. MGR', 'name' => $procurementRequest->ops_manager_name, 'approved' => (bool) $procurementRequest->is_final_ops_approved],
