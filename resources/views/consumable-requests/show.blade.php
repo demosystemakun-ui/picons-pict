@@ -80,7 +80,7 @@
     .letter-table th,
     .letter-table td {
         border: 1px solid #000;
-        padding: 6px 8px;
+        padding: 6px;
         vertical-align: top;
         color: #111827;
     }
@@ -108,7 +108,6 @@
 
     .letter-signature {
         padding: 15px;
-        border-top: 1px solid #000;
     }
     .letter-signature table {
         width: 100%;
@@ -123,7 +122,7 @@
         color: #111827;
     }
     .letter-signature th { background: #f0f0f0; font-weight: 700; }
-    .letter-signature td { height: 64px; vertical-align: bottom; font-weight: 700; }
+    .letter-signature td { height: 60px; vertical-align: bottom; font-weight: 700; }
 
     .letter-watermark {
         position: absolute;
@@ -153,19 +152,19 @@
 @section('content')
 <div class="max-w-5xl mx-auto space-y-5 pb-12 pt-4 px-4">
     @if (session('success'))
-        <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs sm:text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-900/20 dark:text-emerald-300">
+        <div class="max-w-[900px] mx-auto rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs sm:text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-900/20 dark:text-emerald-300">
             {{ session('success') }}
         </div>
     @endif
 
     @if (session('error'))
-        <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs sm:text-sm text-red-800 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300">
+        <div class="max-w-[900px] mx-auto rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs sm:text-sm text-red-800 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300">
             {{ session('error') }}
         </div>
     @endif
 
     @if (!empty($consumableRequest->revision_note))
-        <div class="rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-xs sm:text-sm text-orange-800 dark:border-orange-900/50 dark:bg-orange-900/20 dark:text-orange-300">
+        <div class="max-w-[900px] mx-auto rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-xs sm:text-sm text-orange-800 dark:border-orange-900/50 dark:bg-orange-900/20 dark:text-orange-300">
             <span class="font-semibold">Catatan Revisi:</span> {{ $consumableRequest->revision_note }}
         </div>
     @endif
@@ -248,7 +247,7 @@
                     <tr>
                         <td style="width: 80px; font-weight: bold;">Date</td>
                         <td style="width: 10px;">:</td>
-                        <td>{{ $consumableRequest->date ? \Carbon\Carbon::parse($consumableRequest->date)->format('d F Y') : '-' }}</td>
+                        <td>{{ $consumableRequest->date ? \Carbon\Carbon::parse($consumableRequest->date)->format('d/m/Y') : '-' }}</td>
                     </tr>
                     <tr>
                         <td style="font-weight: bold;">Subjek</td>
@@ -262,12 +261,12 @@
             <table class="letter-table">
                 <thead>
                     <tr>
-                        <th style="width: 35px;">No.</th>
+                        <th style="width: 30px;">No.</th>
                         <th>Item</th>
                         <th style="width: 35%;">Purpose</th>
-                        <th style="width: 65px;">Quantity</th>
+                        <th style="width: 60px;">Quantity</th>
                         <th style="width: 60px;">Unit</th>
-                        <th style="width: 105px;">Picture</th>
+                        <th style="width: 100px;">Picture</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -286,11 +285,17 @@
                             }
 
                             $purposes = [];
-                            if (!empty($item->purpose_1)) $purposes[] = '1. ' . $item->purpose_1;
-                            if (!empty($item->purpose_2)) $purposes[] = '2. ' . $item->purpose_2;
-                            if (!empty($item->purpose_3)) $purposes[] = '3. ' . $item->purpose_3;
+                            if (!empty($item->purpose_1)) {
+                                $purposes[] = "1. Why you want to purchase it? :\n" . $item->purpose_1;
+                            }
+                            if (!empty($item->purpose_2)) {
+                                $purposes[] = "2. Which process or activity will the item support? :\n" . $item->purpose_2;
+                            }
+                            if (!empty($item->purpose_3)) {
+                                $purposes[] = "3. What operational or financial efficiency will be gained? :\n" . $item->purpose_3;
+                            }
                             $purposeText = !empty($purposes)
-                                ? implode("\n", $purposes)
+                                ? implode("\n\n", $purposes)
                                 : ($item->requirement ?? '-');
 
                             $qtyVal = $item->quantity ?? $item->quantity_requested ?? 0;
@@ -331,7 +336,7 @@
                                     <a href="{{ $imageUrl }}" target="_blank" title="Klik untuk memperbesar">
                                         <img src="{{ $imageUrl }}"
                                              alt="Picture"
-                                             style="max-width: 85px; max-height: 85px; margin: 0 auto; display: block;">
+                                             style="max-width: 80px; max-height: 80px; margin: 0 auto; display: block;">
                                     </a>
                                 @else
                                     -
@@ -362,9 +367,9 @@
             <div class="letter-signature">
                 <table>
                     <tr>
-                        <th style="width: 33.33%;">Request By</th>
-                        <th style="width: 33.33%;">Approved By</th>
-                        <th style="width: 33.33%;">Verified By</th>
+                        <th style="width: 33%;">Request By</th>
+                        <th style="width: 33%;">Approved By</th>
+                        <th style="width: 33%;">Verified By</th>
                     </tr>
                     <tr>
                         <td>{{ $consumableRequest->request_by ?? '' }}</td>
