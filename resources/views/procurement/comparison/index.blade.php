@@ -1075,7 +1075,9 @@
                 </div>
 
                 <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 w-full lg:w-auto justify-end">
-                    @if($isAdmin && !$isAllFinalSignaturesApproved && ($isPendingFinalReview || $isPendingFinalSign || $isFinalApproved))
+                    
+                    {{-- PERBAIKAN: HANYA MUNCUL SAAT PENDING_FINAL_SIGN ATAU FINAL_APPROVED --}}
+                    @if($isAdmin && !$isAllFinalSignaturesApproved && ($isPendingFinalSign || $isFinalApproved))
                         <button type="button"
                                 data-confirm-url="{{ route('procurement.approve-all-final-signatures', $procurement) }}"
                                 data-modal-title="Approve Final (6 TTD)"
