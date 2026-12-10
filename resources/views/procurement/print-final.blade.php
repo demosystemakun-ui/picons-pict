@@ -221,20 +221,36 @@
     $topSignatures    = $p['signatures'] ?? [];
     $bottomSignatures = $p['bottom_signatures'] ?? [];
 
+    /* ═══ HELPER CEK STATUS APPROVED PER KOLOM TTD ═══ */
+    $isSigApproved = function (array $sig) use ($p): bool {
+        if (!empty($sig['approved'])) {
+            return true;
+        }
+        $role = strtolower(trim((string) ($sig['role'] ?? '')));
+        return match (true) {
+            str_contains($role, 'ops')        => !empty($p['is_final_ops_approved']),
+            str_contains($role, 'fem')        => !empty($p['is_final_fem_approved']),
+            str_contains($role, 'coo')        => !empty($p['is_final_coo_approved']),
+            str_contains($role, 'accounting') => !empty($p['is_accounting_approved']),
+            str_contains($role, 'cfo')        => !empty($p['is_cfo_approved']),
+            str_contains($role, 'ceo')        => !empty($p['is_ceo_approved']),
+            default                           => false,
+        };
+    };
+
     /* ═══ HELPER RESOLVE URL LAMPIRAN R2 / URL LANGSUNG ═══ */
     $resolveEvidenceUrl = function ($att): string {
         if (!$att) {
             return '';
         }
 
-        // Ambil nilai baik dalam bentuk array maupun model object
-        $dataUri  = is_array($att) ? ($att['data_uri'] ?? '') : ($att->data_uri ?? '');
+        $dataUri = is_array($att) ? ($att['data_uri'] ?? '') : ($att->data_uri ?? '');
         if ($dataUri !== '') {
             return (string) $dataUri;
         }
 
-        $path = ltrim((string) (is_array($att) ? ($att['file_path'] ?? '') : ($att->file_path ?? '')), '/');
-        $disk = (string) (is_array($att) ? ($att['disk'] ?? '') : ($att->disk ?? ''));
+        $path   = ltrim((string) (is_array($att) ? ($att['file_path'] ?? '') : ($att->file_path ?? '')), '/');
+        $disk   = (string) (is_array($att) ? ($att['disk'] ?? '') : ($att->disk ?? ''));
         $rawUrl = (string) (is_array($att) ? ($att['image_url'] ?? $att['url'] ?? '') : ($att->image_url ?? $att->url ?? ''));
 
         if ($disk === '' && config('filesystems.disks.r2')) {
@@ -268,15 +284,15 @@
         return $rawUrl !== '' ? $rawUrl : ($path !== '' ? asset('storage/' . $path) : '');
     };
 
-   $parseSawAutoFlag = function ($att): bool {
-    if (!$att) return false;
+    $parseSawAutoFlag = function ($att): bool {
+        if (!$att) return false;
 
-    $flag = is_array($att) ? ($att['is_saw_selected'] ?? false) : ($att->is_saw_selected ?? false);
-    if ((bool) $flag) return true;
+        $flag = is_array($att) ? ($att['is_saw_selected'] ?? false) : ($att->is_saw_selected ?? false);
+        if ((bool) $flag) return true;
 
-    $rawName = (string) (is_array($att) ? ($att['original_name'] ?? '') : ($att->original_name ?? ''));
-    return str_contains($rawName, '[SAW:OK]');
-};
+        $rawName = (string) (is_array($att) ? ($att['original_name'] ?? '') : ($att->original_name ?? ''));
+        return str_contains($rawName, '[SAW:OK]');
+    };
 
     $cleanAttachmentName = function ($att): string {
         $filePath = (string) (is_array($att) ? ($att['file_path'] ?? '') : ($att->file_path ?? ''));
@@ -476,7 +492,7 @@
                         <tr>
                             <td class="sig-space">
                                 {{ $sig['name'] ?? '' }}
-                                @if(!empty($sig['approved']) && empty($isDraft))
+                                @if($isSigApproved($sig))
                                     <div class="sig-ok">[ APPROVED ]</div>
                                 @endif
                             </td>
@@ -533,7 +549,7 @@
             @foreach($bottomSignatures as $sig)
                 <td class="sig-box-body" style="width: 20%;">
                     {{ $sig['name'] ?? '' }}
-                    @if(!empty($sig['approved']) && empty($isDraft))
+                    @if($isSigApproved($sig))
                         <div class="sig-ok">[ APPROVED ]</div>
                     @endif
                 </td>
@@ -611,7 +627,6 @@
             </div>
         </div>
     @endif
-</div>
 </div>
 
 {{-- AUTO PRINT (TUNGGU SEMUA GAMBAR R2 SELESAI DIMUAT) --}}
