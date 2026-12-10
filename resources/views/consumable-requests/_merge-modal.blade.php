@@ -40,10 +40,6 @@
                     <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Purpose</label>
                     <textarea id="mergePurpose" rows="2" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm px-3 py-2"></textarea>
                 </div>
-                <div>
-                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Required Spec</label>
-                    <textarea id="mergeSpec" rows="2" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm px-3 py-2"></textarea>
-                </div>
             </div>
 
             <div class="px-6 py-4 border-t border-gray-200 dark:border-gray-700 flex justify-end gap-2 bg-gray-50 dark:bg-gray-800/50">
