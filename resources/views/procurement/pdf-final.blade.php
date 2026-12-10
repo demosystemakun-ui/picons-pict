@@ -17,7 +17,6 @@
         background: #fff;
     }
 
-    /* ═══ CSS WATERMARK ═══ */
     .watermark {
         position: fixed;
         top: 50%;
@@ -43,7 +42,6 @@
         font-size: 9.5px;
     }
 
-    /* ═══ LAMPIRAN 1: PRICE COMPARISON (REKAP HARGA BARANG PER VENDOR) ═══ */
     .price-comparison-section {
         page-break-before: always;
         width: 100%;
@@ -81,13 +79,8 @@
         border-bottom: none !important;
         background: transparent !important;
     }
-    .pc-item-col {
-        text-align: left;
-    }
-    .pc-qty-col {
-        text-align: center;
-        white-space: nowrap;
-    }
+    .pc-item-col { text-align: left; }
+    .pc-qty-col { text-align: center; white-space: nowrap; }
     .pc-price-rp {
         border-right: none !important;
         text-align: left;
@@ -107,11 +100,8 @@
         vertical-align: middle;
         line-height: 1.25;
     }
-    .pc-summary-val {
-        font-weight: bold;
-    }
+    .pc-summary-val { font-weight: bold; }
 
-    /* ═══ LAMPIRAN 2: BUKTI SCREENSHOT (DOMPDF TABLE 2 KOLOM) ═══ */
     .attachment-section {
         page-break-before: always;
         width: 100%;
@@ -147,9 +137,7 @@
         margin: -10px;
         table-layout: fixed;
     }
-    .att-grid-row {
-        page-break-inside: avoid;
-    }
+    .att-grid-row { page-break-inside: avoid; }
     .att-cell {
         width: 50%;
         vertical-align: top;
@@ -162,10 +150,7 @@
         border: 1.5px solid #059669;
         background: #f0fdf4;
     }
-    .att-cell-empty {
-        width: 50%;
-        border: none;
-    }
+    .att-cell-empty { width: 50%; border: none; }
     .att-caption {
         width: 100%;
         border-collapse: collapse;
@@ -202,12 +187,12 @@
 </head>
 <body>
 
-@if(isset($isDraft) && $isDraft)
+<?php if (!empty($isDraft)): ?>
     <div class="watermark">DRAFT</div>
-@endif
+<?php endif; ?>
 
 <div class="sheet">
-    @php
+<?php
     $mode = 'pdf';
 
     if (! function_exists('pr_final_checkbox')) {
@@ -256,7 +241,6 @@
     }
     $vendorRowsList = $vendorRowsCol->all();
 
-    /* ═══ PENYUSUN DATA REKAP PRICE COMPARISON PER ITEM & VENDOR ═══ */
     $prItemsCol = collect($p['items'] ?? [])->values();
 
     $comparisonVendorsCol = $vendors->map(function ($v) use ($vName) {
@@ -356,7 +340,6 @@
     $topSignatures    = $p['signatures'] ?? [];
     $bottomSignatures = $p['bottom_signatures'] ?? [];
 
-    /* ═══ HELPER CEK STATUS APPROVED PER KOLOM TTD ═══ */
     $isSigApproved = function (array $sig) use ($p): bool {
         if (!empty($sig['approved'])) {
             return true;
@@ -373,7 +356,6 @@
         };
     };
 
-    /* ═══ HELPER RESOLVE GAMBAR UNTUK DOMPDF (BASE64 DARI R2 / URL) ═══ */
     $resolvePdfImage = function ($att): ?string {
         if (!$att) return null;
 
@@ -399,7 +381,6 @@
                     $binary = \Illuminate\Support\Facades\Storage::disk($disk)->get($path);
                 }
             } catch (\Throwable $e) {
-                // lanjut ke fallback URL
             }
         }
 
@@ -418,7 +399,6 @@
                         $binary = $resp->body();
                     }
                 } catch (\Throwable $e) {
-                    // abaikan jika gagal
                 }
             }
         }
@@ -517,7 +497,7 @@
     $evidenceRowsList = $evidenceRowsCol->all();
     $hasEvidence      = count($evidenceRowsList) > 0;
     $attachmentCount  = $attachments->count();
-@endphp
+?>
 
 <style>
     .fpr table { width: 100%; border-collapse: collapse; }
@@ -561,12 +541,11 @@
 <div class="fpr">
     <table class="main-table">
         <colgroup>
-            @for($i = 0; $i < 12; $i++)
+            <?php for ($i = 0; $i < 12; $i++): ?>
                 <col style="width: 8.3333%;">
-            @endfor
+            <?php endfor; ?>
         </colgroup>
 
-        {{-- ═══ HEADER ═══ --}}
         <tr>
             <td colspan="12" class="title-cell">
                 <span class="bold-underline-title">Procurement Request form</span>
@@ -580,7 +559,6 @@
             </td>
         </tr>
 
-        {{-- ═══ BASIC INFO + BUDGET ISSUE ═══ --}}
         <tr>
             <td colspan="2" class="label-col">DATE</td>
             <td colspan="4">{{ $p['date'] ?? '' }}</td>
@@ -607,41 +585,39 @@
             <td colspan="10">{{ $p['description'] ?? '' }}</td>
         </tr>
 
-        {{-- ═══ CANDIDATES OF SUPPLIERS ═══ --}}
         <tr><td colspan="12" class="sub dj">&bull; Candidates of suppliers</td></tr>
 
-        @foreach($vendorRowsList as $row)
-            @php $cells = $row->values()->all(); @endphp
+        <?php foreach ($vendorRowsList as $row): ?>
+            <?php $cells = $row->values()->all(); ?>
             <tr>
-                @for($i = 0; $i < 3; $i++)
+                <?php for ($i = 0; $i < 3; $i++): ?>
                     <td colspan="4" class="center">Company name</td>
-                @endfor
+                <?php endfor; ?>
             </tr>
             <tr>
-                @for($i = 0; $i < 3; $i++)
-                    @php $v = $cells[$i] ?? null; @endphp
+                <?php for ($i = 0; $i < 3; $i++): ?>
+                    <?php $v = $cells[$i] ?? null; ?>
                     <td colspan="4" class="center bold">{{ $v ? $vName($v) : '' }}</td>
-                @endfor
+                <?php endfor; ?>
             </tr>
             <tr>
-                @for($i = 0; $i < 3; $i++)
+                <?php for ($i = 0; $i < 3; $i++): ?>
                     <td colspan="4" class="center">TOTAL price</td>
-                @endfor
+                <?php endfor; ?>
             </tr>
             <tr>
-                @for($i = 0; $i < 3; $i++)
-                    @php $v = $cells[$i] ?? null; @endphp
+                <?php for ($i = 0; $i < 3; $i++): ?>
+                    <?php $v = $cells[$i] ?? null; ?>
                     <td colspan="4" class="center cand-total">
-                        @if($v)
+                        <?php if ($v): ?>
                             <strong>Total : {{ $money($v['total_price'] ?? 0) }}</strong><br>
                             <strong>{{ $taxLabel($v) }}</strong>
-                        @endif
+                        <?php endif; ?>
                     </td>
-                @endfor
+                <?php endfor; ?>
             </tr>
-        @endforeach
+        <?php endforeach; ?>
 
-        {{-- ═══ NOTES ═══ --}}
         <tr>
             <td colspan="12" class="note dj">
                 &#8251; The contents of quotation should be attached (At least 3 or more)<br>
@@ -649,25 +625,25 @@
             </td>
         </tr>
 
-        {{-- ═══ DECISION BY OPERATION GROUP + APPROVED BY ═══ --}}
         <tr>
             <td colspan="9" class="hdr">Decision by Operation group</td>
             <td colspan="3" rowspan="5" class="approved-col">
                 <table class="inner">
                     <tr><td class="center bold">Approved by</td></tr>
-                    @foreach($topSignatures as $sig)
+                    <?php $topCount = count($topSignatures); ?>
+                    <?php foreach ($topSignatures as $sIdx => $sig): ?>
                         <tr>
                             <td class="sig-space">
                                 {{ $sig['name'] ?? '' }}
-                                @if($isSigApproved($sig))
+                                <?php if ($isSigApproved($sig)): ?>
                                     <div class="sig-ok">[ APPROVED ]</div>
-                                @endif
+                                <?php endif; ?>
                             </td>
                         </tr>
-                        <tr @if($loop->last) class="last" @endif>
+                        <tr <?php if ($sIdx === $topCount - 1) echo 'class="last"'; ?>>
                             <td class="sig-label">{{ $sig['role'] ?? '' }}</td>
                         </tr>
-                    @endforeach
+                    <?php endforeach; ?>
                 </table>
             </td>
         </tr>
@@ -678,12 +654,12 @@
         <tr>
             <td colspan="5" class="center final-body">{{ $winner ? $vName($winner) : '-' }}</td>
             <td colspan="4" class="center">
-                @if($winner)
+                <?php if ($winner): ?>
                     <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
                     <strong>{{ $taxLabel($winner) }}</strong>
-                @else
+                <?php else: ?>
                     -
-                @endif
+                <?php endif; ?>
             </td>
         </tr>
         <tr><td colspan="9" class="hdr">Reason why choose this vendor/supplier</td></tr>
@@ -691,7 +667,6 @@
             <td colspan="9" class="reason-body">{!! nl2br(e($p['reason_choose_vendor'] ?? '-')) !!}</td>
         </tr>
 
-        {{-- ═══ FINAL DECISION ═══ --}}
         <tr><td colspan="12" class="hdr">Final decision</td></tr>
         <tr>
             <td colspan="6" class="center bold">Vendor/Supplier name</td>
@@ -700,45 +675,44 @@
         <tr>
             <td colspan="6" class="center final-body">{{ $winner ? $vName($winner) : '-' }}</td>
             <td colspan="6" class="center">
-                @if($winner)
+                <?php if ($winner): ?>
                     <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
                     <strong>{{ $taxLabel($winner) }}</strong>
-                @else
+                <?php else: ?>
                     -
-                @endif
+                <?php endif; ?>
             </td>
         </tr>
     </table>
 
-    {{-- ═══ ACCOUNTING MGR / CFO / CEO ═══ --}}
     <table class="sign-table">
         <tr>
-            @foreach($bottomSignatures as $sig)
+            <?php $botCount = count($bottomSignatures); ?>
+            <?php foreach ($bottomSignatures as $bIdx => $sig): ?>
                 <td class="sig-box-body" style="width: 20%;">
                     {{ $sig['name'] ?? '' }}
-                    @if($isSigApproved($sig))
+                    <?php if ($isSigApproved($sig)): ?>
                         <div class="sig-ok">[ APPROVED ]</div>
-                    @endif
+                    <?php endif; ?>
                 </td>
-                @if(!$loop->last)
+                <?php if ($bIdx < $botCount - 1): ?>
                     <td style="width: 5%;"></td>
-                @endif
-            @endforeach
+                <?php endif; ?>
+            <?php endforeach; ?>
             <td></td>
         </tr>
         <tr>
-            @foreach($bottomSignatures as $sig)
+            <?php foreach ($bottomSignatures as $bIdx => $sig): ?>
                 <td class="sig-box-role">{{ $sig['role'] ?? '' }}</td>
-                @if(!$loop->last)
+                <?php if ($bIdx < $botCount - 1): ?>
                     <td></td>
-                @endif
-            @endforeach
+                <?php endif; ?>
+            <?php endforeach; ?>
             <td></td>
         </tr>
     </table>
 
-    {{-- ═══ LAMPIRAN 1: PRICE COMPARISON (HANYA MUNCUL JIKA ITEM > 1) ═══ --}}
-    @if($showPriceComparison)
+    <?php if ($showPriceComparison): ?>
         <div class="price-comparison-section">
             <h2 class="pc-title">PRICE COMPARISON</h2>
 
@@ -747,90 +721,88 @@
                     <tr>
                         <th style="width: 38%;">Items</th>
                         <th style="width: 14%;">QTY</th>
-                        @foreach($comparisonVendorsList as $cv)
+                        <?php foreach ($comparisonVendorsList as $cv): ?>
                             <th colspan="2">{{ $cv['name'] }}</th>
-                        @endforeach
+                        <?php endforeach; ?>
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach($prItemsList as $idx => $item)
-                        @php
+                    <?php foreach ($prItemsList as $idx => $item): ?>
+                        <?php
                             $itemName = is_array($item) ? ($item['item_name'] ?? $item['name'] ?? '-') : ($item->item_name ?? $item->name ?? '-');
                             $qtyVal   = is_array($item) ? ($item['quantity'] ?? $item['qty'] ?? '') : ($item->quantity ?? $item->qty ?? '');
                             $unitVal  = is_array($item) ? ($item['unit_name'] ?? $item['unit'] ?? '') : ($item->unit->name ?? $item->unit ?? '');
-                            $qtyText  = trim($qtyVal . ' ' .$unitVal);
-                        @endphp
+                            $qtyText  = trim($qtyVal . ' ' . $unitVal);
+                        ?>
                         <tr>
-                            <td class="pc-item-col">{{ $idx + 1 }}. {{$itemName }}</td>
-                            <td class="pc-qty-col">{{ $qtyText !== '' ?$qtyText : '-' }}</td>
-                            @foreach($comparisonVendorsList as$cv)
-                                @php $itemPrice = $findVendorItemPrice($cv, $item,$idx); @endphp
+                            <td class="pc-item-col">{{ $idx + 1 }}. {{ $itemName }}</td>
+                            <td class="pc-qty-col">{{ $qtyText !== '' ? $qtyText : '-' }}</td>
+                            <?php foreach ($comparisonVendorsList as $cv): ?>
+                                <?php $itemPrice = $findVendorItemPrice($cv, $item, $idx); ?>
                                 <td class="pc-price-rp">Rp</td>
                                 <td class="pc-price-val">
-                                    {{ ($itemPrice !== null &&$itemPrice > 0) ? $money($itemPrice) : '-' }}
+                                    {{ ($itemPrice !== null && $itemPrice > 0) ? $money($itemPrice) : '-' }}
                                 </td>
-                            @endforeach
+                            <?php endforeach; ?>
                         </tr>
-                    @endforeach
+                    <?php endforeach; ?>
 
-                    {{-- BARIS RINGKASAN BAWAH --}}
                     <tr>
                         <td rowspan="4" class="pc-empty-corner"></td>
                         <td class="pc-summary-label">Total</td>
-                        @foreach($vendorSummariesList as$sum)
+                        <?php foreach ($vendorSummariesList as $sum): ?>
                             <td class="pc-price-rp pc-summary-val">Rp</td>
                             <td class="pc-price-val pc-summary-val">
                                 {{ $sum['total_barang'] > 0 ? $money($sum['total_barang']) : '-' }}
                             </td>
-                        @endforeach
+                        <?php endforeach; ?>
                     </tr>
                     <tr>
                         <td class="pc-summary-label">Delivery Fee, Admin Fee,<br>Diskon Fee</td>
-                        @foreach($vendorSummariesList as$sum)
+                        <?php foreach ($vendorSummariesList as $sum): ?>
                             <td class="pc-price-rp pc-summary-val">Rp</td>
                             <td class="pc-price-val pc-summary-val">
                                 {{ $sum['extra_fee'] != 0 ? $money($sum['extra_fee']) : '-' }}
                             </td>
-                        @endforeach
+                        <?php endforeach; ?>
                     </tr>
                     <tr>
                         <td class="pc-summary-label">PPN</td>
-                        @foreach($vendorSummariesList as$sum)
+                        <?php foreach ($vendorSummariesList as $sum): ?>
                             <td class="pc-price-rp pc-summary-val">Rp</td>
                             <td class="pc-price-val pc-summary-val">
                                 {{ $sum['ppn'] > 0 ? $money($sum['ppn']) : '-' }}
                             </td>
-                        @endforeach
+                        <?php endforeach; ?>
                     </tr>
                     <tr>
                         <td class="pc-summary-label">Sub Total</td>
-                        @foreach($vendorSummariesList as$sum)
+                        <?php foreach ($vendorSummariesList as $sum): ?>
                             <td class="pc-price-rp pc-summary-val">Rp</td>
                             <td class="pc-price-val pc-summary-val">
                                 {{ $sum['sub_total'] > 0 ? $money($sum['sub_total']) : '-' }}
                             </td>
-                        @endforeach
+                        <?php endforeach; ?>
                     </tr>
                 </tbody>
             </table>
         </div>
-    @endif
+    <?php endif; ?>
 
-    {{-- ═══ LAMPIRAN BUKTI SCREENSHOT / NOTA HARGA VENDOR (2 KOLOM DOMPDF + R2 + SAW) ═══ --}}
-    @if($hasEvidence)
+    <?php if ($hasEvidence): ?>
         <div class="attachment-section">
             <table class="att-header-table">
                 <tr>
                     <td>
                         <div class="att-doc-title">LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR</div>
                         <div class="att-doc-meta">
-                            <div><strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp; <strong>PR Awal:</strong> {{$p['pr_awal_no'] ?? '-' }}</div>
-                            @if($winner)
+                            <div><strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp; <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }}</div>
+                            <?php if ($winner): ?>
                                 <div>
                                     <strong>Vendor Terpilih:</strong> {{ $vName($winner) }}
                                     (Rp {{ $money($winner['total_price'] ?? 0) }})
                                 </div>
-                            @endif
+                            <?php endif; ?>
                         </div>
                     </td>
                     <td class="att-doc-meta" style="text-align: right;">
@@ -841,23 +813,23 @@
             </table>
 
             <table class="att-grid-table">
-                @foreach($evidenceRowsList as$row)
+                <?php foreach ($evidenceRowsList as $row): ?>
                     <tr class="att-grid-row">
-                        @foreach(['left', 'right'] as $side)
-                            @php
+                        <?php foreach (['left', 'right'] as $side): ?>
+                            <?php
                                 $cell    = $row[$side] ?? null;
-                                $autoSaw =$cell ? $parseSawAutoFlag($cell['item']) : false;
-                                $imgSrc  =$cell ? $resolvePdfImage($cell['item']) : null;
-                            @endphp
-                            @if($cell)
+                                $autoSaw = $cell ? $parseSawAutoFlag($cell['item']) : false;
+                                $imgSrc  = $cell ? $resolvePdfImage($cell['item']) : null;
+                            ?>
+                            <?php if ($cell): ?>
                                 <td class="att-cell {{ $autoSaw ? 'is-saw-selected' : '' }}">
                                     <table class="att-caption">
                                         <tr>
                                             <td>
                                                 <strong>{{ $cell['label'] }}</strong>
-                                                @if($autoSaw)
+                                                <?php if ($autoSaw): ?>
                                                     &nbsp;<span class="saw-badge">&#10003; Terpilih SAW</span>
-                                                @endif
+                                                <?php endif; ?>
                                             </td>
                                             <td style="text-align: right;">
                                                 {{ \Illuminate\Support\Str::limit($cleanAttachmentName($cell['item']), 26) }}
@@ -865,24 +837,24 @@
                                         </tr>
                                     </table>
                                     <div class="att-img-wrap">
-                                        @if($imgSrc)
+                                        <?php if ($imgSrc): ?>
                                             <img src="{{ $imgSrc }}" alt="{{ $cell['label'] }}">
-                                        @else
+                                        <?php else: ?>
                                             <div style="padding: 40px 10px; color: #6b7280; font-style: italic; font-size: 9px;">
                                                 Gambar lampiran tidak tersedia
                                             </div>
-                                        @endif
+                                        <?php endif; ?>
                                     </div>
                                 </td>
-                            @else
+                            <?php else: ?>
                                 <td class="att-cell-empty"></td>
-                            @endif
-                        @endforeach
+                            <?php endif; ?>
+                        <?php endforeach; ?>
                     </tr>
-                @endforeach
+                <?php endforeach; ?>
             </table>
         </div>
-    @endif
+    <?php endif; ?>
 </div>
 
 </body>
