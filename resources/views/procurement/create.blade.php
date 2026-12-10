@@ -8,13 +8,6 @@
     $signerList = collect($signers ?? []);
     $isAdminUser = auth()->user()->hasAnyRole(['Super Admin', 'Admin']);
 
-    $approvalChainFields = [
-        ['name' => 'pic_name',         'label' => 'PIC'],
-        ['name' => 'ops_manager_name', 'label' => 'Ops Manager'],
-        ['name' => 'fem_manager_name', 'label' => 'FEM Manager'],
-        ['name' => 'coo_name',         'label' => 'COO'],
-    ];
-
     $initialRequestBy = old('request_by', $prefill['request_by'] ?? auth()->user()->name);
     $initialRequesterUserId = old(
         'requester_user_id',
@@ -22,6 +15,38 @@
             ?? optional($userList->first(fn ($u) => mb_strtolower(trim($u->name)) === mb_strtolower(trim((string) $initialRequestBy))))->id
             ?? (!$isAdminUser ? auth()->id() : '')
     );
+
+    // Helper pencari nama default dari Master Signers berdasarkan jabatan
+    $findDefaultSigner = function (array $keywords) use ($signerList): string {
+        $matched = $signerList->first(function ($signer) use ($keywords) {
+            $pos = mb_strtolower(trim((string) ($signer->position ?? $signer->title ?? $signer->role ?? '')));
+            if ($pos === '') {
+                return false;
+            }
+            foreach ($keywords as $kw) {
+                if (str_contains($pos, mb_strtolower($kw))) {
+                    return true;
+                }
+            }
+            return false;
+        });
+
+        return $matched ? trim((string) ($matched->name ?? '')) : '';
+    };
+
+    $defaultApprovalValues = [
+        'pic_name'         => $initialRequestBy,
+        'ops_manager_name' => $findDefaultSigner(['manager operational', 'operational manager', 'ops manager', 'ops. mgr', 'ops mgr']),
+        'fem_manager_name' => $findDefaultSigner(['fem. mgr', 'fem mgr', 'fem manager', 'fem']),
+        'coo_name'         => $findDefaultSigner(['coo', 'chief operating officer']),
+    ];
+
+    $approvalChainFields = [
+        ['name' => 'pic_name',         'label' => 'PIC'],
+        ['name' => 'ops_manager_name', 'label' => 'Ops Manager'],
+        ['name' => 'fem_manager_name', 'label' => 'FEM Manager'],
+        ['name' => 'coo_name',         'label' => 'COO'],
+    ];
 @endphp
 
 @section('content')
@@ -291,7 +316,6 @@
                 </div>
 
                 {{-- REQUIRED SPEC: dropdown label + nilai, bisa tambah baris --}}
-                {{-- Diberi ID requiredSpecSection agar bisa disembunyikan via JS jika item > 1 --}}
                 <div id="requiredSpecSection">
                     <div class="flex items-center justify-between mb-1.5">
                         <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
@@ -434,7 +458,7 @@
                     Approval Chain
                 </h2>
                 <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-                    Select from Master Signers or type manually if needed.
+                    Automatically filled based on Master Signers role. Select another name or type manually if needed.
                 </p>
             </div>
 
@@ -443,7 +467,9 @@
                     @foreach ($approvalChainFields as $field)
                         @php
                             $fieldName = $field['name'];
-                            $currentVal = old($fieldName, $prefill[$fieldName] ?? '');
+                            $prefilledVal = $prefill[$fieldName] ?? '';
+                            $resolvedDefault = $prefilledVal !== '' ? $prefilledVal : ($defaultApprovalValues[$fieldName] ?? '');
+                            $currentVal = old($fieldName, $resolvedDefault);
                         @endphp
                         <div class="space-y-1.5">
                             <label for="{{ $fieldName }}" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
@@ -461,7 +487,7 @@
                                         $signerLabel = $signerName . ($signerTitle ? ' — ' . $signerTitle : '');
                                     @endphp
                                     @if($signerName !== '')
-                                        <option value="{{ $signerName }}" {{ $currentVal === $signerName ? 'selected' : '' }}>
+                                        <option value="{{ $signerName }}" {{ mb_strtolower(trim($currentVal)) === mb_strtolower(trim($signerName)) ? 'selected' : '' }}>
                                             {{ $signerLabel }}
                                         </option>
                                     @endif
@@ -479,6 +505,20 @@
                 </div>
             </div>
         </section>
+
+        {{-- =========================================================
+             SUBMIT ACTIONS
+        ========================================================== --}}
+        <div class="flex items-center justify-end gap-3 pt-2">
+            <a href="{{ route('procurement.index') }}"
+               class="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                Cancel
+            </a>
+            <button type="submit"
+                    class="px-5 py-2 text-sm font-semibold text-white bg-primary-600 hover:bg-primary-700 rounded-md shadow-sm transition">
+                Submit Procurement Request
+            </button>
+        </div>
     </form>
 </div>
 @endsection
@@ -486,6 +526,22 @@
 @push('scripts')
 <script>
     let manualItemIndex = 1;
+    let picManuallyEdited = false;
+
+    function syncPicWithRequester(newName) {
+        if (picManuallyEdited) return;
+        const picInput = document.getElementById('pic_name');
+        const picSelect = document.getElementById('pic_name_select');
+        if (!picInput) return;
+
+        picInput.value = newName;
+        if (picSelect) {
+            const matchedOpt = Array.from(picSelect.options).find(
+                (opt) => opt.value !== '' && opt.value.trim().toLowerCase() === newName.trim().toLowerCase()
+            );
+            picSelect.value = matchedOpt ? matchedOpt.value : '';
+        }
+    }
 
     function initRequesterSearchSelect() {
         const wrapper     = document.getElementById('requesterSearchWrapper');
@@ -535,6 +591,7 @@
         searchInput.addEventListener('input', function () {
             const val = this.value;
             reqByInput.value = val;
+            syncPicWithRequester(val);
 
             const exact = options.find(
                 (opt) => (opt.getAttribute('data-name') || '').trim().toLowerCase() === val.trim().toLowerCase()
@@ -554,6 +611,7 @@
                 userIdInput.value = id;
                 reqByInput.value  = name;
                 searchInput.value = name;
+                syncPicWithRequester(name);
 
                 if (deptId && deptSelect) {
                     deptSelect.value = deptId;
@@ -569,6 +627,7 @@
             userIdInput.value = '';
             reqByInput.value  = '';
             searchInput.value = '';
+            syncPicWithRequester('');
             toggleClear();
             openMenu();
             searchInput.focus();
@@ -587,6 +646,10 @@
         const inputEl = document.getElementById(targetInputId);
         if (!inputEl) return;
 
+        if (targetInputId === 'pic_name') {
+            picManuallyEdited = true;
+        }
+
         if (selectEl.value) {
             inputEl.value = selectEl.value;
         }
@@ -599,8 +662,12 @@
             if (!inputEl || !selectEl) return;
 
             inputEl.addEventListener('input', function () {
+                if (fieldId === 'pic_name') {
+                    picManuallyEdited = true;
+                }
+
                 const matched = Array.from(selectEl.options).some(
-                    (opt) => opt.value !== '' && opt.value === inputEl.value
+                    (opt) => opt.value !== '' && opt.value.trim().toLowerCase() === inputEl.value.trim().toLowerCase()
                 );
                 if (!matched) {
                     selectEl.value = '';
@@ -613,16 +680,13 @@
         const specSection = document.getElementById('requiredSpecSection');
         if (!specSection) return;
 
-        // Cek jumlah item dari prefill
         const prefillCount = {{ isset($prefill['items']) ? count($prefill['items']) : 0 }};
         let totalItems = prefillCount;
 
-        // Jika bukan dari prefill, hitung dari input manual
         if (prefillCount === 0) {
             totalItems = document.querySelectorAll('#manualItemContainer .item-row').length;
         }
 
-        // Jika barang lebih dari 1, sembunyikan Required Spec (karena sudah digabung ke kolom masing-masing item)
         if (totalItems > 1) {
             specSection.style.display = 'none';
         } else {
@@ -663,7 +727,7 @@
 
         container.appendChild(newRow);
         manualItemIndex++;
-        toggleRequiredSpec(); // Panggil fungsi untuk mengecek dan menyembunyikan spec
+        toggleRequiredSpec();
     }
 
     // ====== REQUIRED SPEC (dropdown label + nilai, bisa tambah baris) ======
@@ -860,7 +924,7 @@
         initRequesterSearchSelect();
         initApprovalSignerSync();
         initRequiredSpec();
-        toggleRequiredSpec(); // Cek awal saat halaman dimuat
+        toggleRequiredSpec();
     });
 </script>
 @endpush

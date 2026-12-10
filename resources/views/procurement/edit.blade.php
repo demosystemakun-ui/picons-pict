@@ -6,12 +6,6 @@
 @php
     $userList = collect($users ?? []);
     $signerList = collect($signers ?? []);
-    $approvalChainFields = [
-        ['name' => 'pic_name',         'label' => 'PIC'],
-        ['name' => 'ops_manager_name', 'label' => 'Ops Manager'],
-        ['name' => 'fem_manager_name', 'label' => 'FEM Manager'],
-        ['name' => 'coo_name',         'label' => 'COO'],
-    ];
 
     $activeOrderType = 'goods';
     if ($procurementRequest->is_new_order) $activeOrderType = 'new_order';
@@ -25,6 +19,38 @@
             ?? optional($userList->first(fn ($u) => mb_strtolower(trim($u->name)) === mb_strtolower(trim((string) $initialRequestBy))))->id
             ?? ''
     );
+
+    // Helper pencari nama default dari Master Signers berdasarkan jabatan
+    $findDefaultSigner = function (array $keywords) use ($signerList): string {
+        $matched = $signerList->first(function ($signer) use ($keywords) {
+            $pos = mb_strtolower(trim((string) ($signer->position ?? $signer->title ?? $signer->role ?? '')));
+            if ($pos === '') {
+                return false;
+            }
+            foreach ($keywords as $kw) {
+                if (str_contains($pos, mb_strtolower($kw))) {
+                    return true;
+                }
+            }
+            return false;
+        });
+
+        return $matched ? trim((string) ($matched->name ?? '')) : '';
+    };
+
+    $defaultApprovalValues = [
+        'pic_name'         => $initialRequestBy,
+        'ops_manager_name' => $findDefaultSigner(['manager operational', 'operational manager', 'ops manager', 'ops. mgr', 'ops mgr']),
+        'fem_manager_name' => $findDefaultSigner(['fem. mgr', 'fem mgr', 'fem manager', 'fem']),
+        'coo_name'         => $findDefaultSigner(['coo', 'chief operating officer']),
+    ];
+
+    $approvalChainFields = [
+        ['name' => 'pic_name',         'label' => 'PIC'],
+        ['name' => 'ops_manager_name', 'label' => 'Ops Manager'],
+        ['name' => 'fem_manager_name', 'label' => 'FEM Manager'],
+        ['name' => 'coo_name',         'label' => 'COO'],
+    ];
 @endphp
 
 @section('content')
@@ -388,7 +414,7 @@
                     Approval Chain
                 </h2>
                 <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-                    Select from Master Signers or type manually if needed.
+                    Automatically filled based on Master Signers role. Select another name or type manually if needed.
                 </p>
             </div>
 
@@ -397,7 +423,9 @@
                     @foreach ($approvalChainFields as $field)
                         @php
                             $fieldName = $field['name'];
-                            $currentVal = old($fieldName, $procurementRequest->$fieldName);
+                            $savedVal = trim((string) ($procurementRequest->$fieldName ?? ''));
+                            $resolvedDefault = $savedVal !== '' ? $savedVal : ($defaultApprovalValues[$fieldName] ?? '');
+                            $currentVal = old($fieldName, $resolvedDefault);
                         @endphp
                         <div class="space-y-1.5">
                             <label for="{{ $fieldName }}" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
@@ -415,7 +443,7 @@
                                         $signerLabel = $signerName . ($signerTitle ? ' — ' . $signerTitle : '');
                                     @endphp
                                     @if($signerName !== '')
-                                        <option value="{{ $signerName }}" {{ $currentVal === $signerName ? 'selected' : '' }}>
+                                        <option value="{{ $signerName }}" {{ mb_strtolower(trim($currentVal)) === mb_strtolower(trim($signerName)) ? 'selected' : '' }}>
                                             {{ $signerLabel }}
                                         </option>
                                     @endif
@@ -576,7 +604,7 @@
 
             inputEl.addEventListener('input', function () {
                 const matched = Array.from(selectEl.options).some(
-                    (opt) => opt.value !== '' && opt.value === inputEl.value
+                    (opt) => opt.value !== '' && opt.value.trim().toLowerCase() === inputEl.value.trim().toLowerCase()
                 );
                 if (!matched) {
                     selectEl.value = '';
