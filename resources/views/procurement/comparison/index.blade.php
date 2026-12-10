@@ -167,7 +167,7 @@
 
     $stopWords = ['unit', 'pcs', 'set', 'box', 'rim', 'botol', 'pack', 'buah', 'untuk', 'dan', 'dengan', 'yang', 'all', 'in', 'one'];
 
-    $prChecklist = $prItemsList->map(function ($prItem) use ($comparedEntries, $stopWords) {
+    $prChecklist = $prItemsList->values()->map(function ($prItem, $idx) use ($comparedEntries, $stopWords) {
         $rawName = trim((string) ($prItem->item_name ?? ''));
         $cleanName = trim((string) preg_replace('/\([^)]*\)\s*$/', '', $rawName));
 
@@ -203,20 +203,25 @@
             }
         }
 
+        $uniqueKey = ($prItem->id ?? 0) > 0
+            ? 'id_' . $prItem->id
+            : 'idx_' . $idx . '_' . md5($rawName);
+
         return [
+            'key'             => $uniqueKey,
             'item_name'       => $rawName,
             'spec_summary'    => implode(' • ', $specParts),
             'specs_detail'    => $prItem->specs,
             'note'            => $prItem->item_requirement_note,
             'quantity'        => $prItem->quantity,
             'unit'            => $prItem->unit ?? '',
-            'is_compared'     => count($matchedVendors) > 0,
+            'auto_compared'   => count($matchedVendors) > 0,
             'matched_vendors' => array_keys($matchedVendors),
         ];
     });
 
     $totalPrItemsCount    = $prChecklist->count();
-    $comparedPrItemsCount = $prChecklist->where('is_compared', true)->count();
+    $comparedPrItemsCount = $prChecklist->where('auto_compared', true)->count();
     $pendingPrItemsCount  = $totalPrItemsCount - $comparedPrItemsCount;
 @endphp
 
@@ -282,7 +287,14 @@
 
     {{-- ═══ CHECKLIST TARGET BARANG YANG HARUS DIBELI (PR AWAL) ═══ --}}
     <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden"
-             x-data="{ showChecklist: {{ $pendingPrItemsCount > 0 ? 'true' : 'false' }}, filterStatus: 'all' }">
+             x-data="prChecklistManager({{ \Illuminate\Support\Js::from([
+                 'storageKey' => 'pr_manual_checked_' . $procurement->id,
+                 'items'      => $prChecklist->map(fn ($c) => [
+                     'key'          => $c['key'],
+                     'autoCompared' => $c['auto_compared'],
+                 ])->values()->all(),
+             ]) }})"
+             x-init="init()">
         <div @click="showChecklist = !showChecklist"
              class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gradient-to-r from-indigo-50/80 to-blue-50/40 dark:from-indigo-900/20 dark:to-blue-900/10 flex flex-wrap items-center justify-between gap-3 cursor-pointer select-none hover:bg-indigo-50/90 dark:hover:bg-indigo-900/30 transition">
             <div class="flex items-center gap-3">
@@ -296,24 +308,23 @@
                         Daftar Barang PR Awal yang Harus Dicari &amp; Di-compare
                     </h2>
                     <p class="text-xs text-gray-500 dark:text-gray-400">
-                        Status otomatis tercentang setelah screenshot/data vendor untuk barang tersebut dimasukkan
+                        Otomatis tercentang saat nama barang cocok, atau centang manual jika istilah produk di vendor berbeda
                     </p>
                 </div>
             </div>
 
             <div class="flex items-center gap-2.5">
                 <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                    ✓ Sudah: {{ $comparedPrItemsCount }}/{{ $totalPrItemsCount }}
+                    ✓ Sudah: <span x-text="doneCount">{{ $comparedPrItemsCount }}</span>/<span x-text="totalCount">{{ $totalPrItemsCount }}</span>
                 </span>
-                @if($pendingPrItemsCount > 0)
-                    <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/40 px-3 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300">
-                        ⏳ Belum: {{ $pendingPrItemsCount }}
-                    </span>
-                @else
-                    <span class="inline-flex items-center gap-1 rounded-full bg-teal-100 dark:bg-teal-900/40 px-3 py-1 text-xs font-semibold text-teal-800 dark:text-teal-300">
-                        Lengkap Semua
-                    </span>
-                @endif
+                <span x-show="pendingCount > 0"
+                      class="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/40 px-3 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                    ⏳ Belum: <span x-text="pendingCount">{{ $pendingPrItemsCount }}</span>
+                </span>
+                <span x-show="pendingCount === 0" x-cloak
+                      class="inline-flex items-center gap-1 rounded-full bg-teal-100 dark:bg-teal-900/40 px-3 py-1 text-xs font-semibold text-teal-800 dark:text-teal-300">
+                    Lengkap Semua
+                </span>
                 <svg :class="{ 'rotate-180': showChecklist }" class="h-4 w-4 text-gray-500 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
                 </svg>
@@ -326,21 +337,21 @@
                     <button type="button" @click="filterStatus = 'all'"
                             :class="filterStatus === 'all' ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white shadow-sm font-semibold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700'"
                             class="px-3 py-1 rounded-md transition">
-                        Semua ({{ $totalPrItemsCount }})
+                        Semua (<span x-text="totalCount">{{ $totalPrItemsCount }}</span>)
                     </button>
                     <button type="button" @click="filterStatus = 'pending'"
                             :class="filterStatus === 'pending' ? 'bg-amber-500 text-white shadow-sm font-semibold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700'"
                             class="px-3 py-1 rounded-md transition">
-                        Belum Di-compare ({{ $pendingPrItemsCount }})
+                        Belum Di-compare (<span x-text="pendingCount">{{ $pendingPrItemsCount }}</span>)
                     </button>
                     <button type="button" @click="filterStatus = 'done'"
                             :class="filterStatus === 'done' ? 'bg-emerald-600 text-white shadow-sm font-semibold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700'"
                             class="px-3 py-1 rounded-md transition">
-                        Sudah Di-compare ({{ $comparedPrItemsCount }})
+                        Sudah Di-compare (<span x-text="doneCount">{{ $comparedPrItemsCount }}</span>)
                     </button>
                 </div>
                 <span class="text-[11px] text-gray-400 dark:text-gray-500">
-                    Acuan spesifikasi sesuai form PR Awal
+                    Centang manual di kolom kiri jika istilah nama barang berbeda dengan hasil scan
                 </span>
             </div>
 
@@ -348,18 +359,31 @@
                 <table class="w-full text-left text-xs">
                     <thead>
                         <tr class="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/60 text-gray-600 dark:text-gray-300">
-                            <th class="px-3.5 py-2.5 w-10 text-center font-semibold">No</th>
+                            <th class="px-3 py-2.5 w-12 text-center font-semibold" title="Centang Manual">Cek</th>
+                            <th class="px-3 py-2.5 w-10 text-center font-semibold">No</th>
                             <th class="px-3.5 py-2.5 font-semibold">Barang &amp; Spesifikasi Diminta</th>
                             <th class="px-3.5 py-2.5 w-20 text-center font-semibold">Qty</th>
-                            <th class="px-3.5 py-2.5 w-44 text-center font-semibold">Status Compare</th>
+                            <th class="px-3.5 py-2.5 w-48 text-center font-semibold">Status Compare</th>
                             <th class="px-3.5 py-2.5 font-semibold">Terdeteksi di Vendor</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700/80">
                         @foreach($prChecklist as $idx => $chk)
-                            <tr x-show="filterStatus === 'all' || (filterStatus === 'done' && {{ $chk['is_compared'] ? 'true' : 'false' }}) || (filterStatus === 'pending' && {{ !$chk['is_compared'] ? 'true' : 'false' }})"
-                                class="{{ $chk['is_compared'] ? 'bg-emerald-50/35 dark:bg-emerald-950/15' : 'bg-amber-50/25 dark:bg-amber-950/10' }}">
-                                <td class="px-3.5 py-2.5 text-center font-mono text-gray-500 dark:text-gray-400">
+                            <tr x-show="shouldShowRow('{{ $chk['key'] }}')"
+                                :class="isItemDone('{{ $chk['key'] }}')
+                                    ? 'bg-emerald-50/35 dark:bg-emerald-950/15'
+                                    : 'bg-amber-50/25 dark:bg-amber-950/10'">
+                                <td class="px-3 py-2.5 text-center">
+                                    <label class="inline-flex items-center justify-center cursor-pointer"
+                                           title="{{ $chk['auto_compared'] ? 'Terdeteksi otomatis dari data vendor' : 'Centang manual jika sudah di-compare' }}">
+                                        <input type="checkbox"
+                                               :checked="isItemDone('{{ $chk['key'] }}')"
+                                               @change="toggleManualCheck('{{ $chk['key'] }}', $event.target.checked)"
+                                               {{ $chk['auto_compared'] ? 'disabled' : '' }}
+                                               class="h-4 w-4 rounded border-gray-300 dark:border-gray-600 text-emerald-600 focus:ring-emerald-500 {{ $chk['auto_compared'] ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer' }}">
+                                    </label>
+                                </td>
+                                <td class="px-3 py-2.5 text-center font-mono text-gray-500 dark:text-gray-400">
                                     {{ $idx + 1 }}
                                 </td>
                                 <td class="px-3.5 py-2.5">
@@ -386,14 +410,27 @@
                                     {{ rtrim(rtrim(number_format((float) $chk['quantity'], 2, '.', ''), '0'), '.') }}
                                 </td>
                                 <td class="px-3.5 py-2.5 text-center">
-                                    @if($chk['is_compared'])
+                                    @if($chk['auto_compared'])
                                         <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
                                             ✓ Sudah Di-compare
                                         </span>
                                     @else
-                                        <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/50 border border-amber-200 dark:border-amber-800 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                                            ⏳ Belum Di-compare
-                                        </span>
+                                        <template x-if="isManualChecked('{{ $chk['key'] }}')">
+                                            <button type="button"
+                                                    @click="toggleManualCheck('{{ $chk['key'] }}', false)"
+                                                    title="Klik untuk membatalkan centang manual"
+                                                    class="inline-flex items-center gap-1 rounded-full bg-teal-100 dark:bg-teal-900/50 border border-teal-200 dark:border-teal-800 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-200/70 transition">
+                                                ✓ Sudah (Manual)
+                                            </button>
+                                        </template>
+                                        <template x-if="!isManualChecked('{{ $chk['key'] }}')">
+                                            <button type="button"
+                                                    @click="toggleManualCheck('{{ $chk['key'] }}', true)"
+                                                    title="Klik untuk menandai sudah di-compare secara manual"
+                                                    class="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/50 border border-amber-200 dark:border-amber-800 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-200/70 transition">
+                                                ⏳ Belum Di-compare
+                                            </button>
+                                        </template>
                                     @endif
                                 </td>
                                 <td class="px-3.5 py-2.5 text-[11px]">
@@ -406,7 +443,14 @@
                                             @endforeach
                                         </div>
                                     @else
-                                        <span class="text-gray-400 dark:text-gray-500 italic">Belum ada screenshot/input vendor</span>
+                                        <span x-show="isManualChecked('{{ $chk['key'] }}')" x-cloak
+                                              class="inline-flex items-center gap-1 rounded bg-teal-50 dark:bg-teal-900/30 border border-teal-200 dark:border-teal-800 px-2 py-0.5 font-medium text-teal-700 dark:text-teal-300">
+                                            Ditandai selesai secara manual (istilah berbeda)
+                                        </span>
+                                        <span x-show="!isManualChecked('{{ $chk['key'] }}')"
+                                              class="text-gray-400 dark:text-gray-500 italic">
+                                            Belum terdeteksi otomatis — centang manual jika sudah ada di vendor
+                                        </span>
                                     @endif
                                 </td>
                             </tr>
@@ -1196,6 +1240,77 @@
 
 @push('scripts')
 <script>
+    function prChecklistManager(config) {
+        return {
+            storageKey: config.storageKey,
+            items: config.items || [],
+            manualMap: {},
+            showChecklist: true,
+            filterStatus: 'all',
+
+            init() {
+                try {
+                    const saved = JSON.parse(localStorage.getItem(this.storageKey) || '{}');
+                    if (saved && typeof saved === 'object') {
+                        this.manualMap = saved;
+                    }
+                } catch (e) {
+                    this.manualMap = {};
+                }
+                this.showChecklist = this.pendingCount > 0;
+            },
+
+            saveManualMap() {
+                try {
+                    localStorage.setItem(this.storageKey, JSON.stringify(this.manualMap));
+                } catch (e) {}
+            },
+
+            isManualChecked(key) {
+                return Boolean(this.manualMap[key]);
+            },
+
+            isItemDone(key) {
+                const found = this.items.find(i => i.key === key);
+                if (!found) return false;
+                return Boolean(found.autoCompared) || Boolean(this.manualMap[key]);
+            },
+
+            toggleManualCheck(key, checked) {
+                const found = this.items.find(i => i.key === key);
+                if (!found || found.autoCompared) return;
+
+                if (checked) {
+                    this.manualMap = { ...this.manualMap, [key]: true };
+                } else {
+                    const copy = { ...this.manualMap };
+                    delete copy[key];
+                    this.manualMap = copy;
+                }
+                this.saveManualMap();
+            },
+
+            shouldShowRow(key) {
+                const done = this.isItemDone(key);
+                if (this.filterStatus === 'done') return done;
+                if (this.filterStatus === 'pending') return !done;
+                return true;
+            },
+
+            get totalCount() {
+                return this.items.length;
+            },
+
+            get doneCount() {
+                return this.items.filter(i => Boolean(i.autoCompared) || Boolean(this.manualMap[i.key])).length;
+            },
+
+            get pendingCount() {
+                return Math.max(0, this.totalCount - this.doneCount);
+            }
+        };
+    }
+
     let vendorIndex = {{ count($initialVendors ?? []) }};
 
     function handleApproveFormatClick(dataset) {
@@ -1498,5 +1613,3 @@
     });
 </script>
 @endpush
-
-<!-- jfsjfsjk -->
