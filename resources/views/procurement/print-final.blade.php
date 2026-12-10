@@ -284,15 +284,16 @@
     $taxLabel = fn ($v) => ((float) ($v['tax_ppn'] ?? 0)) > 0 ? 'Including Tax' : 'Exclude Tax';
     $vName    = fn ($v) => trim((string) (($v['company_name'] ?? '') ?: ($v['vendor_name'] ?? '')));
 
-    $vendorRows = $vendors->chunk(3);
-    if ($vendorRows->isEmpty()) {
-        $vendorRows = collect([collect()]);
+    $vendorRowsCol = $vendors->chunk(3);
+    if ($vendorRowsCol->isEmpty()) {
+        $vendorRowsCol = collect([collect()]);
     }
+    $vendorRowsList = $vendorRowsCol->all();
 
     /* ═══ PENYUSUN DATA REKAP PRICE COMPARISON PER ITEM & VENDOR ═══ */
-    $prItems = collect($p['items'] ?? [])->values();
+    $prItemsCol = collect($p['items'] ?? [])->values();
 
-    $comparisonVendors = $vendors->map(function ($v) use ($vName) {
+    $comparisonVendorsCol = $vendors->map(function ($v) use ($vName) {
         $vItems = collect($v['items'] ?? $v['vendor_items'] ?? $v['prices'] ?? []);
 
         return [
@@ -300,15 +301,14 @@
             'name'         => $vName($v) ?: 'Vendor',
             'items'        => $vItems,
             'items_total'  => (float) ($v['subtotal'] ?? $v['total_before_tax'] ?? 0),
-            'extra_fee'    => (float) ($v['shipping_cost'] ?? 0)
-                            - (float) ($v['discount_voucher'] ?? 0),
+            'extra_fee'    => (float) ($v['shipping_cost'] ?? 0) - (float) ($v['discount_voucher'] ?? 0),
             'tax_ppn'      => (float) ($v['tax_ppn'] ?? 0),
             'total_price'  => (float) ($v['total_price'] ?? 0),
         ];
     })->values();
 
-    if ($prItems->isEmpty() && $comparisonVendors->isNotEmpty()) {
-        $prItems = collect($comparisonVendors->first()['items'] ?? [])->map(fn ($vi, $idx) => [
+    if ($prItemsCol->isEmpty() && $comparisonVendorsCol->isNotEmpty()) {
+        $prItemsCol = collect($comparisonVendorsCol->first()['items'] ?? [])->map(fn ($vi, $idx) => [
             'id'        => $vi['procurement_request_item_id'] ?? $vi['item_id'] ?? ($idx + 1),
             'item_name' => $vi['item_name'] ?? $vi['product_name'] ?? $vi['name'] ?? '-',
             'quantity'  => $vi['quantity'] ?? $vi['qty'] ?? '',
@@ -323,4 +323,352 @@
         }
 
         $itemId   = is_array($item) ? ($item['id'] ?? null) : ($item->id ?? null);
-        $itemName = strtolower(trim((string) (is_array($item) ? ($
+        $itemName = strtolower(trim((string) (is_array($item) ? ($item['item_name'] ?? $item['name'] ?? '') : ($item->item_name ?? $item->name ?? ''))));
+
+        $matched = $vItems->first(function ($vi) use ($itemId) {
+            $viItemId = is_array($vi)
+                ? ($vi['procurement_request_item_id'] ?? $vi['item_id'] ?? null)
+                : ($vi->procurement_request_item_id ?? $vi->item_id ?? null);
+            return $itemId !== null && $viItemId !== null && (int) $viItemId === (int) $itemId;
+        });
+
+        if (!$matched && $itemName !== '') {
+            $matched = $vItems->first(function ($vi) use ($itemName) {
+                $viName = strtolower(trim((string) (is_array($vi) ? ($vi['item_name'] ?? $vi['product_name'] ?? $vi['name'] ?? '') : ($vi->item_name ?? $vi->product_name ?? $vi->name ?? ''))));
+                return $viName === $itemName;
+            });
+        }
+
+        if (!$matched) {
+            $matched = $vItems->values()->get($rowIndex);
+        }
+
+        if (!$matched) {
+            return null;
+        }
+
+        $subtotal = is_array($matched)
+            ? ($matched['subtotal'] ?? $matched['total_price'] ?? $matched['price'] ?? null)
+            : ($matched->subtotal ?? $matched->total_price ?? $matched->price ?? null);
+
+        return $subtotal !== null ? (float) $subtotal : null;
+    };
+
+    $vendorSummariesCol = $comparisonVendorsCol->map(function ($vData) use ($prItemsCol, $findVendorItemPrice) {
+        $sumItems = 0;
+        foreach ($prItemsCol as $idx => $it) {
+            $price = $findVendorItemPrice($vData, $it, $idx);
+            if ($price !== null) {
+                $sumItems += $price;
+            }
+        }
+
+        $totalBarang = $sumItems > 0 ? $sumItems : $vData['items_total'];
+        $extraFee    = $vData['extra_fee'];
+        $ppn         = $vData['tax_ppn'];
+        $subTotal    = $vData['total_price'] > 0
+            ? $vData['total_price']
+            : ($totalBarang + $extraFee + $ppn);
+
+        if ($extraFee == 0 && $totalBarang > 0 && $subTotal > ($totalBarang + $ppn)) {
+            $extraFee = $subTotal - $totalBarang - $ppn;
+        }
+
+        return [
+            'total_barang' => $totalBarang,
+            'extra_fee'    => $extraFee,
+            'ppn'          => $ppn,
+            'sub_total'    => $subTotal,
+        ];
+    });
+
+    $prItemsList           = $prItemsCol->all();
+    $showPriceComparison   = count($prItemsList) > 1 && $comparisonVendorsCol->isNotEmpty();
+    $comparisonVendorsList = $comparisonVendorsCol->all();
+    $vendorSummariesList   = $vendorSummariesCol->all();
+
+    $topSignatures    = $p['signatures'] ?? [];
+    $bottomSignatures = $p['bottom_signatures'] ?? [];
+
+    /* ═══ HELPER CEK STATUS APPROVED PER KOLOM TTD ═══ */
+    $isSigApproved = function (array $sig) use ($p): bool {
+        if (!empty($sig['approved'])) {
+            return true;
+        }
+        $role = strtolower(trim((string) ($sig['role'] ?? '')));
+        return match (true) {
+            str_contains($role, 'ops')        => !empty($p['is_final_ops_approved']),
+            str_contains($role, 'fem')        => !empty($p['is_final_fem_approved']),
+            str_contains($role, 'coo')        => !empty($p['is_final_coo_approved']),
+            str_contains($role, 'accounting') => !empty($p['is_accounting_approved']),
+            str_contains($role, 'cfo')        => !empty($p['is_cfo_approved']),
+            str_contains($role, 'ceo')        => !empty($p['is_ceo_approved']),
+            default                           => false,
+        };
+    };
+
+    /* ═══ HELPER RESOLVE URL LAMPIRAN R2 / URL LANGSUNG ═══ */
+    $resolveEvidenceUrl = function ($att): string {
+        if (!$att) {
+            return '';
+        }
+
+        $dataUri = is_array($att) ? ($att['data_uri'] ?? '') : ($att->data_uri ?? '');
+        if ($dataUri !== '') {
+            return (string) $dataUri;
+        }
+
+        $path   = ltrim((string) (is_array($att) ? ($att['file_path'] ?? '') : ($att->file_path ?? '')), '/');
+        $disk   = (string) (is_array($att) ? ($att['disk'] ?? '') : ($att->disk ?? ''));
+        $rawUrl = (string) (is_array($att) ? ($att['image_url'] ?? $att['url'] ?? '') : ($att->image_url ?? $att->url ?? ''));
+
+        if ($disk === '' && config('filesystems.disks.r2')) {
+            $disk = 'r2';
+        }
+
+        if ($disk === 'r2' && $path !== '' && config('filesystems.disks.r2')) {
+            try {
+                $r2Url = rtrim((string) config('filesystems.disks.r2.url', ''), '/');
+                if ($r2Url !== '') {
+                    return $r2Url . '/' . $path;
+                }
+                return \Illuminate\Support\Facades\Storage::disk('r2')->temporaryUrl($path, now()->addMinutes(60));
+            } catch (\Throwable $e) {
+                // lanjut ke fallback
+            }
+        }
+
+        if ($rawUrl !== '' && preg_match('#^https?://#i', $rawUrl)) {
+            return $rawUrl;
+        }
+
+        if ($path !== '' && $disk !== '' && config("filesystems.disks.{$disk}")) {
+            try {
+                return \Illuminate\Support\Facades\Storage::disk($disk)->url($path);
+            } catch (\Throwable $e) {
+                // lanjut ke fallback
+            }
+        }
+
+        return $rawUrl !== '' ? $rawUrl : ($path !== '' ? asset('storage/' . $path) : '');
+    };
+
+    $parseSawAutoFlag = function ($att): bool {
+        if (!$att) return false;
+
+        $flag = is_array($att) ? ($att['is_saw_selected'] ?? false) : ($att->is_saw_selected ?? false);
+        if ((bool) $flag) return true;
+
+        $rawName = (string) (is_array($att) ? ($att['original_name'] ?? '') : ($att->original_name ?? ''));
+        return str_contains($rawName, '[SAW:OK]');
+    };
+
+    $cleanAttachmentName = function ($att): string {
+        $filePath = (string) (is_array($att) ? ($att['file_path'] ?? '') : ($att->file_path ?? ''));
+        $rawName  = (string) (is_array($att) ? ($att['original_name'] ?? basename($filePath)) : ($att->original_name ?? basename($filePath)));
+        return trim(str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', $rawName));
+    };
+
+    $getAttType = fn ($att) => strtolower((string) (is_array($att) ? ($att['attachment_type'] ?? $att['category'] ?? $att['type'] ?? '') : ($att->attachment_type ?? '')));
+
+    $sorted = $attachments->sortBy(function ($a) {
+        $ts = is_array($a) ? strtotime((string) ($a['created_at'] ?? 'now')) : ($a->created_at?->getTimestamp() ?? 0);
+        $so = is_array($a) ? ($a['sort_order'] ?? 0) : ($a->sort_order ?? 0);
+        $id = is_array($a) ? ($a['id'] ?? 0) : ($a->id ?? 0);
+        return [$ts, $so, $id];
+    })->values();
+
+    $products = $sorted->filter(fn ($a) => $getAttType($a) === 'product')->values();
+    $invoices = $sorted->filter(fn ($a) => in_array($getAttType($a), ['invoice', 'checkout', 'nota', 'receipt'], true))->values();
+    $untyped  = $sorted->filter(fn ($a) => !in_array($getAttType($a), ['product', 'invoice', 'checkout', 'nota', 'receipt'], true))->values();
+
+    $evidenceRowsCol = collect();
+
+    if ($products->isNotEmpty() && $invoices->isNotEmpty()) {
+        $maxPair = max($products->count(), $invoices->count());
+        for ($i = 0; $i < $maxPair; $i++) {
+            $evidenceRowsCol->push([
+                'left'  => $products->get($i) ? ['item' => $products->get($i), 'label' => 'Produk #' . ($i + 1)] : null,
+                'right' => $invoices->get($i) ? ['item' => $invoices->get($i), 'label' => 'Nota #' . ($i + 1)] : null,
+            ]);
+        }
+    } else {
+        for ($i = 0; $i < $sorted->count(); $i += 2) {
+            $leftItem  = $sorted->get($i);
+            $rightItem = $sorted->get($i + 1);
+            $evidenceRowsCol->push([
+                'left'  => $leftItem ? [
+                    'item'  => $leftItem,
+                    'label' => ($getAttType($leftItem) === 'product' ? 'Produk' : (in_array($getAttType($leftItem), ['invoice', 'checkout', 'nota', 'receipt'], true) ? 'Nota' : 'Bukti')) . ' #' . ($i + 1),
+                ] : null,
+                'right' => $rightItem ? [
+                    'item'  => $rightItem,
+                    'label' => ($getAttType($rightItem) === 'product' ? 'Produk' : (in_array($getAttType($rightItem), ['invoice', 'checkout', 'nota', 'receipt'], true) ? 'Nota' : 'Bukti')) . ' #' . ($i + 2),
+                ] : null,
+            ]);
+        }
+    }
+
+    if ($products->isNotEmpty() && $invoices->isNotEmpty() && $untyped->isNotEmpty()) {
+        for ($i = 0; $i < $untyped->count(); $i += 2) {
+            $leftItem  = $untyped->get($i);
+            $rightItem = $untyped->get($i + 1);
+            $evidenceRowsCol->push([
+                'left'  => $leftItem ? ['item' => $leftItem, 'label' => 'Bukti #' . ($i + 1)] : null,
+                'right' => $rightItem ? ['item' => $rightItem, 'label' => 'Bukti #' . ($i + 2)] : null,
+            ]);
+        }
+    }
+
+    $evidenceRowsList = $evidenceRowsCol->all();
+    $hasEvidence      = count($evidenceRowsList) > 0;
+    $attachmentCount  = $attachments->count();
+@endphp
+
+<style>
+    .fpr table { width: 100%; border-collapse: collapse; }
+    .fpr .main-table { table-layout: fixed; border: 1.5px solid #000; }
+    .fpr .main-table td { border: 1px solid #000; padding: .37em .65em; vertical-align: middle; word-wrap: break-word; }
+
+    .fpr .title-cell { text-align: center; padding: .5em 0 .3em 0 !important; }
+    .fpr .bold-underline-title {
+        font-size: 1.6em; font-weight: bold; display: inline-block;
+        border-bottom: 2px solid #000; padding-bottom: 1px; line-height: 1.1;
+    }
+    .fpr .no-cell { text-align: center; padding: .3em 0 !important; }
+
+    .fpr .label-col { font-weight: bold; }
+    .fpr .center { text-align: center; }
+    .fpr .bold { font-weight: bold; }
+    .fpr .hdr { text-align: center; font-weight: bold; }
+    .fpr .sub { font-weight: bold; }
+    .fpr .note { color: #c0392b; font-size: .85em; line-height: 1.4; }
+    .fpr .dj { font-family: 'DejaVu Sans', sans-serif; }
+    .fpr .chk { font-family: 'DejaVu Sans', sans-serif; font-size: 1.5em; }
+
+    .fpr .cand-total { height: 4.5em; }
+    .fpr .reason-body { height: 9em; vertical-align: middle; line-height: 1.35; }
+    .fpr .final-body { height: 5em; }
+
+    .fpr .approved-col { padding: 0 !important; vertical-align: top; }
+    .fpr table.inner td { border: none !important; border-bottom: 1px solid #000 !important; padding: .3em .5em; }
+    .fpr table.inner tr.last td { border-bottom: none !important; }
+
+    .fpr .sig-space { height: 4.6em; text-align: center; vertical-align: top !important; padding-top: .4em !important; }
+    .fpr .sig-label { text-align: right; font-weight: bold; }
+    .fpr .sig-ok { margin-top: .6em; font-size: .9em; color: #15803d; font-weight: bold; letter-spacing: .05em; }
+
+    .fpr .sign-table { margin-top: 1.1em; page-break-inside: avoid; }
+    .fpr .sign-table td { border: none; padding: 0; vertical-align: top; }
+    .fpr .sign-table td.sig-box-body { height: 4.6em; text-align: center; padding: .4em; border: 1px solid #000; }
+    .fpr .sign-table td.sig-box-role { border: 1px solid #000; text-align: center; padding: .3em 0; }
+</style>
+
+<div class="fpr">
+    <table class="main-table">
+        <colgroup>
+            @for($i = 0; $i < 12; $i++)
+                <col style="width: 8.3333%;">
+            @endfor
+        </colgroup>
+
+        {{-- ═══ HEADER ═══ --}}
+        <tr>
+            <td colspan="12" class="title-cell">
+                <span class="bold-underline-title">Procurement Request form</span>
+            </td>
+        </tr>
+        <tr>
+            <td colspan="12" class="no-cell">
+                <strong>No.</strong>
+                &nbsp;&nbsp;&nbsp;&nbsp;
+                <strong>{{ $p['no'] ?? '' }}</strong>
+            </td>
+        </tr>
+
+        {{-- ═══ BASIC INFO + BUDGET ISSUE ═══ --}}
+        <tr>
+            <td colspan="2" class="label-col">DATE</td>
+            <td colspan="4">{{ $p['date'] ?? '' }}</td>
+            <td colspan="2" rowspan="3" class="center">Budget<br>Issue</td>
+            <td colspan="2" class="center">Budgeted</td>
+            <td colspan="2" class="center">Non<br>Budgeted</td>
+        </tr>
+        <tr>
+            <td colspan="2" class="label-col">REQUEST BY</td>
+            <td colspan="4">{{ $p['request_by'] ?? '' }}</td>
+            <td colspan="2" rowspan="2" class="center">{!! pr_final_checkbox($budget === 'budgeted', $mode, 16) !!}</td>
+            <td colspan="2" rowspan="2" class="center">{!! pr_final_checkbox($budget === 'non budgeted', $mode, 16) !!}</td>
+        </tr>
+        <tr>
+            <td colspan="2" class="label-col">DIVISION</td>
+            <td colspan="4">{{ $p['division'] ?? '' }}</td>
+        </tr>
+        <tr>
+            <td colspan="2" class="label-col">PREPARED BY</td>
+            <td colspan="10">{{ $p['prepared_by'] ?? '' }}</td>
+        </tr>
+        <tr>
+            <td colspan="2" class="label-col">DESCRIPTIONS</td>
+            <td colspan="10">{{ $p['description'] ?? '' }}</td>
+        </tr>
+
+        {{-- ═══ CANDIDATES OF SUPPLIERS ═══ --}}
+        <tr><td colspan="12" class="sub dj">&bull; Candidates of suppliers</td></tr>
+
+        @foreach($vendorRowsList as $row)
+            @php $cells = $row->values()->all(); @endphp
+            <tr>
+                @for($i = 0; $i < 3; $i++)
+                    <td colspan="4" class="center">Company name</td>
+                @endfor
+            </tr>
+            <tr>
+                @for($i = 0; $i < 3; $i++)
+                    @php $v = $cells[$i] ?? null; @endphp
+                    <td colspan="4" class="center bold">{{ $v ? $vName($v) : '' }}</td>
+                @endfor
+            </tr>
+            <tr>
+                @for($i = 0; $i < 3; $i++)
+                    <td colspan="4" class="center">TOTAL price</td>
+                @endfor
+            </tr>
+            <tr>
+                @for($i = 0; $i < 3; $i++)
+                    @php $v = $cells[$i] ?? null; @endphp
+                    <td colspan="4" class="center cand-total">
+                        @if($v)
+                            <strong>Total : {{ $money($v['total_price'] ?? 0) }}</strong><br>
+                            <strong>{{ $taxLabel($v) }}</strong>
+                        @endif
+                    </td>
+                @endfor
+            </tr>
+        @endforeach
+
+        {{-- ═══ NOTES ═══ --}}
+        <tr>
+            <td colspan="12" class="note dj">
+                &#8251; The contents of quotation should be attached (At least 3 or more)<br>
+                &#8251; If the supplier recommend similar products instead of our request, please indicate the reason
+            </td>
+        </tr>
+
+        {{-- ═══ DECISION BY OPERATION GROUP + APPROVED BY ═══ --}}
+        <tr>
+            <td colspan="9" class="hdr">Decision by Operation group</td>
+            <td colspan="3" rowspan="5" class="approved-col">
+                <table class="inner">
+                    <tr><td class="center bold">Approved by</td></tr>
+                    @foreach($topSignatures as $sig)
+                        <tr>
+                            <td class="sig-space">
+                                {{ $sig['name'] ?? '' }}
+                                @if($isSigApproved($sig))
+                                    <div class="sig-ok">[ APPROVED ]</div>
+                                @endif
+                            </td>
+                        </tr>
+                        <tr @if($loop->last) class="last" @endif>
+                            <td class="sig

@@ -250,15 +250,16 @@
     $taxLabel = fn ($v) => ((float) ($v['tax_ppn'] ?? 0)) > 0 ? 'Including Tax' : 'Exclude Tax';
     $vName    = fn ($v) => trim((string) (($v['company_name'] ?? '') ?: ($v['vendor_name'] ?? '')));
 
-    $vendorRows = $vendors->chunk(3);
-    if ($vendorRows->isEmpty()) {
-        $vendorRows = collect([collect()]);
+    $vendorRowsCol = $vendors->chunk(3);
+    if ($vendorRowsCol->isEmpty()) {
+        $vendorRowsCol = collect([collect()]);
     }
+    $vendorRowsList = $vendorRowsCol->all();
 
     /* ═══ PENYUSUN DATA REKAP PRICE COMPARISON PER ITEM & VENDOR ═══ */
-    $prItems = collect($p['items'] ?? [])->values();
+    $prItemsCol = collect($p['items'] ?? [])->values();
 
-    $comparisonVendors = $vendors->map(function ($v) use ($vName) {
+    $comparisonVendorsCol = $vendors->map(function ($v) use ($vName) {
         $vItems = collect($v['items'] ?? $v['vendor_items'] ?? $v['prices'] ?? []);
 
         return [
@@ -266,15 +267,14 @@
             'name'         => $vName($v) ?: 'Vendor',
             'items'        => $vItems,
             'items_total'  => (float) ($v['subtotal'] ?? $v['total_before_tax'] ?? 0),
-            'extra_fee'    => (float) ($v['shipping_cost'] ?? 0)
-                            - (float) ($v['discount_voucher'] ?? 0),
+            'extra_fee'    => (float) ($v['shipping_cost'] ?? 0) - (float) ($v['discount_voucher'] ?? 0),
             'tax_ppn'      => (float) ($v['tax_ppn'] ?? 0),
             'total_price'  => (float) ($v['total_price'] ?? 0),
         ];
     })->values();
 
-    if ($prItems->isEmpty() && $comparisonVendors->isNotEmpty()) {
-        $prItems = collect($comparisonVendors->first()['items'] ?? [])->map(fn ($vi, $idx) => [
+    if ($prItemsCol->isEmpty() && $comparisonVendorsCol->isNotEmpty()) {
+        $prItemsCol = collect($comparisonVendorsCol->first()['items'] ?? [])->map(fn ($vi, $idx) => [
             'id'        => $vi['procurement_request_item_id'] ?? $vi['item_id'] ?? ($idx + 1),
             'item_name' => $vi['item_name'] ?? $vi['product_name'] ?? $vi['name'] ?? '-',
             'quantity'  => $vi['quantity'] ?? $vi['qty'] ?? '',
@@ -320,9 +320,9 @@
         return $subtotal !== null ? (float) $subtotal : null;
     };
 
-    $vendorSummaries = $comparisonVendors->map(function ($vData) use ($prItems, $findVendorItemPrice) {
+    $vendorSummariesCol = $comparisonVendorsCol->map(function ($vData) use ($prItemsCol, $findVendorItemPrice) {
         $sumItems = 0;
-        foreach ($prItems as $idx => $it) {
+        foreach ($prItemsCol as $idx => $it) {
             $price = $findVendorItemPrice($vData, $it, $idx);
             if ($price !== null) {
                 $sumItems += $price;
@@ -347,6 +347,11 @@
             'sub_total'    => $subTotal,
         ];
     });
+
+    $prItemsList           = $prItemsCol->all();
+    $showPriceComparison   = count($prItemsList) > 1 && $comparisonVendorsCol->isNotEmpty();
+    $comparisonVendorsList = $comparisonVendorsCol->all();
+    $vendorSummariesList   = $vendorSummariesCol->all();
 
     $topSignatures    = $p['signatures'] ?? [];
     $bottomSignatures = $p['bottom_signatures'] ?? [];
@@ -471,12 +476,12 @@
     $invoices = $sorted->filter(fn ($a) => in_array($getAttType($a), ['invoice', 'checkout', 'nota', 'receipt'], true))->values();
     $untyped  = $sorted->filter(fn ($a) => !in_array($getAttType($a), ['product', 'invoice', 'checkout', 'nota', 'receipt'], true))->values();
 
-    $evidenceRows = collect();
+    $evidenceRowsCol = collect();
 
     if ($products->isNotEmpty() && $invoices->isNotEmpty()) {
         $maxPair = max($products->count(), $invoices->count());
         for ($i = 0; $i < $maxPair; $i++) {
-            $evidenceRows->push([
+            $evidenceRowsCol->push([
                 'left'  => $products->get($i) ? ['item' => $products->get($i), 'label' => 'Produk #' . ($i + 1)] : null,
                 'right' => $invoices->get($i) ? ['item' => $invoices->get($i), 'label' => 'Nota #' . ($i + 1)] : null,
             ]);
@@ -485,7 +490,7 @@
         for ($i = 0; $i < $sorted->count(); $i += 2) {
             $leftItem  = $sorted->get($i);
             $rightItem = $sorted->get($i + 1);
-            $evidenceRows->push([
+            $evidenceRowsCol->push([
                 'left'  => $leftItem ? [
                     'item'  => $leftItem,
                     'label' => ($getAttType($leftItem) === 'product' ? 'Produk' : (in_array($getAttType($leftItem), ['invoice', 'checkout', 'nota', 'receipt'], true) ? 'Nota' : 'Bukti')) . ' #' . ($i + 1),
@@ -502,12 +507,16 @@
         for ($i = 0; $i < $untyped->count(); $i += 2) {
             $leftItem  = $untyped->get($i);
             $rightItem = $untyped->get($i + 1);
-            $evidenceRows->push([
+            $evidenceRowsCol->push([
                 'left'  => $leftItem ? ['item' => $leftItem, 'label' => 'Bukti #' . ($i + 1)] : null,
                 'right' => $rightItem ? ['item' => $rightItem, 'label' => 'Bukti #' . ($i + 2)] : null,
             ]);
         }
     }
+
+    $evidenceRowsList = $evidenceRowsCol->all();
+    $hasEvidence      = count($evidenceRowsList) > 0;
+    $attachmentCount  = $attachments->count();
 @endphp
 
 <style>
@@ -601,7 +610,7 @@
         {{-- ═══ CANDIDATES OF SUPPLIERS ═══ --}}
         <tr><td colspan="12" class="sub dj">&bull; Candidates of suppliers</td></tr>
 
-        @foreach($vendorRows as $row)
+        @foreach($vendorRowsList as $row)
             @php $cells = $row->values()->all(); @endphp
             <tr>
                 @for($i = 0; $i < 3; $i++)
@@ -718,7 +727,7 @@
             <td></td>
         </tr>
         <tr>
-            @foreach($bottomSignatures as$sig)
+            @foreach($bottomSignatures as $sig)
                 <td class="sig-box-role">{{ $sig['role'] ?? '' }}</td>
                 @if(!$loop->last)
                     <td></td>
@@ -729,7 +738,7 @@
     </table>
 
     {{-- ═══ LAMPIRAN 1: PRICE COMPARISON (HANYA MUNCUL JIKA ITEM > 1) ═══ --}}
-    @if($prItems->count() > 1 &&$comparisonVendors->isNotEmpty())
+    @if($showPriceComparison)
         <div class="price-comparison-section">
             <h2 class="pc-title">PRICE COMPARISON</h2>
 
@@ -738,13 +747,13 @@
                     <tr>
                         <th style="width: 38%;">Items</th>
                         <th style="width: 14%;">QTY</th>
-                        @foreach($comparisonVendors as$cv)
+                        @foreach($comparisonVendorsList as $cv)
                             <th colspan="2">{{ $cv['name'] }}</th>
                         @endforeach
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach($prItems as $idx =>$item)
+                    @foreach($prItemsList as $idx => $item)
                         @php
                             $itemName = is_array($item) ? ($item['item_name'] ?? $item['name'] ?? '-') : ($item->item_name ?? $item->name ?? '-');
                             $qtyVal   = is_array($item) ? ($item['quantity'] ?? $item['qty'] ?? '') : ($item->quantity ?? $item->qty ?? '');
@@ -754,7 +763,7 @@
                         <tr>
                             <td class="pc-item-col">{{ $idx + 1 }}. {{$itemName }}</td>
                             <td class="pc-qty-col">{{ $qtyText !== '' ?$qtyText : '-' }}</td>
-                            @foreach($comparisonVendors as$cv)
+                            @foreach($comparisonVendorsList as$cv)
                                 @php $itemPrice = $findVendorItemPrice($cv, $item,$idx); @endphp
                                 <td class="pc-price-rp">Rp</td>
                                 <td class="pc-price-val">
@@ -768,7 +777,7 @@
                     <tr>
                         <td rowspan="4" class="pc-empty-corner"></td>
                         <td class="pc-summary-label">Total</td>
-                        @foreach($vendorSummaries as$sum)
+                        @foreach($vendorSummariesList as$sum)
                             <td class="pc-price-rp pc-summary-val">Rp</td>
                             <td class="pc-price-val pc-summary-val">
                                 {{ $sum['total_barang'] > 0 ? $money($sum['total_barang']) : '-' }}
@@ -777,7 +786,7 @@
                     </tr>
                     <tr>
                         <td class="pc-summary-label">Delivery Fee, Admin Fee,<br>Diskon Fee</td>
-                        @foreach($vendorSummaries as$sum)
+                        @foreach($vendorSummariesList as$sum)
                             <td class="pc-price-rp pc-summary-val">Rp</td>
                             <td class="pc-price-val pc-summary-val">
                                 {{ $sum['extra_fee'] != 0 ? $money($sum['extra_fee']) : '-' }}
@@ -786,7 +795,7 @@
                     </tr>
                     <tr>
                         <td class="pc-summary-label">PPN</td>
-                        @foreach($vendorSummaries as$sum)
+                        @foreach($vendorSummariesList as$sum)
                             <td class="pc-price-rp pc-summary-val">Rp</td>
                             <td class="pc-price-val pc-summary-val">
                                 {{ $sum['ppn'] > 0 ? $money($sum['ppn']) : '-' }}
@@ -795,7 +804,7 @@
                     </tr>
                     <tr>
                         <td class="pc-summary-label">Sub Total</td>
-                        @foreach($vendorSummaries as$sum)
+                        @foreach($vendorSummariesList as$sum)
                             <td class="pc-price-rp pc-summary-val">Rp</td>
                             <td class="pc-price-val pc-summary-val">
                                 {{ $sum['sub_total'] > 0 ? $money($sum['sub_total']) : '-' }}
@@ -808,7 +817,7 @@
     @endif
 
     {{-- ═══ LAMPIRAN BUKTI SCREENSHOT / NOTA HARGA VENDOR (2 KOLOM DOMPDF + R2 + SAW) ═══ --}}
-    @if($evidenceRows->isNotEmpty())
+    @if($hasEvidence)
         <div class="attachment-section">
             <table class="att-header-table">
                 <tr>
@@ -825,14 +834,14 @@
                         </div>
                     </td>
                     <td class="att-doc-meta" style="text-align: right;">
-                        <div><strong>Jumlah Lampiran:</strong> {{ $attachments->count() }} gambar</div>
+                        <div><strong>Jumlah Lampiran:</strong> {{ $attachmentCount }} gambar</div>
                         <div><strong>Tanggal Cetak:</strong> {{ now()->format('d/m/Y H:i') }}</div>
                     </td>
                 </tr>
             </table>
 
             <table class="att-grid-table">
-                @foreach($evidenceRows as$row)
+                @foreach($evidenceRowsList as$row)
                     <tr class="att-grid-row">
                         @foreach(['left', 'right'] as $side)
                             @php
