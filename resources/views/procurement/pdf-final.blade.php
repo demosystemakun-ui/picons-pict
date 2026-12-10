@@ -61,7 +61,6 @@
     .pc-table {
         width: 100%;
         border-collapse: collapse;
-        border: 1.5px solid #000;
         font-size: 9px;
     }
     .pc-table th,
@@ -76,6 +75,11 @@
         font-size: 10px;
         padding: 5px 6px;
         background-color: #ffffff;
+    }
+    .pc-empty-corner {
+        border-left: none !important;
+        border-bottom: none !important;
+        background: transparent !important;
     }
     .pc-item-col {
         text-align: left;
@@ -762,7 +766,7 @@
 
                     {{-- BARIS RINGKASAN BAWAH --}}
                     <tr>
-                        <td rowspan="4" style="border-bottom: 1.5px solid #000;"></td>
+                        <td rowspan="4" class="pc-empty-corner"></td>
                         <td class="pc-summary-label">Total</td>
                         @foreach($vendorSummaries as $sum)
                             <td class="pc-price-rp pc-summary-val">Rp</td>

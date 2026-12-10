@@ -51,7 +51,77 @@
     }
     body .fpr .bold-underline-title { font-size: 2.1em; }
 
-    /* ═══ LAMPIRAN PAGE BREAK & GRID 2 KOLOM (PRODUK & NOTA + SAW) ═══ */
+    /* ═══ LAMPIRAN 1: PRICE COMPARISON (REKAP HARGA BARANG PER VENDOR) ═══ */
+    .price-comparison-section {
+        page-break-before: always;
+        break-before: page;
+        width: 100%;
+        margin-top: 24px;
+        font-family: Arial, Helvetica, sans-serif;
+        color: #000;
+    }
+    .pc-title {
+        text-align: center;
+        font-size: 14px;
+        font-weight: bold;
+        letter-spacing: 0.5px;
+        text-transform: uppercase;
+        margin: 0 0 10px 0;
+    }
+    .pc-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 10px;
+    }
+    .pc-table th,
+    .pc-table td {
+        border: 1px solid #000;
+        padding: 4px 7px;
+        vertical-align: middle;
+    }
+    .pc-table thead th {
+        text-align: center;
+        font-weight: bold;
+        font-size: 11px;
+        padding: 5px 7px;
+        background-color: #ffffff;
+    }
+    .pc-empty-corner {
+        border-left: none !important;
+        border-bottom: none !important;
+        background: transparent !important;
+    }
+    .pc-item-col {
+        text-align: left;
+    }
+    .pc-qty-col {
+        text-align: center;
+        white-space: nowrap;
+    }
+    .pc-price-rp {
+        border-right: none !important;
+        text-align: left;
+        width: 24px;
+        padding-right: 2px !important;
+        white-space: nowrap;
+    }
+    .pc-price-val {
+        border-left: none !important;
+        text-align: right;
+        padding-left: 2px !important;
+        white-space: nowrap;
+    }
+    .pc-summary-label {
+        font-weight: bold;
+        text-align: left;
+        vertical-align: middle;
+        line-height: 1.25;
+    }
+    .pc-summary-val {
+        font-weight: bold;
+    }
+
+    /* ═══ LAMPIRAN 2: BUKTI SCREENSHOT HARGA VENDOR (GRID 2 KOLOM + SAW) ═══ */
     .attachment-section {
         page-break-before: always;
         break-before: page;
@@ -154,6 +224,7 @@
     @media print {
         html, body { background: #fff; }
         .sheet { box-shadow: none; margin: 0 auto; width: 100%; max-width: none; }
+        .price-comparison-section,
         .attachment-section { margin-top: 0; }
     }
 
@@ -217,6 +288,99 @@
     if ($vendorRows->isEmpty()) {
         $vendorRows = collect([collect()]);
     }
+
+    /* ═══ PENYUSUN DATA REKAP PRICE COMPARISON PER ITEM & VENDOR ═══ */
+    $prItems = collect($p['items'] ?? [])->values();
+
+    $comparisonVendors = $vendors->map(function ($v) use ($vName) {
+        $vItems = collect($v['items'] ?? $v['vendor_items'] ?? $v['prices'] ?? []);
+
+        return [
+            'id'           => $v['id'] ?? null,
+            'name'         => $vName($v) ?: 'Vendor',
+            'items'        => $vItems,
+            'items_total'  => (float) ($v['subtotal'] ?? $v['total_before_tax'] ?? 0),
+            'extra_fee'    => (float) ($v['shipping_cost'] ?? 0)
+                            - (float) ($v['discount_voucher'] ?? 0),
+            'tax_ppn'      => (float) ($v['tax_ppn'] ?? 0),
+            'total_price'  => (float) ($v['total_price'] ?? 0),
+        ];
+    })->values();
+
+    if ($prItems->isEmpty() && $comparisonVendors->isNotEmpty()) {
+        $prItems = collect($comparisonVendors->first()['items'] ?? [])->map(fn ($vi, $idx) => [
+            'id'        => $vi['procurement_request_item_id'] ?? $vi['item_id'] ?? ($idx + 1),
+            'item_name' => $vi['item_name'] ?? $vi['product_name'] ?? $vi['name'] ?? '-',
+            'quantity'  => $vi['quantity'] ?? $vi['qty'] ?? '',
+            'unit'      => $vi['unit'] ?? '',
+        ])->values();
+    }
+
+    $findVendorItemPrice = function (array $vendorData, $item, int $rowIndex): ?float {
+        $vItems = $vendorData['items'];
+        if ($vItems->isEmpty()) {
+            return null;
+        }
+
+        $itemId   = is_array($item) ? ($item['id'] ?? null) : ($item->id ?? null);
+        $itemName = strtolower(trim((string) (is_array($item) ? ($item['item_name'] ?? $item['name'] ?? '') : ($item->item_name ?? $item->name ?? ''))));
+
+        $matched = $vItems->first(function ($vi) use ($itemId) {
+            $viItemId = is_array($vi)
+                ? ($vi['procurement_request_item_id'] ?? $vi['item_id'] ?? null)
+                : ($vi->procurement_request_item_id ?? $vi->item_id ?? null);
+            return $itemId !== null && $viItemId !== null && (int) $viItemId === (int) $itemId;
+        });
+
+        if (!$matched && $itemName !== '') {
+            $matched = $vItems->first(function ($vi) use ($itemName) {
+                $viName = strtolower(trim((string) (is_array($vi) ? ($vi['item_name'] ?? $vi['product_name'] ?? $vi['name'] ?? '') : ($vi->item_name ?? $vi->product_name ?? $vi->name ?? ''))));
+                return $viName === $itemName;
+            });
+        }
+
+        if (!$matched) {
+            $matched = $vItems->values()->get($rowIndex);
+        }
+
+        if (!$matched) {
+            return null;
+        }
+
+        $subtotal = is_array($matched)
+            ? ($matched['subtotal'] ?? $matched['total_price'] ?? $matched['price'] ?? null)
+            : ($matched->subtotal ?? $matched->total_price ?? $matched->price ?? null);
+
+        return $subtotal !== null ? (float) $subtotal : null;
+    };
+
+    $vendorSummaries = $comparisonVendors->map(function ($vData) use ($prItems, $findVendorItemPrice) {
+        $sumItems = 0;
+        foreach ($prItems as $idx => $it) {
+            $price = $findVendorItemPrice($vData, $it, $idx);
+            if ($price !== null) {
+                $sumItems += $price;
+            }
+        }
+
+        $totalBarang = $sumItems > 0 ? $sumItems : $vData['items_total'];
+        $extraFee    = $vData['extra_fee'];
+        $ppn         = $vData['tax_ppn'];
+        $subTotal    = $vData['total_price'] > 0
+            ? $vData['total_price']
+            : ($totalBarang + $extraFee + $ppn);
+
+        if ($extraFee == 0 && $totalBarang > 0 && $subTotal > ($totalBarang + $ppn)) {
+            $extraFee = $subTotal - $totalBarang - $ppn;
+        }
+
+        return [
+            'total_barang' => $totalBarang,
+            'extra_fee'    => $extraFee,
+            'ppn'          => $ppn,
+            'sub_total'    => $subTotal,
+        ];
+    });
 
     $topSignatures    = $p['signatures'] ?? [];
     $bottomSignatures = $p['bottom_signatures'] ?? [];
@@ -570,7 +734,86 @@
         </tr>
     </table>
 
-    {{-- ═══ LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR (2 KOLOM + R2 + SAW) ═══ --}}
+    {{-- ═══ LAMPIRAN 1: PRICE COMPARISON (REKAP DAFTAR HARGA PER VENDOR) ═══ --}}
+    @if($prItems->isNotEmpty() && $comparisonVendors->isNotEmpty())
+        <div class="price-comparison-section">
+            <h2 class="pc-title">PRICE COMPARISON</h2>
+
+            <table class="pc-table">
+                <thead>
+                    <tr>
+                        <th style="width: 38%;">Items</th>
+                        <th style="width: 14%;">QTY</th>
+                        @foreach($comparisonVendors as $cv)
+                            <th colspan="2">{{ $cv['name'] }}</th>
+                        @endforeach
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($prItems as $idx => $item)
+                        @php
+                            $itemName = is_array($item) ? ($item['item_name'] ?? $item['name'] ?? '-') : ($item->item_name ?? $item->name ?? '-');
+                            $qtyVal   = is_array($item) ? ($item['quantity'] ?? $item['qty'] ?? '') : ($item->quantity ?? $item->qty ?? '');
+                            $unitVal  = is_array($item) ? ($item['unit_name'] ?? $item['unit'] ?? '') : ($item->unit->name ?? $item->unit ?? '');
+                            $qtyText  = trim($qtyVal . ' ' . $unitVal);
+                        @endphp
+                        <tr>
+                            <td class="pc-item-col">{{ $idx + 1 }}. {{ $itemName }}</td>
+                            <td class="pc-qty-col">{{ $qtyText !== '' ? $qtyText : '-' }}</td>
+                            @foreach($comparisonVendors as $cv)
+                                @php $itemPrice = $findVendorItemPrice($cv, $item, $idx); @endphp
+                                <td class="pc-price-rp">Rp</td>
+                                <td class="pc-price-val">
+                                    {{ ($itemPrice !== null && $itemPrice > 0) ? $money($itemPrice) : '-' }}
+                                </td>
+                            @endforeach
+                        </tr>
+                    @endforeach
+
+                    {{-- BARIS RINGKASAN BAWAH --}}
+                    <tr>
+                        <td rowspan="4" class="pc-empty-corner"></td>
+                        <td class="pc-summary-label">Total</td>
+                        @foreach($vendorSummaries as $sum)
+                            <td class="pc-price-rp pc-summary-val">Rp</td>
+                            <td class="pc-price-val pc-summary-val">
+                                {{ $sum['total_barang'] > 0 ? $money($sum['total_barang']) : '-' }}
+                            </td>
+                        @endforeach
+                    </tr>
+                    <tr>
+                        <td class="pc-summary-label">Delivery Fee, Admin Fee,<br>Diskon Fee</td>
+                        @foreach($vendorSummaries as $sum)
+                            <td class="pc-price-rp pc-summary-val">Rp</td>
+                            <td class="pc-price-val pc-summary-val">
+                                {{ $sum['extra_fee'] != 0 ? $money($sum['extra_fee']) : '-' }}
+                            </td>
+                        @endforeach
+                    </tr>
+                    <tr>
+                        <td class="pc-summary-label">PPN</td>
+                        @foreach($vendorSummaries as $sum)
+                            <td class="pc-price-rp pc-summary-val">Rp</td>
+                            <td class="pc-price-val pc-summary-val">
+                                {{ $sum['ppn'] > 0 ? $money($sum['ppn']) : '-' }}
+                            </td>
+                        @endforeach
+                    </tr>
+                    <tr>
+                        <td class="pc-summary-label">Sub Total</td>
+                        @foreach($vendorSummaries as $sum)
+                            <td class="pc-price-rp pc-summary-val">Rp</td>
+                            <td class="pc-price-val pc-summary-val">
+                                {{ $sum['sub_total'] > 0 ? $money($sum['sub_total']) : '-' }}
+                            </td>
+                        @endforeach
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    @endif
+
+    {{-- ═══ LAMPIRAN 2: BUKTI SCREENSHOT HARGA VENDOR (2 KOLOM + R2 + SAW) ═══ --}}
     @if($evidenceRows->isNotEmpty())
         <div class="attachment-section">
             <div class="doc-header">
