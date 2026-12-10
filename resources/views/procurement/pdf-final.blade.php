@@ -718,7 +718,7 @@
             <td></td>
         </tr>
         <tr>
-            @foreach($bottomSignatures as $sig)
+            @foreach($bottomSignatures as$sig)
                 <td class="sig-box-role">{{ $sig['role'] ?? '' }}</td>
                 @if(!$loop->last)
                     <td></td>
@@ -728,8 +728,8 @@
         </tr>
     </table>
 
-    {{-- ═══ LAMPIRAN 1: PRICE COMPARISON (REKAP DAFTAR HARGA PER VENDOR) ═══ --}}
-    @if($prItems->isNotEmpty() && $comparisonVendors->isNotEmpty())
+    {{-- ═══ LAMPIRAN 1: PRICE COMPARISON (HANYA MUNCUL JIKA ITEM > 1) ═══ --}}
+    @if($prItems->count() > 1 &&$comparisonVendors->isNotEmpty())
         <div class="price-comparison-section">
             <h2 class="pc-title">PRICE COMPARISON</h2>
 
@@ -738,27 +738,27 @@
                     <tr>
                         <th style="width: 38%;">Items</th>
                         <th style="width: 14%;">QTY</th>
-                        @foreach($comparisonVendors as $cv)
+                        @foreach($comparisonVendors as$cv)
                             <th colspan="2">{{ $cv['name'] }}</th>
                         @endforeach
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach($prItems as $idx => $item)
+                    @foreach($prItems as $idx =>$item)
                         @php
                             $itemName = is_array($item) ? ($item['item_name'] ?? $item['name'] ?? '-') : ($item->item_name ?? $item->name ?? '-');
                             $qtyVal   = is_array($item) ? ($item['quantity'] ?? $item['qty'] ?? '') : ($item->quantity ?? $item->qty ?? '');
                             $unitVal  = is_array($item) ? ($item['unit_name'] ?? $item['unit'] ?? '') : ($item->unit->name ?? $item->unit ?? '');
-                            $qtyText  = trim($qtyVal . ' ' . $unitVal);
+                            $qtyText  = trim($qtyVal . ' ' .$unitVal);
                         @endphp
                         <tr>
-                            <td class="pc-item-col">{{ $idx + 1 }}. {{ $itemName }}</td>
-                            <td class="pc-qty-col">{{ $qtyText !== '' ? $qtyText : '-' }}</td>
-                            @foreach($comparisonVendors as $cv)
-                                @php $itemPrice = $findVendorItemPrice($cv, $item, $idx); @endphp
+                            <td class="pc-item-col">{{ $idx + 1 }}. {{$itemName }}</td>
+                            <td class="pc-qty-col">{{ $qtyText !== '' ?$qtyText : '-' }}</td>
+                            @foreach($comparisonVendors as$cv)
+                                @php $itemPrice = $findVendorItemPrice($cv, $item,$idx); @endphp
                                 <td class="pc-price-rp">Rp</td>
                                 <td class="pc-price-val">
-                                    {{ ($itemPrice !== null && $itemPrice > 0) ? $money($itemPrice) : '-' }}
+                                    {{ ($itemPrice !== null &&$itemPrice > 0) ? $money($itemPrice) : '-' }}
                                 </td>
                             @endforeach
                         </tr>
@@ -768,7 +768,7 @@
                     <tr>
                         <td rowspan="4" class="pc-empty-corner"></td>
                         <td class="pc-summary-label">Total</td>
-                        @foreach($vendorSummaries as $sum)
+                        @foreach($vendorSummaries as$sum)
                             <td class="pc-price-rp pc-summary-val">Rp</td>
                             <td class="pc-price-val pc-summary-val">
                                 {{ $sum['total_barang'] > 0 ? $money($sum['total_barang']) : '-' }}
@@ -777,7 +777,7 @@
                     </tr>
                     <tr>
                         <td class="pc-summary-label">Delivery Fee, Admin Fee,<br>Diskon Fee</td>
-                        @foreach($vendorSummaries as $sum)
+                        @foreach($vendorSummaries as$sum)
                             <td class="pc-price-rp pc-summary-val">Rp</td>
                             <td class="pc-price-val pc-summary-val">
                                 {{ $sum['extra_fee'] != 0 ? $money($sum['extra_fee']) : '-' }}
@@ -786,7 +786,7 @@
                     </tr>
                     <tr>
                         <td class="pc-summary-label">PPN</td>
-                        @foreach($vendorSummaries as $sum)
+                        @foreach($vendorSummaries as$sum)
                             <td class="pc-price-rp pc-summary-val">Rp</td>
                             <td class="pc-price-val pc-summary-val">
                                 {{ $sum['ppn'] > 0 ? $money($sum['ppn']) : '-' }}
@@ -795,7 +795,7 @@
                     </tr>
                     <tr>
                         <td class="pc-summary-label">Sub Total</td>
-                        @foreach($vendorSummaries as $sum)
+                        @foreach($vendorSummaries as$sum)
                             <td class="pc-price-rp pc-summary-val">Rp</td>
                             <td class="pc-price-val pc-summary-val">
                                 {{ $sum['sub_total'] > 0 ? $money($sum['sub_total']) : '-' }}
@@ -807,7 +807,7 @@
         </div>
     @endif
 
-    {{-- ═══ LAMPIRAN 2: BUKTI SCREENSHOT HARGA VENDOR (2 KOLOM DOMPDF + R2 + SAW) ═══ --}}
+    {{-- ═══ LAMPIRAN BUKTI SCREENSHOT / NOTA HARGA VENDOR (2 KOLOM DOMPDF + R2 + SAW) ═══ --}}
     @if($evidenceRows->isNotEmpty())
         <div class="attachment-section">
             <table class="att-header-table">
@@ -815,7 +815,7 @@
                     <td>
                         <div class="att-doc-title">LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR</div>
                         <div class="att-doc-meta">
-                            <div><strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp; <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }}</div>
+                            <div><strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp; <strong>PR Awal:</strong> {{$p['pr_awal_no'] ?? '-' }}</div>
                             @if($winner)
                                 <div>
                                     <strong>Vendor Terpilih:</strong> {{ $vName($winner) }}
@@ -832,13 +832,13 @@
             </table>
 
             <table class="att-grid-table">
-                @foreach($evidenceRows as $row)
+                @foreach($evidenceRows as$row)
                     <tr class="att-grid-row">
                         @foreach(['left', 'right'] as $side)
                             @php
                                 $cell    = $row[$side] ?? null;
-                                $autoSaw = $cell ? $parseSawAutoFlag($cell['item']) : false;
-                                $imgSrc  = $cell ? $resolvePdfImage($cell['item']) : null;
+                                $autoSaw =$cell ? $parseSawAutoFlag($cell['item']) : false;
+                                $imgSrc  =$cell ? $resolvePdfImage($cell['item']) : null;
                             @endphp
                             @if($cell)
                                 <td class="att-cell {{ $autoSaw ? 'is-saw-selected' : '' }}">
