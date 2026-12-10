@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <title>Lampiran Bukti Gambar Harga - {{ $procurement->no }}</title>
+    <title>Price Evidence Images - {{ $procurement->no }}</title>
     <style>
         *, *::before, *::after { box-sizing: border-box; }
         body {
@@ -222,7 +222,7 @@
                     }
                     return \Illuminate\Support\Facades\Storage::disk('r2')->temporaryUrl($path, now()->addMinutes(60));
                 } catch (\Throwable $e) {
-                    // lanjut ke fallback
+                    // Continue to fallback.
                 }
             }
 
@@ -235,15 +235,15 @@
                 try {
                     return \Illuminate\Support\Facades\Storage::disk($disk)->url($path);
                 } catch (\Throwable $e) {
-                    // lanjut ke fallback
+                    // Continue to fallback.
                 }
             }
 
             return $rawUrl !== '' ? $rawUrl : ($path !== '' ? asset('storage/' . $path) : '');
         };
 
-        // Centang otomatis HANYA dari kolom is_saw_selected (tanpa tebakan kata kunci).
-        // Penanda lama [SAW:OK] di nama file tetap dihormati bila ada.
+        // Automatically select only from the is_saw_selected column (no keyword guessing).
+        // Continue to honor the legacy [SAW:OK] filename marker when present.
         $parseSawAutoFlag = function ($att): bool {
             if (!$att) {
                 return false;
@@ -273,8 +273,8 @@
             $maxPair = max($products->count(), $invoices->count());
             for ($i = 0; $i < $maxPair; $i++) {
                 $rows->push([
-                    'left'  => $products->get($i) ? ['item' => $products->get($i), 'label' => 'Produk #' . ($i + 1)] : null,
-                    'right' => $invoices->get($i) ? ['item' => $invoices->get($i), 'label' => 'Nota #' . ($i + 1)] : null,
+                    'left'  => $products->get($i) ? ['item' => $products->get($i), 'label' => 'Product #' . ($i + 1)] : null,
+                    'right' => $invoices->get($i) ? ['item' => $invoices->get($i), 'label' => 'Invoice #' . ($i + 1)] : null,
                 ]);
             }
         } else {
@@ -286,11 +286,11 @@
                 $rows->push([
                     'left'  => $leftItem ? [
                         'item'  => $leftItem,
-                        'label' => (($leftItem->attachment_type ?? '') === 'product' ? 'Produk' : (($leftItem->attachment_type ?? '') === 'invoice' ? 'Nota' : 'Bukti')) . ' #' . ($i + 1),
+                        'label' => (($leftItem->attachment_type ?? '') === 'product' ? 'Product' : (($leftItem->attachment_type ?? '') === 'invoice' ? 'Invoice' : 'Evidence')) . ' #' . ($i + 1),
                     ] : null,
                     'right' => $rightItem ? [
                         'item'  => $rightItem,
-                        'label' => (($rightItem->attachment_type ?? '') === 'product' ? 'Produk' : (($rightItem->attachment_type ?? '') === 'invoice' ? 'Nota' : 'Bukti')) . ' #' . ($i + 2),
+                        'label' => (($rightItem->attachment_type ?? '') === 'product' ? 'Product' : (($rightItem->attachment_type ?? '') === 'invoice' ? 'Invoice' : 'Evidence')) . ' #' . ($i + 2),
                     ] : null,
                 ]);
             }
@@ -301,8 +301,8 @@
                 $leftItem  = $untyped->get($i);
                 $rightItem = $untyped->get($i + 1);
                 $rows->push([
-                    'left'  => $leftItem ? ['item' => $leftItem, 'label' => 'Bukti #' . ($i + 1)] : null,
-                    'right' => $rightItem ? ['item' => $rightItem, 'label' => 'Bukti #' . ($i + 2)] : null,
+                    'left'  => $leftItem ? ['item' => $leftItem, 'label' => 'Evidence #' . ($i + 1)] : null,
+                    'right' => $rightItem ? ['item' => $rightItem, 'label' => 'Evidence #' . ($i + 2)] : null,
                 ]);
             }
         }
@@ -310,37 +310,37 @@
 
     <div class="toolbar">
         <div class="doc-meta">
-            <strong>Dokumen Lampiran:</strong> Bukti Screenshot Harga Vendor (Tanda centang otomatis dari hasil seleksi SAW)
+            <strong>Attachment Document:</strong> Vendor Price Screenshot Evidence (Automatically selected based on SAW results)
         </div>
         <div class="toolbar-actions">
-            <button type="button" onclick="markAllSaw(true)" class="btn-secondary">Centang Semua</button>
-            <button type="button" onclick="markAllSaw(false)" class="btn-secondary">Kosongkan Semua</button>
-            <button type="button" onclick="clearSawMarks()" class="btn-secondary">Kembali ke Hasil SAW</button>
+            <button type="button" onclick="markAllSaw(true)" class="btn-secondary">Select All</button>
+            <button type="button" onclick="markAllSaw(false)" class="btn-secondary">Clear All</button>
+            <button type="button" onclick="clearSawMarks()" class="btn-secondary">Reset to SAW Results</button>
             <button type="button" onclick="window.print()" class="btn-print">
-                Cetak Lampiran Bukti Gambar
+                Print Evidence Images
             </button>
         </div>
     </div>
 
     <div class="doc-header">
         <div>
-            <h1 class="doc-title">LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR</h1>
+            <h1 class="doc-title">VENDOR PRICE SCREENSHOT EVIDENCE</h1>
             <div class="doc-meta">
-                <div><strong>PR Awal:</strong> {{ $procurement->no }} — {{ $procurement->description }}</div>
+                <div><strong>Initial PR:</strong> {{ $procurement->no }} — {{ $procurement->description }}</div>
                 @if($procurement->finalComparison?->final_number)
-                    <div><strong>PR Final:</strong> {{ $procurement->finalComparison->final_number }}</div>
+                    <div><strong>Final PR:</strong> {{ $procurement->finalComparison->final_number }}</div>
                 @endif
                 @if($procurement->winnerVendor)
                     <div>
-                        <strong>Vendor Terpilih:</strong> {{ $procurement->winnerVendor->vendor_name }}
+                        <strong>Selected Vendor:</strong> {{ $procurement->winnerVendor->vendor_name }}
                         (Rp {{ number_format((float) $procurement->winnerVendor->total_price, 0, ',', '.') }})
                     </div>
                 @endif
             </div>
         </div>
         <div class="doc-meta" style="text-align: right;">
-            <div><strong>Jumlah Lampiran:</strong> {{ $attachments->count() }} gambar</div>
-            <div><strong>Tanggal Cetak:</strong> {{ now()->format('d/m/Y H:i') }}</div>
+            <div><strong>Attachments:</strong> {{ $attachments->count() }} images</div>
+            <div><strong>Print Date:</strong> {{ now()->format('d/m/Y H:i') }}</div>
         </div>
     </div>
 
@@ -361,9 +361,9 @@
                                 <div class="evidence-caption">
                                     <span class="caption-left">
                                         <span>{{ $cell['label'] }}</span>
-                                        <span class="saw-check-badge" data-saw-badge style="{{ $autoSaw ? 'display: inline-flex;' : 'display: none;' }}">&#10003; Terpilih SAW</span>
+                                        <span class="saw-check-badge" data-saw-badge style="{{ $autoSaw ? 'display: inline-flex;' : 'display: none;' }}">&#10003; SAW Selected</span>
                                         <button type="button" class="saw-toggle-btn" onclick="toggleSawMark('{{ $attId }}')">
-                                            &#10003; Centang SAW
+                                            &#10003; Mark for SAW
                                         </button>
                                     </span>
                                     <span>{{ \Illuminate\Support\Str::limit($cleanAttachmentName($cell['item']), 32) }}</span>
@@ -379,7 +379,7 @@
         </div>
     @else
         <div class="empty-state">
-            Belum ada lampiran gambar bukti harga yang tersimpan untuk pengajuan ini.
+            No price evidence images have been attached to this request.
         </div>
     @endif
 
@@ -425,7 +425,7 @@
 
                     const btn = box.querySelector('.saw-toggle-btn');
                     if (btn) {
-                        btn.innerHTML = checked ? '&#10003; Terpilih SAW (Ubah)' : '&#10003; Centang SAW';
+                        btn.innerHTML = checked ? '&#10003; SAW Selected (Change)' : '&#10003; Mark for SAW';
                     }
                 });
             }
