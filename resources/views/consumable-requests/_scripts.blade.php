@@ -141,9 +141,38 @@ document.addEventListener('keydown', function (e) {
 });
 
 /* ═══════════════════════════════════════════════════════
+   SIGNER SYNC
+═══════════════════════════════════════════════════════ */
+function syncSignerInput(selectEl, targetInputId) {
+    const inputEl = document.getElementById(targetInputId);
+    if (!inputEl) return;
+    if (selectEl.value) {
+        inputEl.value = selectEl.value;
+    }
+}
+
+function initSignerSync() {
+    ['request_by', 'approved_by', 'verified_by'].forEach((fieldId) => {
+        const inputEl = document.getElementById(fieldId);
+        const selectEl = document.getElementById(`${fieldId}_select`);
+        if (!inputEl || !selectEl) return;
+
+        inputEl.addEventListener('input', function () {
+            const matched = Array.from(selectEl.options).some(
+                (opt) => opt.value !== '' && opt.value === inputEl.value
+            );
+            if (!matched) {
+                selectEl.value = '';
+            }
+        });
+    });
+}
+
+/* ═══════════════════════════════════════════════════════
    FORM CONSUMABLE — INIT
 ═══════════════════════════════════════════════════════ */
 let itemIndex = 0;
+let activePictureItemIdx = 0;
 
 const SPEC_LABELS = [
     'No load speed', 'Drill receptacle', 'Max Impact Rate', 'Weight',
@@ -151,15 +180,49 @@ const SPEC_LABELS = [
     'Color', 'Power', 'Capacity', 'Size', 'Type',
 ];
 
+function parseSpecsString(specsText) {
+    if (!specsText || typeof specsText !== 'string') return [];
+    return specsText
+        .split(/\r?\n|;/)
+        .map(line => line.trim())
+        .filter(Boolean)
+        .map(line => {
+            const colonIdx = line.indexOf(':');
+            if (colonIdx > -1) {
+                return {
+                    label: line.slice(0, colonIdx).trim(),
+                    value: line.slice(colonIdx + 1).trim(),
+                };
+            }
+            return { label: '', value: line };
+        });
+}
+
 function initConsumableForm() {
+    const container = document.getElementById('itemsContainer');
+    if (container) {
+        container.innerHTML = '';
+    }
     itemIndex = 0;
-    addItemRow();
+    activePictureItemIdx = 0;
+
+    const initialItems = Array.isArray(window.__INITIAL_ITEMS) ? window.__INITIAL_ITEMS : [];
+    if (initialItems.length > 0) {
+        initialItems.forEach(item => addItemRow(item, false));
+    } else {
+        addItemRow(null, false);
+    }
+
+    initSignerSync();
 }
 
 function updateRowNumbers() {
-    document.querySelectorAll('#itemsContainer .item-card').forEach((card, index) => {
+    const cards = document.querySelectorAll('#itemsContainer .item-card');
+    cards.forEach((card, index) => {
         const el = card.querySelector('.row-number');
         if (el) el.textContent = index + 1;
+        const removeBtn = card.querySelector('.remove-item-btn');
+        if (removeBtn) removeBtn.classList.toggle('hidden', cards.length <= 1);
     });
 }
 
@@ -179,7 +242,6 @@ function addSpecRow(btn, label = '', value = '') {
     row.className = 'spec-row flex flex-col sm:flex-row sm:items-start gap-2';
 
     row.innerHTML = `
-        {{-- Spec Label: Searchable Combobox --}}
         <div class="spec-label-field relative shrink-0 w-full sm:w-48"
              data-item-idx="${itemIdx}"
              data-row-idx="${rowIdx}">
@@ -187,7 +249,7 @@ function addSpecRow(btn, label = '', value = '') {
             <input type="hidden"
                    name="items[${itemIdx}][spec_labels][]"
                    class="spec-label-value"
-                   value="${isCustom ? escapeAttr(label) : ''}">
+                   value="${label ? escapeHtml(label) : ''}">
 
             <button type="button"
                     onclick="toggleSpecLabelDropdown(this, event)"
@@ -228,11 +290,10 @@ function addSpecRow(btn, label = '', value = '') {
             </div>
         </div>
 
-        {{-- Value Input --}}
         <div class="flex items-center gap-2 flex-1 w-full">
             <input type="text"
                    name="items[${itemIdx}][spec_values][]"
-                   value="${value ? escapeAttr(value) : ''}"
+                   value="${value ? escapeHtml(value) : ''}"
                    placeholder="Nilai (contoh: 220V)"
                    class="flex-1 rounded-lg border border-gray-300 dark:border-gray-700
                           dark:bg-gray-900 dark:text-white text-sm px-3 py-2
@@ -409,21 +470,50 @@ function refreshSpecDropdowns(itemCard) {
 /* ═══════════════════════════════════════════════════════
    ITEM ROW
 ═══════════════════════════════════════════════════════ */
-function addItemRow() {
+function setActivePictureZone(idx) {
+    activePictureItemIdx = idx;
+    document.querySelectorAll('.picture-paste-zone').forEach(el => {
+        el.classList.remove('ring-2', 'ring-primary-500', 'border-primary-500', 'bg-primary-50/30', 'dark:bg-primary-900/10');
+    });
+    const activeEl = document.querySelector(`.picture-field[data-picture-idx="${idx}"] .picture-paste-zone`);
+    if (activeEl) {
+        activeEl.classList.add('ring-2', 'ring-primary-500', 'border-primary-500', 'bg-primary-50/30', 'dark:bg-primary-900/10');
+    }
+}
+
+function addItemRow(data = null, scrollToNew = false) {
     const container = document.getElementById('itemsContainer');
     if (!container) return;
 
+    const currentIdx      = itemIndex;
+    const itemName        = data ? (data.item_name ?? '') : '';
+    const brand           = data ? (data.brand ?? '') : '';
+    const type            = data ? (data.type ?? '') : '';
+    const model           = data ? (data.model ?? '') : '';
+    const capacity        = data ? (data.capacity ?? '') : '';
+    const quantity        = data ? (data.quantity ?? 1) : 1;
+    const unit            = data ? (data.unit ?? 'Pcs') : 'Pcs';
+    const purpose1        = data ? (data.purpose_1 ?? '') : '';
+    const purpose2        = data ? (data.purpose_2 ?? '') : '';
+    const purpose3        = data ? (data.purpose_3 ?? '') : '';
+    const existingPicture = data ? (data.existing_picture ?? '') : '';
+    const pictureUrl      = data ? (data.picture_url ?? '') : '';
+
     const div = document.createElement('div');
     div.className = 'item-card bg-gray-50/50 dark:bg-gray-900/30 rounded-xl border border-gray-200 dark:border-gray-700 p-3 sm:p-4 relative';
+    div.dataset.itemIdx = currentIdx;
+    div.addEventListener('click', () => setActivePictureZone(currentIdx));
 
     div.innerHTML = `
+        <input type="hidden" name="items[${currentIdx}][existing_picture]" class="existing-picture-input" value="${escapeHtml(existingPicture)}">
+
         <div class="flex items-center justify-between mb-3 sm:mb-4">
             <div class="flex items-center gap-2">
                 <span class="row-number inline-flex items-center justify-center w-7 h-7 rounded-full bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300 text-xs font-bold"></span>
                 <span class="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Item</span>
             </div>
             <button type="button" onclick="removeItemRow(this)"
-                    class="text-red-400 hover:text-red-600 dark:hover:text-red-300 transition-colors p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/30 inline-flex">
+                    class="remove-item-btn text-red-400 hover:text-red-600 dark:hover:text-red-300 transition-colors p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/30 inline-flex">
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                 </svg>
@@ -435,32 +525,32 @@ function addItemRow() {
                 <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">
                     Item Name <span class="text-red-500">*</span>
                 </label>
-                <input type="text" name="items[${itemIndex}][item_name]" required
+                <input type="text" name="items[${currentIdx}][item_name]" value="${escapeHtml(itemName)}" required
                        placeholder="Contoh: Electric Impact Drill"
                        class="w-full rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-white text-sm px-3 py-2 focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
             </div>
 
             <div>
                 <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Brand</label>
-                <input type="text" name="items[${itemIndex}][brand]" placeholder="Contoh: Doliz"
+                <input type="text" name="items[${currentIdx}][brand]" value="${escapeHtml(brand)}" placeholder="Contoh: Doliz"
                        class="w-full rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-white text-sm px-3 py-2 focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
             </div>
 
             <div>
                 <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Type</label>
-                <input type="text" name="items[${itemIndex}][type]" placeholder="Contoh: BA670"
+                <input type="text" name="items[${currentIdx}][type]" value="${escapeHtml(type)}" placeholder="Contoh: BA670"
                        class="w-full rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-white text-sm px-3 py-2 focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
             </div>
 
             <div>
                 <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Model</label>
-                <input type="text" name="items[${itemIndex}][model]" placeholder="Contoh: 13mm"
+                <input type="text" name="items[${currentIdx}][model]" value="${escapeHtml(model)}" placeholder="Contoh: 13mm"
                        class="w-full rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-white text-sm px-3 py-2 focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
             </div>
 
             <div>
                 <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Capacity</label>
-                <input type="text" name="items[${itemIndex}][capacity]" placeholder="Contoh: 550w"
+                <input type="text" name="items[${currentIdx}][capacity]" value="${escapeHtml(capacity)}" placeholder="Contoh: 550w"
                        class="w-full rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-white text-sm px-3 py-2 focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
             </div>
         </div>
@@ -480,7 +570,7 @@ function addItemRow() {
                 </button>
             </div>
 
-            <div class="specs-container space-y-2" data-item-index="${itemIndex}"></div>
+            <div class="specs-container space-y-2" data-item-index="${currentIdx}"></div>
             <p class="text-[10px] text-gray-400 mt-1.5">Pilih label, lalu tulis nilainya. Label yang sudah dipakai akan otomatis hilang dari pilihan.</p>
         </div>
 
@@ -489,26 +579,26 @@ function addItemRow() {
                 <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">
                     Quantity <span class="text-red-500">*</span>
                 </label>
-                <input type="number" name="items[${itemIndex}][quantity]" value="1" min="1" step="any" required
+                <input type="number" name="items[${currentIdx}][quantity]" value="${escapeHtml(quantity)}" min="0.01" step="any" required
                        class="w-full rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-white text-sm px-3 py-2 focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
             </div>
 
-            {{-- ✅ UNIT: Searchable Combobox --}}
-            <div class="unit-field relative" data-unit-idx="${itemIndex}">
+            {{-- UNIT: Searchable Combobox --}}
+            <div class="unit-field relative" data-unit-idx="${currentIdx}">
                 <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">
                     Unit <span class="text-red-500">*</span>
                 </label>
 
-                <input type="hidden" name="items[${itemIndex}][unit]" class="unit-value" value="Pcs" required>
+                <input type="hidden" name="items[${currentIdx}][unit]" class="unit-value" value="${escapeHtml(unit)}" required>
 
                 <button type="button"
-                        onclick="toggleUnitDropdown(${itemIndex}, event)"
+                        onclick="toggleUnitDropdown(${currentIdx}, event)"
                         class="unit-trigger w-full flex items-center justify-between gap-2 rounded-lg
                                border border-gray-300 dark:border-gray-700
                                dark:bg-gray-900 dark:text-white text-sm
                                px-3 py-2 text-left
                                focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-colors">
-                    <span class="unit-trigger-text truncate">Pcs</span>
+                    <span class="unit-trigger-text truncate">${escapeHtml(unit)}</span>
                     <svg class="h-4 w-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
                     </svg>
@@ -525,8 +615,8 @@ function addItemRow() {
                                       dark:bg-gray-900 dark:text-white text-sm px-2.5 py-1.5
                                       focus:ring-1 focus:ring-primary-500 focus:border-primary-500"
                                placeholder="Cari unit..."
-                               oninput="filterUnitOptions(${itemIndex}, this.value)"
-                               onkeydown="handleUnitKeydown(${itemIndex}, event)">
+                               oninput="filterUnitOptions(${currentIdx}, this.value)"
+                               onkeydown="handleUnitKeydown(${currentIdx}, event)">
                     </div>
 
                     <div class="unit-options max-h-48 overflow-y-auto py-1"></div>
@@ -536,30 +626,41 @@ function addItemRow() {
             <div>
                 <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">Picture</label>
 
-                <div class="picture-field" data-picture-idx="${itemIndex}">
+                <div class="picture-field" data-picture-idx="${currentIdx}">
                     <input type="file"
-                           name="items[${itemIndex}][picture]"
-                           id="picture-input-${itemIndex}"
+                           name="items[${currentIdx}][picture]"
+                           id="picture-input-${currentIdx}"
                            accept="image/*"
                            class="sr-only picture-input"
                            onchange="handlePictureChange(this)">
 
-                    <label for="picture-input-${itemIndex}"
-                           class="picture-upload-label flex flex-col justify-center items-center px-3 py-3
-                                  border-2 border-gray-300 dark:border-gray-700 border-dashed rounded-lg
-                                  hover:border-primary-400 dark:hover:border-primary-500
-                                  transition-colors group cursor-pointer bg-white dark:bg-gray-900 min-h-[80px]">
-                        <svg class="mx-auto h-6 w-6 text-gray-400 group-hover:text-primary-500" stroke="currentColor" fill="none" viewBox="0 0 48 48">
+                    <div tabindex="0"
+                         onclick="setActivePictureZone(${currentIdx})"
+                         onfocus="setActivePictureZone(${currentIdx})"
+                         ondragover="event.preventDefault()"
+                         ondrop="handlePictureDrop(event, ${currentIdx})"
+                         class="picture-paste-zone picture-upload-label ${pictureUrl ? 'hidden' : ''} flex flex-col justify-center items-center px-3 py-3
+                                border-2 border-gray-300 dark:border-gray-700 border-dashed rounded-lg
+                                hover:border-primary-400 dark:hover:border-primary-500
+                                transition-all group cursor-pointer bg-white dark:bg-gray-900 min-h-[84px] outline-none">
+                        <svg class="mx-auto h-5 w-5 text-gray-400 group-hover:text-primary-500" stroke="currentColor" fill="none" viewBox="0 0 48 48">
                             <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                         </svg>
-                        <span class="mt-1 text-[11px] font-medium text-primary-600 dark:text-primary-400">Upload Gambar</span>
-                    </label>
+                        <div class="mt-1 text-center">
+                            <label for="picture-input-${currentIdx}"
+                                   onclick="event.stopPropagation(); setActivePictureZone(${currentIdx})"
+                                   class="cursor-pointer text-[11px] font-semibold text-primary-600 dark:text-primary-400 hover:underline">
+                                Upload Gambar
+                            </label>
+                            <p class="text-[10px] text-gray-400">atau klik &amp; <span class="font-semibold text-gray-600 dark:text-gray-300">Ctrl+V</span></p>
+                        </div>
+                    </div>
 
-                    <div class="picture-preview hidden relative rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 overflow-hidden">
-                        <img src="" alt="Preview" class="picture-preview-img w-full h-32 object-contain bg-gray-50 dark:bg-gray-800">
+                    <div class="picture-preview ${pictureUrl ? '' : 'hidden'} relative rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 overflow-hidden">
+                        <img src="${escapeHtml(pictureUrl)}" alt="Preview" class="picture-preview-img w-full h-32 object-contain bg-gray-50 dark:bg-gray-800">
 
                         <button type="button"
-                                onclick="clearPicture(${itemIndex})"
+                                onclick="event.stopPropagation(); clearPicture(${currentIdx})"
                                 class="absolute top-1.5 right-1.5 inline-flex h-7 w-7 items-center justify-center
                                        rounded-full bg-red-500 hover:bg-red-600 text-white shadow-md transition">
                             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
@@ -567,8 +668,15 @@ function addItemRow() {
                             </svg>
                         </button>
 
-                        <div class="px-2 py-1.5 bg-gray-50 dark:bg-gray-800 border-t border-gray-100 dark:border-gray-700">
-                            <p class="picture-preview-name text-[10px] text-gray-600 dark:text-gray-400 truncate"></p>
+                        <div class="px-2 py-1.5 bg-gray-50 dark:bg-gray-800 border-t border-gray-100 dark:border-gray-700 flex items-center justify-between gap-2">
+                            <p class="picture-preview-name text-[10px] text-gray-600 dark:text-gray-400 truncate">
+                                ${existingPicture ? escapeHtml(existingPicture.split('/').pop()) : ''}
+                            </p>
+                            <label for="picture-input-${currentIdx}"
+                                   onclick="event.stopPropagation(); setActivePictureZone(${currentIdx})"
+                                   class="shrink-0 cursor-pointer text-[10px] font-semibold text-primary-600 dark:text-primary-400 hover:underline">
+                                Ganti
+                            </label>
                         </div>
                     </div>
                 </div>
@@ -580,33 +688,44 @@ function addItemRow() {
 
             <div>
                 <label class="block text-[11px] italic text-gray-500 mb-1">1. Why you want to purchase it?</label>
-                <textarea name="items[${itemIndex}][purpose_1]" rows="2" required
-                          class="w-full rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-white text-xs p-2 focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none"></textarea>
+                <textarea name="items[${currentIdx}][purpose_1]" rows="2" required
+                          class="w-full rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-white text-xs p-2 focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none">${escapeHtml(purpose1)}</textarea>
             </div>
             <div>
                 <label class="block text-[11px] italic text-gray-500 mb-1">2. Which process/activity will it support?</label>
-                <textarea name="items[${itemIndex}][purpose_2]" rows="2" required
-                          class="w-full rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-white text-xs p-2 focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none"></textarea>
+                <textarea name="items[${currentIdx}][purpose_2]" rows="2" required
+                          class="w-full rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-white text-xs p-2 focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none">${escapeHtml(purpose2)}</textarea>
             </div>
             <div>
                 <label class="block text-[11px] italic text-gray-500 mb-1">3. What operational/financial efficiency?</label>
-                <textarea name="items[${itemIndex}][purpose_3]" rows="2" required
-                          class="w-full rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-white text-xs p-2 focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none"></textarea>
+                <textarea name="items[${currentIdx}][purpose_3]" rows="2" required
+                          class="w-full rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-white text-xs p-2 focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none">${escapeHtml(purpose3)}</textarea>
             </div>
         </div>
     `;
     container.appendChild(div);
 
     const addBtn = div.querySelector('.specs-header button');
-    addSpecRow(addBtn);
+    const parsedSpecs = data ? parseSpecsString(data.specs ?? '') : [];
+    if (parsedSpecs.length > 0) {
+        parsedSpecs.forEach(s => addSpecRow(addBtn, s.label, s.value));
+    } else {
+        addSpecRow(addBtn);
+    }
     refreshSpecDropdowns(div);
 
-    // ✅ Init unit combobox
-    renderUnitOptions(itemIndex, '');
-    setUnitValue(itemIndex, 'Pcs');
+    renderUnitOptions(currentIdx, '');
+    setUnitValue(currentIdx, unit || 'Pcs');
+    setActivePictureZone(currentIdx);
 
     itemIndex++;
     updateRowNumbers();
+
+    if (scrollToNew) {
+        div.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        const firstInput = div.querySelector('input[type="text"]');
+        if (firstInput) firstInput.focus();
+    }
 }
 
 function removeItemRow(btn) {
@@ -741,47 +860,81 @@ function setUnitValue(itemIdx, value) {
 }
 
 /* ═══════════════════════════════════════════════════════
-   PICTURE UPLOAD — PREVIEW & CLEAR
+   PICTURE UPLOAD & PASTE (Ctrl + V) — PREVIEW & CLEAR
 ═══════════════════════════════════════════════════════ */
-function handlePictureChange(input) {
-    const file = input.files?.[0];
+function applyPictureFile(itemIdx, file) {
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!file.type || !file.type.startsWith('image/')) {
         alert('File harus berupa gambar (JPG, PNG, WebP, dll).');
-        input.value = '';
         return;
     }
 
     const MAX_SIZE = 2 * 1024 * 1024;
     if (file.size > MAX_SIZE) {
         alert('Ukuran gambar maksimal 2MB.');
-        input.value = '';
         return;
     }
 
-    const wrapper = input.closest('.picture-field');
+    const wrapper = document.querySelector(`.picture-field[data-picture-idx="${itemIdx}"]`);
     if (!wrapper) return;
 
+    const input   = wrapper.querySelector('.picture-input');
     const label   = wrapper.querySelector('.picture-upload-label');
     const preview = wrapper.querySelector('.picture-preview');
     const img     = wrapper.querySelector('.picture-preview-img');
     const nameEl  = wrapper.querySelector('.picture-preview-name');
 
+    const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+    const safeName = (file.name && file.name !== 'image.png')
+        ? file.name
+        : `item_${itemIdx + 1}_${Date.now()}.${ext}`;
+
+    const normalizedFile = new File([file], safeName, {
+        type: file.type,
+        lastModified: Date.now()
+    });
+
+    const dt = new DataTransfer();
+    dt.items.add(normalizedFile);
+    input.files = dt.files;
+
     const reader = new FileReader();
     reader.onload = function (e) {
         img.src = e.target.result;
-        nameEl.textContent = file.name;
+        nameEl.textContent = safeName;
 
         label.classList.add('hidden');
         preview.classList.remove('hidden');
     };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(normalizedFile);
+}
+
+function handlePictureChange(input) {
+    const file = input.files?.[0];
+    if (!file) return;
+
+    const wrapper = input.closest('.picture-field');
+    const idx = parseInt(wrapper?.dataset.pictureIdx || '0', 10);
+    applyPictureFile(idx, file);
+}
+
+function handlePictureDrop(event, itemIdx) {
+    event.preventDefault();
+    setActivePictureZone(itemIdx);
+    const file = event.dataTransfer?.files?.[0];
+    if (file) {
+        applyPictureFile(itemIdx, file);
+    }
 }
 
 function clearPicture(itemIdx) {
     const wrapper = document.querySelector(`.picture-field[data-picture-idx="${itemIdx}"]`);
     if (!wrapper) return;
+
+    const card = wrapper.closest('.item-card');
+    const existingInput = card?.querySelector('.existing-picture-input');
+    if (existingInput) existingInput.value = '';
 
     const input   = wrapper.querySelector('.picture-input');
     const label   = wrapper.querySelector('.picture-upload-label');
@@ -797,15 +950,54 @@ function clearPicture(itemIdx) {
     label.classList.remove('hidden');
 }
 
+document.addEventListener('paste', function (event) {
+    const container = document.getElementById('itemsContainer');
+    if (!container) return;
+
+    const cd = event.clipboardData || window.clipboardData;
+    if (!cd) return;
+
+    let pastedImg = null;
+    if (cd.items) {
+        for (let i = 0; i < cd.items.length; i++) {
+            if (cd.items[i].kind === 'file' && cd.items[i].type.startsWith('image/')) {
+                pastedImg = cd.items[i].getAsFile();
+                break;
+            }
+        }
+    }
+    if (!pastedImg && cd.files) {
+        for (let i = 0; i < cd.files.length; i++) {
+            if (cd.files[i].type.startsWith('image/')) {
+                pastedImg = cd.files[i];
+                break;
+            }
+        }
+    }
+
+    if (!pastedImg) return;
+
+    event.preventDefault();
+
+    let targetIdx = activePictureItemIdx;
+    if (!document.querySelector(`.picture-field[data-picture-idx="${targetIdx}"]`)) {
+        const firstCard = container.querySelector('.item-card');
+        if (firstCard) {
+            targetIdx = parseInt(firstCard.dataset.itemIdx || '0', 10);
+        }
+    }
+
+    setActivePictureZone(targetIdx);
+    applyPictureFile(targetIdx, pastedImg);
+});
+
 /* ═══════════════════════════════════════════════════════
    GLOBAL: Close dropdowns on outside click
 ═══════════════════════════════════════════════════════ */
 document.addEventListener('click', function (e) {
-    // Close unit dropdowns
     if (!e.target.closest('.unit-field')) {
         document.querySelectorAll('.unit-dropdown').forEach(d => d.classList.add('hidden'));
     }
-    // Close spec label dropdowns
     if (!e.target.closest('.spec-label-field')) {
         document.querySelectorAll('.spec-label-dropdown').forEach(d => d.classList.add('hidden'));
     }
