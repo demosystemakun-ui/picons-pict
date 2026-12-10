@@ -54,7 +54,7 @@
     }
 
     /* ═══════════════════════════════════════════════════════════════
-       DATA NORMALIZATION
+       DATA NORMALIZATION & FILTERING SIGNATURES
     ═══════════════════════════════════════════════════════════════ */
     $orderType = $procurement['order_type'] ?? [
         'new_order'    => false,
@@ -69,12 +69,21 @@
     $leftItems  = array_slice($items, 0, $rowCount);
     $rightItems = array_slice($items, $rowCount);
 
-    $signatures = $procurement['signatures'] ?? [
+    $rawSignatures = $procurement['signatures'] ?? [
         ['role' => 'PIC',         'name' => ''],
         ['role' => 'Ops Manager', 'name' => ''],
         ['role' => 'FEM Manager', 'name' => ''],
         ['role' => 'COO',         'name' => ''],
     ];
+
+    // ---> LOGIKA BARU: Filter array untuk membuang tanda tangan yang kosong <---
+    $signatures = array_values(array_filter($rawSignatures, function($sig) {
+        return !empty(trim($sig['name'] ?? ''));
+    }));
+    
+    // Hitung jumlah TTD yang valid untuk pembagian lebar otomatis
+    $sigCount = count($signatures);
+    $sigWidth = $sigCount > 0 ? (100 / $sigCount) : 100;
 
     $orderTypeCells = [
         ['key' => 'new_order',    'label' => 'New Order',    'width' => '19%'],
@@ -249,14 +258,14 @@
         page-break-inside: avoid;
         position: relative;
         z-index: 1;
+        table-layout: fixed; /* Tambahan agar lebar presisi */
     }
     .sign-table td {
         border: none !important;
         vertical-align: top;
-        padding: 0;
+        padding: 0 6px; /* Padding sebagai jarak antar kotak (gap) */
     }
-    .sig-col { width: 23%; }
-    .sig-gap { width: 2.66%; }
+    
     .sig-box {
         border: 1px solid #000;
         background-color: #fff;
@@ -478,7 +487,8 @@
         </tr>
     </table>
 
-    {{-- SIGNATURES --}}
+    {{-- ═══ SIGNATURES (DINAMIS) ═══ --}}
+    @if($sigCount > 0)
     <table class="sign-table">
         <tr>
             @foreach ($signatures as $sign)
@@ -487,7 +497,7 @@
                     $name = is_array($sign) ? ($sign['name'] ?? '') : '';
                     $isApproved = is_array($sign) ? ($sign['approved'] ?? false) : false;
                 @endphp
-                <td class="sig-col">
+                <td style="width: {{ $sigWidth }}%;">
                     <div class="sig-box">
                         <div class="sig-space" style="position: relative;">
                             {{ $name }}
@@ -502,12 +512,10 @@
                         <div class="sig-label">{{ $role }}</div>
                     </div>
                 </td>
-                @if(!$loop->last)
-                    <td class="sig-gap"></td>
-                @endif
             @endforeach
         </tr>
     </table>
+    @endif
 </div>
 
 {{-- AUTO PRINT --}}

@@ -458,7 +458,7 @@
                     Approval Chain
                 </h2>
                 <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-                    Automatically filled based on Master Signers role. Select another name or type manually if needed.
+                    Automatically filled based on Master Signers role. <strong>Biarkan kosong jika tidak diperlukan.</strong>
                 </p>
             </div>
 
@@ -498,7 +498,7 @@
                                    id="{{ $fieldName }}"
                                    name="{{ $fieldName }}"
                                    value="{{ $currentVal }}"
-                                   placeholder="Type {{ $field['label'] }} name..."
+                                   placeholder="Kosongkan jika tidak ada"
                                    class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
                         </div>
                     @endforeach
@@ -652,6 +652,9 @@
 
         if (selectEl.value) {
             inputEl.value = selectEl.value;
+        } else {
+            // Jika memilih opsi kosong (— Select Master Signer —), kosongkan input
+            inputEl.value = '';
         }
     }
 
