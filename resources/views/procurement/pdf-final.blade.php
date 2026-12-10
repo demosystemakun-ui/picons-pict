@@ -244,7 +244,7 @@
     $prItemsCol = collect($p['items'] ?? [])->values();
 
     $comparisonVendorsCol = $vendors->map(function ($v) use ($vName) {
-        $vItems = collect($v['items'] ?? $v['vendor_items'] ?? $v['prices'] ?? []);
+        $vItems = collect($v['items'] ?? $v['vendor_items'] ?? $v['prices'] ?? [])->values();
 
         return [
             'id'           => $v['id'] ?? null,
@@ -266,48 +266,122 @@
         ])->values();
     }
 
-    $findVendorItemPrice = function (array $vendorData, $item, int $rowIndex): ?float {
-        $vItems = $vendorData['items'];
-        if ($vItems->isEmpty()) {
-            return null;
-        }
-
-        $itemId   = is_array($item) ? ($item['id'] ?? null) : ($item->id ?? null);
-        $itemName = strtolower(trim((string) (is_array($item) ? ($item['item_name'] ?? $item['name'] ?? '') : ($item->item_name ?? $item->name ?? ''))));
-
-        $matched = $vItems->first(function ($vi) use ($itemId) {
-            $viItemId = is_array($vi)
-                ? ($vi['procurement_request_item_id'] ?? $vi['item_id'] ?? null)
-                : ($vi->procurement_request_item_id ?? $vi->item_id ?? null);
-            return $itemId !== null && $viItemId !== null && (int) $viItemId === (int) $itemId;
-        });
-
-        if (!$matched && $itemName !== '') {
-            $matched = $vItems->first(function ($vi) use ($itemName) {
-                $viName = strtolower(trim((string) (is_array($vi) ? ($vi['item_name'] ?? $vi['product_name'] ?? $vi['name'] ?? '') : ($vi->item_name ?? $vi->product_name ?? $vi->name ?? ''))));
-                return $viName === $itemName;
-            });
-        }
-
-        if (!$matched) {
-            $matched = $vItems->values()->get($rowIndex);
-        }
-
-        if (!$matched) {
-            return null;
-        }
-
-        $subtotal = is_array($matched)
-            ? ($matched['subtotal'] ?? $matched['total_price'] ?? $matched['price'] ?? null)
-            : ($matched->subtotal ?? $matched->total_price ?? $matched->price ?? null);
-
-        return $subtotal !== null ? (float) $subtotal : null;
+    $tokenizeItemName = function (string $name): array {
+        $clean = preg_replace('/[^a-z0-9\s]/i', ' ', strtolower($name));
+        $parts = preg_split('/\s+/', trim((string) $clean), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $stop  = ['dan', 'untuk', 'dengan', 'yang', 'di', 'ke', 'dari', 'pcs', 'unit', 'set', 'garansi', 'resmi', 'ori', 'original', 'cuci', 'piring', 'alat', 'bahan', 'kerja', 'safety', 'pelindung', 'serbaguna'];
+        return array_values(array_filter($parts, fn ($w) => strlen($w) >= 3 && !in_array($w, $stop, true)));
     };
 
-    $vendorSummariesCol = $comparisonVendorsCol->map(function ($vData) use ($prItemsCol, $findVendorItemPrice) {
+    $detectItemCategory = function (string $name): ?string {
+        $lower = strtolower($name);
+        $categories = [
+            'meja'    => ['meja', 'desk', 'table', 'lesehan'],
+            'kursi'   => ['kursi', 'chair', 'stool'],
+            'printer' => ['printer', 'ecotank', 'ink tank', 'tinta'],
+            'laptop'  => ['laptop', 'notebook', 'macbook'],
+            'monitor' => ['monitor', 'display', 'screen'],
+            'buku'    => ['buku', 'book', 'agenda'],
+            'pulpen'  => ['pulpen', 'bolpoin', 'pen', 'ballpoint', 'spidol', 'pensil'],
+            'tas'     => ['tas', 'backpack', 'ransel', 'bag'],
+            'kertas'  => ['kertas', 'hvs', 'paper', 'a4', 'f4'],
+            'sabun'   => ['sabun', 'detergen', 'deterjen', 'mama lemon', 'sunlight', 'cairan pembersih'],
+            'sikat'   => ['gosokan', 'sikat', 'sabut', 'spons', 'kawat cuci'],
+            'rompi'   => ['rompi', 'vest'],
+        ];
+        foreach ($categories as $cat => $keywords) {
+            foreach ($keywords as $kw) {
+                if (str_contains($lower, $kw)) {
+                    return $cat;
+                }
+            }
+        }
+        return null;
+    };
+
+    // Pemetaan 1-to-1 per vendor agar item yang kosong di suatu vendor tetap '-' dan tidak menggeser harga baris lain
+    $mappedVendorPrices = [];
+    foreach ($comparisonVendorsCol as $vIdx => $vData) {
+        $vItems = $vData['items'];
+        $usedVendorItemIndices = [];
+        $mappedVendorPrices[$vIdx] = [];
+
+        foreach ($prItemsCol as $rIdx => $prItem) {
+            if ($vItems->isEmpty()) {
+                $mappedVendorPrices[$vIdx][$rIdx] = null;
+                continue;
+            }
+
+            $prItemId   = is_array($prItem) ? ($prItem['id'] ?? null) : ($prItem->id ?? null);
+            $prItemName = (string) (is_array($prItem) ? ($prItem['item_name'] ?? $prItem['name'] ?? '') : ($prItem->item_name ?? $prItem->name ?? ''));
+            $prNorm     = strtolower(trim($prItemName));
+            $prTokens   = $tokenizeItemName($prItemName);
+            $prCat      = $detectItemCategory($prItemName);
+
+            $bestViIdx  = null;
+            $bestScore  = 0;
+
+            foreach ($vItems as $viIdx => $vi) {
+                if (isset($usedVendorItemIndices[$viIdx])) {
+                    continue;
+                }
+
+                $viItemId = is_array($vi)
+                    ? ($vi['procurement_request_item_id'] ?? $vi['item_id'] ?? null)
+                    : ($vi->procurement_request_item_id ?? $vi->item_id ?? null);
+
+                $viName   = (string) (is_array($vi) ? ($vi['item_name'] ?? $vi['product_name'] ?? $vi['name'] ?? '') : ($vi->item_name ?? $vi->product_name ?? $vi->name ?? ''));
+                $viNorm   = strtolower(trim($viName));
+                $viTokens = $tokenizeItemName($viName);
+                $viCat    = $detectItemCategory($viName);
+
+                $score = 0;
+
+                if ($prItemId !== null && $viItemId !== null && (int) $prItemId === (int) $viItemId) {
+                    $score += 200;
+                }
+                if ($prNorm !== '' && $viNorm !== '') {
+                    if ($prNorm === $viNorm) {
+                        $score += 150;
+                    } elseif (str_contains($viNorm, $prNorm) || str_contains($prNorm, $viNorm)) {
+                        $score += 100;
+                    }
+                }
+                if (!empty($prTokens) && !empty($viTokens)) {
+                    $overlap = count(array_intersect($prTokens, $viTokens));
+                    if ($overlap > 0) {
+                        $score += $overlap * 25;
+                    }
+                }
+                if ($prCat !== null && $viCat !== null && $prCat === $viCat) {
+                    $score += 40;
+                }
+
+                if ($score > $bestScore) {
+                    $bestScore = $score;
+                    $bestViIdx = $viIdx;
+                }
+            }
+
+            if ($bestViIdx === null) {
+                $mappedVendorPrices[$vIdx][$rIdx] = null;
+                continue;
+            }
+
+            $usedVendorItemIndices[$bestViIdx] = true;
+            $matched = $vItems->get($bestViIdx);
+            $subtotal = is_array($matched)
+                ? ($matched['subtotal'] ?? $matched['total_price'] ?? $matched['price'] ?? null)
+                : ($matched->subtotal ?? $matched->total_price ?? $matched->price ?? null);
+
+            $mappedVendorPrices[$vIdx][$rIdx] = $subtotal !== null ? (float) $subtotal : null;
+        }
+    }
+
+    $vendorSummariesCol = $comparisonVendorsCol->map(function ($vData, $vIdx) use ($prItemsCol, $mappedVendorPrices) {
         $sumItems = 0;
-        foreach ($prItemsCol as $idx => $it) {
-            $price = $findVendorItemPrice($vData, $it, $idx);
+        foreach ($prItemsCol as $rIdx => $it) {
+            $price = $mappedVendorPrices[$vIdx][$rIdx] ?? null;
             if ($price !== null) {
                 $sumItems += $price;
             }
@@ -737,8 +811,8 @@
                         <tr>
                             <td class="pc-item-col">{{ $idx + 1 }}. {{ $itemName }}</td>
                             <td class="pc-qty-col">{{ $qtyText !== '' ? $qtyText : '-' }}</td>
-                            <?php foreach ($comparisonVendorsList as $cv): ?>
-                                <?php $itemPrice = $findVendorItemPrice($cv, $item, $idx); ?>
+                            <?php foreach ($comparisonVendorsList as $vIdx => $cv): ?>
+                                <?php $itemPrice = $mappedVendorPrices[$vIdx][$idx] ?? null; ?>
                                 <td class="pc-price-rp">Rp</td>
                                 <td class="pc-price-val">
                                     {{ ($itemPrice !== null && $itemPrice > 0) ? $money($itemPrice) : '-' }}

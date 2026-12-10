@@ -73,10 +73,13 @@
                     ];
                 }
 
+                $rowWithGroupKey = $row;
+                $rowWithGroupKey['group_key'] = $groupKey;
+
                 if (!empty($row['is_recommended'])) {
-                    $byBatchAndGroup[$key]['recommended'][] = $row;
+                    $byBatchAndGroup[$key]['recommended'][] = $rowWithGroupKey;
                 } else {
-                    $byBatchAndGroup[$key]['rejected'][] = $row;
+                    $byBatchAndGroup[$key]['rejected'][] = $rowWithGroupKey;
                 }
             }
 
@@ -92,6 +95,7 @@
         $fallbackRecommended = ($vendor->items ?? collect())->map(function ($item) use ($vendor) {
             return [
                 'batch_id'           => 'manual',
+                'group_key'          => 'manual',
                 'scanned_at'         => '-',
                 'category_label'     => 'Item Terpilih',
                 'product_name'       => $item->product_name,
@@ -888,7 +892,7 @@
 
                                                         <div class="space-y-2">
                                                             @foreach($grp['rejected'] as $rejItem)
-                                                                <div class="rounded-md border border-rose-200/90 dark:border-rose-800/60 bg-white/80 dark:bg-gray-900/50 p-2.5 opacity-90">
+                                                                <div class="rounded-md border border-rose-200/90 dark:border-rose-800/60 bg-white/80 dark:bg-gray-900/50 p-2.5 opacity-95">
                                                                     <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
                                                                         <div class="space-y-1">
                                                                             <div class="flex flex-wrap items-center gap-2">
@@ -915,7 +919,7 @@
                                                                             </div>
                                                                         </div>
 
-                                                                        <div class="flex items-center justify-between lg:justify-end gap-5 text-xs shrink-0 border-t lg:border-t-0 pt-2 lg:pt-0 border-rose-200/60 dark:border-rose-800/40">
+                                                                        <div class="flex flex-wrap items-center justify-between lg:justify-end gap-4 text-xs shrink-0 border-t lg:border-t-0 pt-2 lg:pt-0 border-rose-200/60 dark:border-rose-800/40">
                                                                             <div class="text-left lg:text-right">
                                                                                 <div class="text-[11px] text-gray-400">Qty × Harga Satuan</div>
                                                                                 <div class="font-medium text-gray-600 dark:text-gray-300">
@@ -928,6 +932,25 @@
                                                                                     Rp {{ number_format((float) $rejItem['subtotal'], 0, ',', '.') }}
                                                                                 </div>
                                                                             </div>
+
+                                                                            @if($canShowInputForms)
+                                                                                <form action="{{ route('procurement.comparisons.override-saw', [$procurement, $vendor]) }}" method="POST"
+                                                                                      onsubmit="return confirm('Loloskan item ini ke daftar barang resmi vendor & hitung ulang total?')">
+                                                                                    @csrf
+                                                                                    @method('PATCH')
+                                                                                    <input type="hidden" name="batch_id" value="{{ $rejItem['batch_id'] ?? $grp['batch_id'] ?? 'default' }}">
+                                                                                    <input type="hidden" name="group_key" value="{{ $rejItem['group_key'] ?? '' }}">
+                                                                                    <input type="hidden" name="product_name" value="{{ $rejItem['product_name'] ?? '' }}">
+                                                                                    <input type="hidden" name="unit_price" value="{{ $rejItem['unit_price'] ?? 0 }}">
+                                                                                    <button type="submit"
+                                                                                            class="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm hover:bg-emerald-700 transition">
+                                                                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                                                                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                                                                                        </svg>
+                                                                                        Loloskan ke Daftar Barang
+                                                                                    </button>
+                                                                                </form>
+                                                                            @endif
                                                                         </div>
                                                                     </div>
                                                                 </div>

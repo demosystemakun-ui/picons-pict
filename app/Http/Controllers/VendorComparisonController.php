@@ -205,6 +205,111 @@ class VendorComparisonController extends Controller
         }
     }
 
+    /**
+     * Override SAW: Meloloskan item yang sempat terblokir di blok "Tidak Lolos SAW"
+     * agar masuk ke daftar barang vendor & perhitungan total.
+     */
+    public function overrideSawCandidate(Request $request, ProcurementRequest $procurement, ProcurementVendor $vendor)
+    {
+        $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
+
+        if ((int) $vendor->procurement_request_id !== (int) $procurement->id) {
+            abort(404);
+        }
+
+        $validated = $request->validate([
+            'batch_id'     => 'required|string',
+            'group_key'    => 'required|string',
+            'product_name' => 'required|string',
+            'unit_price'   => 'required|numeric',
+        ]);
+
+        DB::beginTransaction();
+        try {
+            $rawNotes = (string) ($vendor->notes ?? '');
+            $cleanNotes = trim((string) preg_replace('/<!--SAW_CANDIDATES:.*?-->/s', '', $rawNotes));
+
+            $logs = [];
+            if (preg_match('/<!--SAW_CANDIDATES:(.*?)-->/s', $rawNotes, $m)) {
+                $decoded = json_decode($m[1], true);
+                if (is_array($decoded)) {
+                    $logs = $decoded;
+                }
+            }
+
+            $promotedItem = null;
+            foreach ($logs as &$row) {
+                $sameBatch = (string) ($row['batch_id'] ?? '') === $validated['batch_id'];
+                $sameGroup = (string) ($row['group_key'] ?? '') === $validated['group_key'];
+                $sameName  = trim((string) ($row['product_name'] ?? '')) === trim($validated['product_name']);
+                $samePrice = abs((float) ($row['unit_price'] ?? 0) - (float) $validated['unit_price']) < 0.01;
+
+                if ($sameBatch && $sameGroup && $sameName && $samePrice && empty($row['is_recommended'])) {
+                    $row['is_recommended'] = true;
+                    $row['group_key']      = 'manual_override_' . substr(md5($validated['product_name'] . uniqid()), 0, 8);
+                    $row['category_label'] = 'Diloloskan Manual: ' . $validated['product_name'];
+                    $promotedItem = $row;
+                    break;
+                }
+            }
+            unset($row);
+
+            if (!$promotedItem) {
+                DB::rollBack();
+                return back()->with('error', 'Item kandidat tidak ditemukan atau sudah diloloskan sebelumnya.');
+            }
+
+            $qty       = max((float) ($promotedItem['quantity'] ?? 1), 1.0);
+            $unitPrice = (float) ($promotedItem['unit_price'] ?? 0);
+            $subtotal  = (float) ($promotedItem['subtotal'] ?? ($qty * $unitPrice));
+
+            $existingItem = $vendor->items()
+                ->whereRaw('LOWER(TRIM(product_name)) = ?', [strtolower(trim($promotedItem['product_name']))])
+                ->first();
+
+            if ($existingItem) {
+                $existingItem->update([
+                    'quantity' => $existingItem->quantity + $qty,
+                    'subtotal' => $existingItem->subtotal + $subtotal,
+                ]);
+            } else {
+                $vendor->items()->create([
+                    'product_name' => $promotedItem['product_name'],
+                    'variant'      => $promotedItem['variant'] ?? null,
+                    'quantity'     => $qty,
+                    'unit_price'   => $unitPrice,
+                    'subtotal'     => $subtotal,
+                    'sort_order'   => $vendor->items()->count() + 1,
+                ]);
+            }
+
+            $newSubtotal       = (float) $vendor->items()->sum('subtotal');
+            $newTotalBeforeTax = $newSubtotal + (float) $vendor->shipping_cost - (float) $vendor->discount_voucher;
+            $newTotalPrice     = max($newTotalBeforeTax + (float) $vendor->tax_ppn, 0.0);
+
+            $marker = '<!--SAW_CANDIDATES:' . json_encode($logs, JSON_UNESCAPED_UNICODE) . '-->';
+            $updatedNotes = $cleanNotes !== '' ? ($cleanNotes . "\n" . $marker) : $marker;
+
+            $vendor->update([
+                'subtotal'         => $newSubtotal,
+                'total_before_tax' => $newTotalBeforeTax,
+                'total_price'      => $newTotalPrice,
+                'notes'            => $updatedNotes,
+            ]);
+
+            $this->autoPickWinner($procurement);
+            $this->syncAttachmentsWithSawWinners($procurement);
+
+            DB::commit();
+
+            return back()->with('success', 'Item "' . $promotedItem['product_name'] . '" berhasil diloloskan ke daftar barang vendor.');
+        } catch (Throwable $e) {
+            DB::rollBack();
+            Log::error('Override SAW Candidate Error: ' . $e->getMessage());
+            return back()->with('error', 'Gagal meloloskan item: ' . $e->getMessage());
+        }
+    }
+
     private function resolveDisplayWinnerItems(ProcurementRequest $procurement): Collection
     {
         $winner = $procurement->winnerVendor;
@@ -1729,6 +1834,9 @@ class VendorComparisonController extends Controller
             'pulpen'  => ['pulpen', 'bolpoin', 'pen', 'ballpoint', 'spidol', 'pensil'],
             'tas'     => ['tas', 'backpack', 'ransel', 'bag'],
             'kertas'  => ['kertas', 'hvs', 'paper', 'a4', 'f4'],
+            'sabun'   => ['sabun', 'detergen', 'deterjen', 'mama lemon', 'sunlight', 'cairan pembersih'],
+            'sikat'   => ['gosokan', 'sikat', 'sabut', 'spons', 'kawat cuci'],
+            'rompi'   => ['rompi', 'vest'],
         ];
 
         foreach ($categories as $cat => $keywords) {
@@ -1747,7 +1855,11 @@ class VendorComparisonController extends Controller
         $clean = preg_replace('/[^a-z0-9\s]/i', ' ', strtolower($name));
         $parts = preg_split('/\s+/', trim((string) $clean), -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
-        $stopWords = ['dan', 'untuk', 'dengan', 'yang', 'di', 'ke', 'dari', 'pcs', 'unit', 'set', 'garansi', 'resmi', 'ori', 'original'];
+        $stopWords = [
+            'dan', 'untuk', 'dengan', 'yang', 'di', 'ke', 'dari',
+            'pcs', 'unit', 'set', 'garansi', 'resmi', 'ori', 'original',
+            'cuci', 'piring', 'alat', 'bahan', 'kerja', 'safety', 'pelindung', 'serbaguna',
+        ];
         return array_values(array_filter($parts, fn ($w) => strlen($w) >= 3 && !in_array($w, $stopWords, true)));
     }
 
@@ -2569,6 +2681,3 @@ class VendorComparisonController extends Controller
         return $map[$number] ?? '';
     }
 }
-
-
-//skmgkgns
