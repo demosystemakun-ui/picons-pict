@@ -61,6 +61,28 @@
             'quantity'  => $procurement->quantity ?? 1,
             'unit'      => $procurement->unit ?? 'Pcs',
         ]]);
+
+    $signerDefs = [
+        ['key' => 'ops_mgr',        'name_field' => 'ops_mgr_name',        'sig_field' => 'ops_mgr_signature',        'label' => 'Ops. Manager',       'short' => 'Ops. Mgr',       'placeholder' => 'Cari / pilih Ops. Manager...'],
+        ['key' => 'fem_mgr',        'name_field' => 'fem_mgr_name',        'sig_field' => 'fem_mgr_signature',        'label' => 'FEM. Manager',       'short' => 'FEM. Mgr',       'placeholder' => 'Cari / pilih FEM. Manager...'],
+        ['key' => 'coo',            'name_field' => 'coo_name',            'sig_field' => 'coo_signature',            'label' => 'COO',                'short' => 'COO',            'placeholder' => 'Cari / pilih COO...'],
+        ['key' => 'accounting_mgr', 'name_field' => 'accounting_mgr_name', 'sig_field' => 'accounting_mgr_signature', 'label' => 'Accounting Manager', 'short' => 'Accounting Mgr', 'placeholder' => 'Cari / pilih Accounting Manager...'],
+        ['key' => 'cfo',            'name_field' => 'cfo_name',            'sig_field' => 'cfo_signature',            'label' => 'CFO',                'short' => 'CFO',            'placeholder' => 'Cari / pilih CFO...'],
+        ['key' => 'ceo',            'name_field' => 'ceo_name',            'sig_field' => 'ceo_signature',            'label' => 'CEO',                'short' => 'CEO',            'placeholder' => 'Cari / pilih CEO...'],
+    ];
+
+    $oldEnabledKeys = old('enabled_signers');
+    $defaultEnabledKeys = collect($signerDefs)->filter(function ($def) use ($existingFinal, $procurement) {
+        $nameVal = $existingFinal?->{$def['name_field']} ?? ($procurement->{$def['name_field']} ?? '');
+        $sigVal  = $existingFinal?->{$def['sig_field']} ?? ($procurement->{$def['sig_field']} ?? '');
+        return trim((string) $nameVal) !== '' || trim((string) $sigVal) !== '';
+    })->pluck('key')->values()->all();
+
+    if (empty($defaultEnabledKeys)) {
+        $defaultEnabledKeys = ['ops_mgr', 'fem_mgr', 'coo', 'accounting_mgr', 'cfo', 'ceo'];
+    }
+
+    $enabledSignerKeys = is_array($oldEnabledKeys) ? $oldEnabledKeys : $defaultEnabledKeys;
 @endphp
 
 <div class="max-w-5xl mx-auto space-y-6 pb-12">
@@ -390,29 +412,66 @@
                     @error('reason_choose_vendor')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                 </div>
 
+                {{-- SERTAKAN PENANDATANGAN (CEKLIS / CHIP PILIH SIAPA SAJA YANG IKUT TTD) --}}
+                <div class="pt-3 border-t border-gray-100 dark:border-gray-700 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 class="text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wide">
+                                Sertakan Penandatangan (Custom TTD)
+                            </h3>
+                            <p class="text-[11px] text-gray-500 dark:text-gray-400">
+                                Klik / centang peran yang ikut TTD pada Final PR ini. Peran yang tidak aktif tidak ikut disubmit.
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" onclick="setAllSigners(true)"
+                                    class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                                Pilih Semua
+                            </button>
+                            <button type="button" onclick="setAllSigners(false)"
+                                    class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                                Kosongkan
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap gap-2" id="signerRoleChips">
+                        @foreach($signerDefs as $def)
+                            @php $isEnabled = in_array($def['key'], $enabledSignerKeys, true); @endphp
+                            <label class="signer-chip inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition select-none {{ $isEnabled ? 'border-teal-500 bg-teal-50 text-teal-700 dark:bg-teal-900/30 dark:text-teal-300' : 'border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 hover:border-teal-400' }}">
+                                <input type="checkbox"
+                                       name="enabled_signers[]"
+                                       value="{{ $def['key'] }}"
+                                       data-signer-toggle="{{ $def['key'] }}"
+                                       {{ $isEnabled ? 'checked' : '' }}
+                                       onchange="toggleSignerSection('{{ $def['key'] }}', this.checked)"
+                                       class="rounded border-gray-300 text-teal-600 focus:ring-teal-500">
+                                <span>{{ $def['label'] }}</span>
+                            </label>
+                        @endforeach
+                    </div>
+                </div>
+
                 {{-- APPROVER NAMES (SEARCHABLE SELECT, DEFAULT DARI PR 1 JIKA ADA) --}}
-                <div class="pt-2 border-t border-gray-100 dark:border-gray-700">
+                <div class="pt-3 border-t border-gray-100 dark:border-gray-700">
                     <div class="flex items-center justify-between gap-2 mb-3">
                         <h3 class="text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wide">Approver Names (Searchable Select)</h3>
                         <span class="text-[11px] text-gray-400">Ketik untuk mencari atau pilih signer</span>
                     </div>
 
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        @foreach([
-                            ['name' => 'ops_mgr_name',        'label' => 'Ops. Manager',       'placeholder' => 'Cari / pilih Ops. Manager...'],
-                            ['name' => 'fem_mgr_name',        'label' => 'FEM. Manager',       'placeholder' => 'Cari / pilih FEM. Manager...'],
-                            ['name' => 'coo_name',            'label' => 'COO',                'placeholder' => 'Cari / pilih COO...'],
-                            ['name' => 'accounting_mgr_name', 'label' => 'Accounting Manager', 'placeholder' => 'Cari / pilih Accounting Manager...'],
-                            ['name' => 'cfo_name',            'label' => 'CFO',                'placeholder' => 'Cari / pilih CFO...'],
-                            ['name' => 'ceo_name',            'label' => 'CEO',                'placeholder' => 'Cari / pilih CEO...'],
-                        ] as $signerField)
+                        @foreach($signerDefs as $signerField)
                             @php
-                                $fieldName = $signerField['name'];
+                                $sigKey = $signerField['key'];
+                                $fieldName = $signerField['name_field'];
                                 $oldVal = old($fieldName, $existingFinal?->{$fieldName} ?? ($procurement->{$fieldName} ?? ''));
                                 $dropdownId = 'signerDropdown_' . $fieldName;
                                 $inputId = 'signerInput_' . $fieldName;
+                                $isEnabled = in_array($sigKey, $enabledSignerKeys, true);
                             @endphp
-                            <div class="relative signer-search-wrapper" data-field="{{ $fieldName }}">
+                            <div data-signer-card="{{ $sigKey }}"
+                                 class="relative signer-search-wrapper {{ $isEnabled ? '' : 'hidden' }}"
+                                 data-field="{{ $fieldName }}">
                                 <label for="{{ $inputId }}" class="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1.5">{{ $signerField['label'] }}</label>
                                 <div class="relative flex items-center">
                                     <input type="text"
@@ -478,20 +537,15 @@
                     </div>
 
                     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                        @foreach([
-                            ['key' => 'ops_mgr',        'label' => 'Ops. Manager'],
-                            ['key' => 'fem_mgr',        'label' => 'FEM. Manager'],
-                            ['key' => 'coo',            'label' => 'COO'],
-                            ['key' => 'accounting_mgr', 'label' => 'Accounting Manager'],
-                            ['key' => 'cfo',            'label' => 'CFO'],
-                            ['key' => 'ceo',            'label' => 'CEO'],
-                        ] as $sig)
+                        @foreach($signerDefs as $sig)
                             @php
                                 $sigKey = $sig['key'];
-                                $sigField = $sigKey . '_signature';
+                                $sigField = $sig['sig_field'];
                                 $existingSig = old($sigField, $existingFinal?->{$sigField} ?? ($procurement->{$sigField} ?? ''));
+                                $isEnabled = in_array($sigKey, $enabledSignerKeys, true);
                             @endphp
-                            <div class="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/30 p-3 space-y-2">
+                            <div data-signer-card="{{ $sigKey }}"
+                                 class="{{ $isEnabled ? '' : 'hidden' }} rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/30 p-3 space-y-2">
                                 <div class="flex items-center justify-between gap-2">
                                     <span class="text-xs font-semibold text-gray-700 dark:text-gray-200">{{ $sig['label'] }}</span>
                                     <div class="flex items-center gap-1.5">
@@ -724,16 +778,9 @@
                         <div class="sm:col-span-3"><dt class="text-gray-500">Reason Choose Vendor</dt><dd id="previewReason" class="text-gray-700 dark:text-gray-300 italic">-</dd></div>
                     </dl>
                     <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs bg-gray-50 dark:bg-gray-800/70 rounded-lg p-3 border border-gray-200 dark:border-gray-700">
-                        @foreach([
-                            ['key' => 'ops_mgr',        'label' => 'Ops. Mgr'],
-                            ['key' => 'fem_mgr',        'label' => 'FEM. Mgr'],
-                            ['key' => 'coo',            'label' => 'COO'],
-                            ['key' => 'accounting_mgr', 'label' => 'Accounting Mgr'],
-                            ['key' => 'cfo',            'label' => 'CFO'],
-                            ['key' => 'ceo',            'label' => 'CEO'],
-                        ] as $pSig)
-                            <div class="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-2 space-y-1">
-                                <span class="text-gray-500 block text-[11px]">{{ $pSig['label'] }}</span>
+                        @foreach($signerDefs as $pSig)
+                            <div id="previewSignerCard_{{ $pSig['key'] }}" class="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-2 space-y-1">
+                                <span class="text-gray-500 block text-[11px]">{{ $pSig['short'] }}</span>
                                 <span id="previewSigner_{{ $pSig['key'] }}_name" class="font-medium text-gray-900 dark:text-white block">-</span>
                                 <img id="previewSigImg_{{ $pSig['key'] }}" src="" alt="TTD {{ $pSig['label'] }}" class="hidden h-10 w-auto object-contain border-t border-gray-100 dark:border-gray-800 pt-1">
                             </div>
@@ -861,6 +908,58 @@
 
 @push('scripts')
 <script>
+    const SIGNER_META = [
+        { key: 'ops_mgr',        nameField: 'ops_mgr_name',        sigField: 'ops_mgr_signature' },
+        { key: 'fem_mgr',        nameField: 'fem_mgr_name',        sigField: 'fem_mgr_signature' },
+        { key: 'coo',            nameField: 'coo_name',            sigField: 'coo_signature' },
+        { key: 'accounting_mgr', nameField: 'accounting_mgr_name', sigField: 'accounting_mgr_signature' },
+        { key: 'cfo',            nameField: 'cfo_name',            sigField: 'cfo_signature' },
+        { key: 'ceo',            nameField: 'ceo_name',            sigField: 'ceo_signature' },
+    ];
+
+    function syncSignerChipStyle(key, checked) {
+        const checkbox = document.querySelector(`[data-signer-toggle="${key}"]`);
+        const label = checkbox?.closest('.signer-chip');
+        if (!label) return;
+        label.classList.toggle('border-teal-500', checked);
+        label.classList.toggle('bg-teal-50', checked);
+        label.classList.toggle('text-teal-700', checked);
+        label.classList.toggle('dark:bg-teal-900/30', checked);
+        label.classList.toggle('dark:text-teal-300', checked);
+        label.classList.toggle('border-gray-300', !checked);
+        label.classList.toggle('dark:border-gray-600', !checked);
+        label.classList.toggle('bg-white', !checked);
+        label.classList.toggle('dark:bg-gray-900', !checked);
+        label.classList.toggle('text-gray-600', !checked);
+        label.classList.toggle('dark:text-gray-300', !checked);
+    }
+
+    function toggleSignerSection(key, checked) {
+        syncSignerChipStyle(key, checked);
+        document.querySelectorAll(`[data-signer-card="${key}"]`).forEach(el => {
+            el.classList.toggle('hidden', !checked);
+        });
+
+        if (!checked) {
+            const meta = SIGNER_META.find(m => m.key === key);
+            if (meta) {
+                const nameInput = document.getElementById(`signerInput_${meta.nameField}`);
+                const clearBtn  = document.getElementById(`signerClear_${meta.nameField}`);
+                if (nameInput) nameInput.value = '';
+                if (clearBtn) clearBtn.classList.add('hidden');
+            }
+            window.clearSignature?.(key);
+        }
+    }
+
+    function setAllSigners(checked) {
+        SIGNER_META.forEach(meta => {
+            const cb = document.querySelector(`[data-signer-toggle="${meta.key}"]`);
+            if (cb) cb.checked = checked;
+            toggleSignerSection(meta.key, checked);
+        });
+    }
+
     function openSignerDropdown(fieldName) {
         document.querySelectorAll('[id^="signerDropdown_"]').forEach(el => {
             if (el.id !== `signerDropdown_${fieldName}`) {
@@ -907,15 +1006,9 @@
         const input = document.getElementById(`signerInput_${fieldName}`);
         const dd = document.getElementById(`signerDropdown_${fieldName}`);
         const clearBtn = document.getElementById(`signerClear_${fieldName}`);
-        if (input) {
-            input.value = value;
-        }
-        if (clearBtn) {
-            clearBtn.classList.toggle('hidden', !value);
-        }
-        if (dd) {
-            dd.classList.add('hidden');
-        }
+        if (input) input.value = value;
+        if (clearBtn) clearBtn.classList.toggle('hidden', !value);
+        if (dd) dd.classList.add('hidden');
     }
 
     function clearSignerInput(fieldName) {
@@ -925,9 +1018,7 @@
             input.value = '';
             input.focus();
         }
-        if (clearBtn) {
-            clearBtn.classList.add('hidden');
-        }
+        if (clearBtn) clearBtn.classList.add('hidden');
         filterSignerDropdown(fieldName);
     }
 
@@ -938,7 +1029,7 @@
     });
 
     (function initCustomSignatures() {
-        const keys = ['ops_mgr', 'fem_mgr', 'coo', 'accounting_mgr', 'cfo', 'ceo'];
+        const keys = SIGNER_META.map(m => m.key);
 
         function drawDataUrlToCanvas(key, dataUrl) {
             const canvas = document.getElementById(`sigCanvas_${key}`);
@@ -1103,19 +1194,14 @@
         setText('previewDescription', val('final_description'));
         setText('previewReason', val('reason_choose_vendor', 'Otomatis oleh sistem'));
 
-        const sigMap = [
-            ['ops_mgr', 'ops_mgr_name'],
-            ['fem_mgr', 'fem_mgr_name'],
-            ['coo', 'coo_name'],
-            ['accounting_mgr', 'accounting_mgr_name'],
-            ['cfo', 'cfo_name'],
-            ['ceo', 'ceo_name'],
-        ];
+        SIGNER_META.forEach(meta => {
+            const enabled = Boolean(document.querySelector(`[data-signer-toggle="${meta.key}"]`)?.checked);
+            const card = document.getElementById(`previewSignerCard_${meta.key}`);
+            if (card) card.classList.toggle('hidden', !enabled);
 
-        sigMap.forEach(([key, nameField]) => {
-            setText(`previewSigner_${key}_name`, val(nameField));
-            const sigData = (document.getElementById(`sigInput_${key}`)?.value || '').trim();
-            const imgEl = document.getElementById(`previewSigImg_${key}`);
+            setText(`previewSigner_${meta.key}_name`, enabled ? val(meta.nameField) : '-');
+            const sigData = enabled ? (document.getElementById(`sigInput_${meta.key}`)?.value || '').trim() : '';
+            const imgEl = document.getElementById(`previewSigImg_${meta.key}`);
             if (imgEl) {
                 if (sigData) {
                     imgEl.src = sigData;
