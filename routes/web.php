@@ -204,32 +204,11 @@ Route::middleware(['auth'])->group(function () {
                 ->name('update-final-number');
         });
 
-        Route::get('/{procurementRequest}/pdf-final', [ProcurementRequestController::class, 'pdfFinal'])->name('pdf.final');
-        Route::get('/{procurementRequest}/pdf',       [ProcurementRequestController::class, 'pdf'])->name('pdf');
-        Route::get('/{procurementRequest}/print',     [ProcurementRequestController::class, 'print'])->name('print');
-        Route::get('/{procurementRequest}/print-final', [ProcurementRequestController::class, 'printFinal'])->name('print.final');
-
-        Route::patch('/{procurementRequest}/signature', [ProcurementRequestController::class, 'updateSignatureStatus'])
-            ->name('signature.update');
-
-        Route::patch('/{procurementRequest}/approve-all-signatures', [ProcurementRequestController::class, 'approveAllSignatures'])
-            ->name('approve-all-signatures');
-
-        Route::patch('/{procurementRequest}/approve-all-final-signatures', [ProcurementRequestController::class, 'approveAllFinalSignatures'])
-            ->name('approve-all-final-signatures')
-            ->middleware('role:Super Admin|Admin');
-
-        Route::patch('/{procurementRequest}/validate-signature', [ProcurementRequestController::class, 'validateSignature'])
-            ->name('validate-signature')
-            ->middleware('role:Super Admin|Admin');
-
-        Route::patch('/{procurementRequest}/approve-final-format', [VendorComparisonController::class, 'approveFinalFormat'])
-            ->name('approve-final-format')
-            ->middleware('role:Super Admin|Admin');
-
-        Route::patch('/{procurementRequest}/validate-final-signature', [VendorComparisonController::class, 'validateFinalSignature'])
-            ->name('validate-final-signature')
-            ->middleware('role:Super Admin|Admin');
+        Route::get('/{procurementRequest}/pdf-final',    [ProcurementRequestController::class, 'pdfFinal'])->name('pdf.final');
+        Route::get('/{procurementRequest}/pdf',          [ProcurementRequestController::class, 'pdf'])->name('pdf');
+        Route::get('/{procurementRequest}/print',        [ProcurementRequestController::class, 'print'])->name('print');
+        Route::get('/{procurementRequest}/print-final',  [ProcurementRequestController::class, 'printFinal'])->name('print.final');
+        Route::get('/{procurementRequest}/print-bundle', [ProcurementRequestController::class, 'printBundle'])->name('print.bundle');
 
         Route::patch('/{procurementRequest}/status', [ProcurementRequestController::class, 'updateStatus'])
             ->name('status')

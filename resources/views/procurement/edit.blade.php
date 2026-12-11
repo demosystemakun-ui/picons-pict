@@ -4,7 +4,7 @@
 @section('page-title', 'Edit Procurement Request')
 
 @php
-    $userList = collect($users ?? []);
+    $userList   = collect($users ?? []);
     $signerList = collect($signers ?? []);
 
     $activeOrderType = 'goods';
@@ -38,19 +38,55 @@
         return $matched ? trim((string) ($matched->name ?? '')) : '';
     };
 
-    $defaultApprovalValues = [
-        'pic_name'         => $initialRequestBy,
-        'ops_manager_name' => $findDefaultSigner(['manager operational', 'operational manager', 'ops manager', 'ops. mgr', 'ops mgr']),
-        'fem_manager_name' => $findDefaultSigner(['fem. mgr', 'fem mgr', 'fem manager', 'fem']),
-        'coo_name'         => $findDefaultSigner(['coo', 'chief operating officer']),
+    $defaultRoleNames = [
+        'HRGA'         => $findDefaultSigner(['hrga', 'hr & ga', 'hrd', 'general affair', 'ga']),
+        'PIC'          => $initialRequestBy,
+        'Ops Manager'  => $findDefaultSigner(['manager operational', 'operational manager', 'ops manager', 'ops. mgr', 'ops mgr']),
+        'FEM Manager'  => $findDefaultSigner(['fem. mgr', 'fem mgr', 'fem manager', 'fem']),
+        'COO'          => $findDefaultSigner(['coo', 'chief operating officer']),
+        'Accounting'   => $findDefaultSigner(['accounting', 'finance', 'akuntansi']),
+        'CFO'          => $findDefaultSigner(['cfo', 'chief financial officer']),
+        'CEO'          => $findDefaultSigner(['ceo', 'director', 'direktur']),
     ];
 
-    $approvalChainFields = [
-        ['name' => 'pic_name',         'label' => 'PIC'],
-        ['name' => 'ops_manager_name', 'label' => 'Ops Manager'],
-        ['name' => 'fem_manager_name', 'label' => 'FEM Manager'],
-        ['name' => 'coo_name',         'label' => 'COO'],
-    ];
+    $availableSignatureRoles = array_keys($defaultRoleNames);
+
+    $initialSignatureRows = [];
+    if (is_array(old('custom_signatures'))) {
+        foreach (old('custom_signatures') as $row) {
+            $role = trim((string) ($row['role'] ?? ''));
+            if ($role !== '') {
+                $initialSignatureRows[] = [
+                    'role' => $role,
+                    'name' => trim((string) ($row['name'] ?? '')),
+                ];
+            }
+        }
+    } elseif (method_exists($procurementRequest, 'resolvedSignatures') && !empty($procurementRequest->resolvedSignatures())) {
+        foreach ($procurementRequest->resolvedSignatures() as $row) {
+            $role = trim((string) ($row['role'] ?? ''));
+            if ($role !== '') {
+                $initialSignatureRows[] = [
+                    'role' => $role,
+                    'name' => trim((string) ($row['name'] ?? '')),
+                ];
+            }
+        }
+    } else {
+        $legacyRows = [
+            ['role' => 'PIC',         'name' => trim((string) ($procurementRequest->pic_name ?? ''))],
+            ['role' => 'Ops Manager', 'name' => trim((string) ($procurementRequest->ops_manager_name ?? ''))],
+            ['role' => 'FEM Manager', 'name' => trim((string) ($procurementRequest->fem_manager_name ?? ''))],
+            ['role' => 'COO',         'name' => trim((string) ($procurementRequest->coo_name ?? ''))],
+        ];
+        foreach ($legacyRows as $row) {
+            if ($row['name'] !== '') {
+                $initialSignatureRows[] = $row;
+            }
+        }
+    }
+
+    $initialSignatureJson = old('custom_signatures_json', json_encode($initialSignatureRows, JSON_UNESCAPED_UNICODE));
 @endphp
 
 @section('content')
@@ -323,7 +359,7 @@
 
                 <div>
                     <label for="vendor_suggestion" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Usulan Vendor / Link Referensi (Opsional)</label>
-                    <textarea id="vendor_suggestion" name="vendor_suggestion" rows="3" placeholder="Example: PT XYZ Indonesia, Monotaro, Link Link Shopee, etc."
+                    <textarea id="vendor_suggestion" name="vendor_suggestion" rows="3" placeholder="Example: PT XYZ Indonesia, Monotaro, Link Shopee, etc."
                               class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-y focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('vendor_suggestion', $procurementRequest->vendor_suggestion) }}</textarea>
                 </div>
             </div>
@@ -343,7 +379,6 @@
                 <div id="manualItemContainer" class="space-y-3">
                     @foreach($procurementRequest->items as $index => $item)
                         <div class="item-row grid grid-cols-12 gap-3 items-end p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30">
-                            {{-- HIDDEN INPUTS: Wajib ada agar data dari Consumable tidak hilang saat di-edit --}}
                             <input type="hidden" name="items[{{ $index }}][brand]" value="{{ $item->brand }}">
                             <input type="hidden" name="items[{{ $index }}][type]" value="{{ $item->type }}">
                             <input type="hidden" name="items[{{ $index }}][model]" value="{{ $item->model }}">
@@ -376,7 +411,7 @@
                                     <p class="text-[10px] text-gray-500 mt-1">Current: <a href="{{ Storage::url($item->picture) }}" target="_blank" class="text-blue-500 underline">View</a></p>
                                 @endif
                             </div>
-                            <div class="col-span-12 sm:col-span-12 flex justify-end mt-2 sm:mt-0">
+                            <div class="col-span-12 flex justify-end mt-2 sm:mt-0">
                                 @if($loop->index > 0)
                                     <button type="button" onclick="this.closest('.item-row').remove()" class="text-xs text-rose-500 hover:text-rose-700 font-medium flex items-center gap-1">
                                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
@@ -406,59 +441,65 @@
         </section>
 
         {{-- =========================================================
-             SECTION 4 — APPROVAL CHAIN (MASTER SIGNERS)
+             SECTION 4 — CUSTOM SIGNERS (PILIH SIAPA SAJA YANG IKUT TTD)
         ========================================================== --}}
         <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
-            <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700">
-                <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                    Approval Chain
-                </h2>
-                <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-                    Automatically filled based on Master Signers role. Select another name or type manually if needed.
-                </p>
+            <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                        Signers / TTD (Custom)
+                    </h2>
+                    <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+                        Centang peran yang perlu ikut TTD pada dokumen ini (mis. <strong>HRGA</strong> untuk konsolidasi Consumable).
+                    </p>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="applySignerPreset('consumable')"
+                            class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                        Preset Consumable (HRGA)
+                    </button>
+                    <button type="button" onclick="applySignerPreset('standard')"
+                            class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                        Preset Standar
+                    </button>
+                </div>
             </div>
 
-            <div class="p-5">
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    @foreach ($approvalChainFields as $field)
-                        @php
-                            $fieldName = $field['name'];
-                            $savedVal = trim((string) ($procurementRequest->$fieldName ?? ''));
-                            $resolvedDefault = $savedVal !== '' ? $savedVal : ($defaultApprovalValues[$fieldName] ?? '');
-                            $currentVal = old($fieldName, $resolvedDefault);
-                        @endphp
-                        <div class="space-y-1.5">
-                            <label for="{{ $fieldName }}" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
-                                {{ $field['label'] }}
-                            </label>
-
-                            <select id="{{ $fieldName }}_select"
-                                    onchange="syncApprovalSigner(this, '{{ $fieldName }}')"
-                                    class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
-                                <option value="">— Select Master Signer —</option>
-                                @foreach($signerList as $signer)
-                                    @php
-                                        $signerName = $signer->name ?? '';
-                                        $signerTitle = $signer->position ?? $signer->title ?? $signer->role ?? '';
-                                        $signerLabel = $signerName . ($signerTitle ? ' — ' . $signerTitle : '');
-                                    @endphp
-                                    @if($signerName !== '')
-                                        <option value="{{ $signerName }}" {{ mb_strtolower(trim($currentVal)) === mb_strtolower(trim($signerName)) ? 'selected' : '' }}>
-                                            {{ $signerLabel }}
-                                        </option>
-                                    @endif
-                                @endforeach
-                            </select>
-
-                            <input type="text"
-                                   id="{{ $fieldName }}"
-                                   name="{{ $fieldName }}"
-                                   value="{{ $currentVal }}"
-                                   placeholder="Type {{ $field['label'] }} name..."
-                                   class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
-                        </div>
-                    @endforeach
+            <div class="p-5 space-y-4">
+                <div>
+                    <span class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-2">
+                        Sertakan Penandatangan
+                    </span>
+                    <div class="flex flex-wrap gap-2" id="signerRoleChips">
+                        @foreach ($availableSignatureRoles as $role)
+                            <button type="button"
+                                    data-role="{{ $role }}"
+                                    onclick="toggleSignerRole('{{ $role }}')"
+                                    class="signer-chip inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium transition border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 hover:border-primary-400">
+                                <span class="chip-dot w-2 h-2 rounded-full bg-gray-300 dark:bg-gray-600"></span>
+                                <span>{{ $role }}</span>
+                            </button>
+                        @endforeach
+                    </div>
                 </div>
+
+                <div id="customSignerRows" class="space-y-2.5"></div>
+
+                <div class="flex flex-wrap items-center gap-2 pt-1">
+                    <input type="text" id="customRoleInput"
+                           placeholder="Tambah peran lain (mis. Dept Head, Legal, Warehouse)..."
+                           class="h-9 flex-1 min-w-[220px] rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                    <button type="button" onclick="addCustomRoleRow()"
+                            class="h-9 px-3.5 rounded-md border border-primary-500 text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 text-xs font-semibold transition">
+                        + Tambah Peran
+                    </button>
+                </div>
+
+                <input type="hidden" id="custom_signatures_json" name="custom_signatures_json" value="{{ $initialSignatureJson }}">
+                <input type="hidden" id="pic_name" name="pic_name" value="{{ old('pic_name', $procurementRequest->pic_name) }}">
+                <input type="hidden" id="ops_manager_name" name="ops_manager_name" value="{{ old('ops_manager_name', $procurementRequest->ops_manager_name) }}">
+                <input type="hidden" id="fem_manager_name" name="fem_manager_name" value="{{ old('fem_manager_name', $procurementRequest->fem_manager_name) }}">
+                <input type="hidden" id="coo_name" name="coo_name" value="{{ old('coo_name', $procurementRequest->coo_name) }}">
             </div>
         </section>
 
@@ -490,6 +531,209 @@
 @push('scripts')
 <script>
     let manualItemIndex = {{ $procurementRequest->items->count() }};
+
+    const MASTER_SIGNERS = @json(
+        $signerList->map(fn ($s) => [
+            'name'     => trim((string) ($s->name ?? '')),
+            'position' => trim((string) ($s->position ?? $s->title ?? $s->role ?? '')),
+        ])->filter(fn ($s) => $s['name'] !== '')->values()
+    );
+
+    const DEFAULT_ROLE_NAMES = @json($defaultRoleNames);
+
+    let signerRows = [];
+    try {
+        const parsed = JSON.parse(document.getElementById('custom_signatures_json')?.value || '[]');
+        if (Array.isArray(parsed)) {
+            signerRows = parsed.map((r) => ({
+                role: String(r.role || '').trim(),
+                name: String(r.name || '').trim(),
+            })).filter((r) => r.role !== '');
+        }
+    } catch (_) {
+        signerRows = [];
+    }
+
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function syncSignerStateToInputs() {
+        const jsonEl = document.getElementById('custom_signatures_json');
+        if (jsonEl) {
+            jsonEl.value = JSON.stringify(signerRows);
+        }
+
+        const legacyMap = {
+            'PIC': 'pic_name',
+            'Ops Manager': 'ops_manager_name',
+            'FEM Manager': 'fem_manager_name',
+            'COO': 'coo_name',
+        };
+
+        Object.entries(legacyMap).forEach(([role, inputId]) => {
+            const el = document.getElementById(inputId);
+            if (!el) return;
+            const found = signerRows.find((r) => r.role.toLowerCase() === role.toLowerCase());
+            el.value = found ? found.name : '';
+        });
+
+        const form = jsonEl?.closest('form');
+        if (form) {
+            form.querySelectorAll('input[data-custom-sig-field="1"]').forEach((n) => n.remove());
+            signerRows.forEach((row, idx) => {
+                const rInput = document.createElement('input');
+                rInput.type = 'hidden';
+                rInput.name = `custom_signatures[${idx}][role]`;
+                rInput.value = row.role;
+                rInput.setAttribute('data-custom-sig-field', '1');
+                form.appendChild(rInput);
+
+                const nInput = document.createElement('input');
+                nInput.type = 'hidden';
+                nInput.name = `custom_signatures[${idx}][name]`;
+                nInput.value = row.name;
+                nInput.setAttribute('data-custom-sig-field', '1');
+                form.appendChild(nInput);
+            });
+        }
+    }
+
+    function renderSignerChips() {
+        document.querySelectorAll('#signerRoleChips .signer-chip').forEach((chip) => {
+            const role = chip.getAttribute('data-role') || '';
+            const active = signerRows.some((r) => r.role.toLowerCase() === role.toLowerCase());
+            const dot = chip.querySelector('.chip-dot');
+
+            chip.classList.toggle('border-primary-500', active);
+            chip.classList.toggle('bg-primary-50', active);
+            chip.classList.toggle('text-primary-700', active);
+            chip.classList.toggle('dark:bg-primary-900/30', active);
+            chip.classList.toggle('dark:text-primary-300', active);
+
+            if (dot) {
+                dot.classList.toggle('bg-primary-500', active);
+                dot.classList.toggle('bg-gray-300', !active);
+                dot.classList.toggle('dark:bg-gray-600', !active);
+            }
+        });
+    }
+
+    function renderSignerRows() {
+        const container = document.getElementById('customSignerRows');
+        if (!container) return;
+
+        if (signerRows.length === 0) {
+            container.innerHTML = `
+                <div class="rounded-md border border-dashed border-gray-300 dark:border-gray-600 p-3 text-xs text-gray-500 dark:text-gray-400 text-center">
+                    Belum ada penandatangan dipilih. Klik chip peran di atas atau gunakan tombol preset.
+                </div>
+            `;
+            renderSignerChips();
+            syncSignerStateToInputs();
+            return;
+        }
+
+        container.innerHTML = signerRows.map((row, idx) => {
+            const optionsHtml = MASTER_SIGNERS.map((s) => {
+                const selected = s.name.toLowerCase() === (row.name || '').toLowerCase() ? 'selected' : '';
+                const label = s.position ? `${s.name} — ${s.position}` : s.name;
+                return `<option value="${escapeHtml(s.name)}" ${selected}>${escapeHtml(label)}</option>`;
+            }).join('');
+
+            return `
+                <div class="grid grid-cols-12 gap-2 items-center rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/30 p-2.5">
+                    <div class="col-span-12 sm:col-span-3">
+                        <input type="text"
+                               value="${escapeHtml(row.role)}"
+                               oninput="updateSignerRow(${idx}, 'role', this.value)"
+                               placeholder="Peran / Jabatan"
+                               class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs font-semibold px-2.5">
+                    </div>
+                    <div class="col-span-12 sm:col-span-4">
+                        <select onchange="if (this.value) updateSignerRow(${idx}, 'name', this.value)"
+                                class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5">
+                            <option value="">— Pilih Master Signer —</option>
+                            ${optionsHtml}
+                        </select>
+                    </div>
+                    <div class="col-span-10 sm:col-span-4">
+                        <input type="text"
+                               value="${escapeHtml(row.name)}"
+                               oninput="updateSignerRow(${idx}, 'name', this.value)"
+                               placeholder="Nama penandatangan"
+                               class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3">
+                    </div>
+                    <div class="col-span-2 sm:col-span-1 flex justify-center">
+                        <button type="button" onclick="removeSignerRow(${idx})"
+                                class="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-md transition" title="Hapus">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        renderSignerChips();
+        syncSignerStateToInputs();
+    }
+
+    function toggleSignerRole(role) {
+        const idx = signerRows.findIndex((r) => r.role.toLowerCase() === role.toLowerCase());
+        if (idx >= 0) {
+            signerRows.splice(idx, 1);
+        } else {
+            const reqName = document.getElementById('request_by')?.value || '';
+            const defaultName = role === 'PIC' && reqName ? reqName : (DEFAULT_ROLE_NAMES[role] || '');
+            signerRows.push({ role, name: defaultName });
+        }
+        renderSignerRows();
+    }
+
+    function addCustomRoleRow() {
+        const input = document.getElementById('customRoleInput');
+        if (!input) return;
+        const role = input.value.trim();
+        if (!role) {
+            input.focus();
+            return;
+        }
+        if (!signerRows.some((r) => r.role.toLowerCase() === role.toLowerCase())) {
+            signerRows.push({ role, name: '' });
+        }
+        input.value = '';
+        renderSignerRows();
+    }
+
+    function updateSignerRow(index, field, value) {
+        if (!signerRows[index]) return;
+        signerRows[index][field] = value;
+        syncSignerStateToInputs();
+    }
+
+    function removeSignerRow(index) {
+        signerRows.splice(index, 1);
+        renderSignerRows();
+    }
+
+    function applySignerPreset(preset) {
+        const reqName = document.getElementById('request_by')?.value || '';
+        const roles = preset === 'consumable'
+            ? ['HRGA', 'PIC', 'Ops Manager']
+            : ['PIC', 'Ops Manager', 'FEM Manager', 'COO'];
+
+        signerRows = roles.map((role) => ({
+            role,
+            name: role === 'PIC' && reqName ? reqName : (DEFAULT_ROLE_NAMES[role] || ''),
+        }));
+        renderSignerRows();
+    }
 
     function initRequesterSearchSelect() {
         const wrapper     = document.getElementById('requesterSearchWrapper');
@@ -587,32 +831,6 @@
         toggleClear();
     }
 
-    function syncApprovalSigner(selectEl, targetInputId) {
-        const inputEl = document.getElementById(targetInputId);
-        if (!inputEl) return;
-
-        if (selectEl.value) {
-            inputEl.value = selectEl.value;
-        }
-    }
-
-    function initApprovalSignerSync() {
-        ['pic_name', 'ops_manager_name', 'fem_manager_name', 'coo_name'].forEach((fieldId) => {
-            const inputEl = document.getElementById(fieldId);
-            const selectEl = document.getElementById(`${fieldId}_select`);
-            if (!inputEl || !selectEl) return;
-
-            inputEl.addEventListener('input', function () {
-                const matched = Array.from(selectEl.options).some(
-                    (opt) => opt.value !== '' && opt.value.trim().toLowerCase() === inputEl.value.trim().toLowerCase()
-                );
-                if (!matched) {
-                    selectEl.value = '';
-                }
-            });
-        });
-    }
-
     function addManualItem() {
         const container = document.getElementById('manualItemContainer');
         if (!container) return;
@@ -623,25 +841,25 @@
         newRow.innerHTML = `
             <div class="col-span-12 sm:col-span-4">
                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Requested Item <span class="text-red-500">*</span></label>
-                <input type="text" name="items[\${manualItemIndex}][item_name]" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                <input type="text" name="items[${manualItemIndex}][item_name]" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
             <div class="col-span-12 sm:col-span-3">
                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Match Requirement?</label>
-                <input type="text" name="items[\${manualItemIndex}][item_requirement_note]" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                <input type="text" name="items[${manualItemIndex}][item_requirement_note]" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
             <div class="col-span-4 sm:col-span-1">
                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Qty <span class="text-red-500">*</span></label>
-                <input type="number" min="0.01" step="any" name="items[\${manualItemIndex}][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                <input type="number" min="0.01" step="any" name="items[${manualItemIndex}][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
             <div class="col-span-4 sm:col-span-1">
                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Unit</label>
-                <input type="text" name="items[\${manualItemIndex}][unit]" value="Pcs" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                <input type="text" name="items[${manualItemIndex}][unit]" value="Pcs" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
             <div class="col-span-4 sm:col-span-3">
                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Upload Image</label>
-                <input type="file" name="items[\${manualItemIndex}][picture]" accept="image/*" class="w-full h-9 text-xs text-gray-500 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 dark:file:bg-gray-700 dark:file:text-gray-300">
+                <input type="file" name="items[${manualItemIndex}][picture]" accept="image/*" class="w-full h-9 text-xs text-gray-500 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 dark:file:bg-gray-700 dark:file:text-gray-300">
             </div>
-            <div class="col-span-12 sm:col-span-12 flex justify-end mt-2 sm:mt-0">
+            <div class="col-span-12 flex justify-end mt-2 sm:mt-0">
                 <button type="button" onclick="this.closest('.item-row').remove()" class="text-xs text-rose-500 hover:text-rose-700 font-medium flex items-center gap-1">
                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                     Hapus Item
@@ -657,7 +875,12 @@
 
     document.addEventListener('DOMContentLoaded', function () {
         initRequesterSearchSelect();
-        initApprovalSignerSync();
+        renderSignerRows();
+
+        const form = document.getElementById('custom_signatures_json')?.closest('form');
+        if (form) {
+            form.addEventListener('submit', syncSignerStateToInputs);
+        }
     });
 </script>
 @endpush

@@ -4,9 +4,11 @@
 @section('page-title', 'New Procurement Request')
 
 @php
-    $userList = collect($users ?? []);
+    $userList   = collect($users ?? []);
     $signerList = collect($signers ?? []);
     $isAdminUser = auth()->user()->hasAnyRole(['Super Admin', 'Admin']);
+
+    $isConsumablePrefill = isset($prefill) && !empty($prefill['request_ids']);
 
     $initialRequestBy = old('request_by', $prefill['request_by'] ?? auth()->user()->name);
     $initialRequesterUserId = old(
@@ -34,19 +36,72 @@
         return $matched ? trim((string) ($matched->name ?? '')) : '';
     };
 
-    $defaultApprovalValues = [
-        'pic_name'         => $initialRequestBy,
-        'ops_manager_name' => $findDefaultSigner(['manager operational', 'operational manager', 'ops manager', 'ops. mgr', 'ops mgr']),
-        'fem_manager_name' => $findDefaultSigner(['fem. mgr', 'fem mgr', 'fem manager', 'fem']),
-        'coo_name'         => $findDefaultSigner(['coo', 'chief operating officer']),
+    $defaultRoleNames = [
+        'HRGA'         => $findDefaultSigner(['hrga', 'hr & ga', 'hrd', 'general affair', 'ga']),
+        'PIC'          => $initialRequestBy,
+        'Ops Manager'  => $findDefaultSigner(['manager operational', 'operational manager', 'ops manager', 'ops. mgr', 'ops mgr']),
+        'FEM Manager'  => $findDefaultSigner(['fem. mgr', 'fem mgr', 'fem manager', 'fem']),
+        'COO'          => $findDefaultSigner(['coo', 'chief operating officer']),
+        'Accounting'   => $findDefaultSigner(['accounting', 'finance', 'akuntansi']),
+        'CFO'          => $findDefaultSigner(['cfo', 'chief financial officer']),
+        'CEO'          => $findDefaultSigner(['ceo', 'director', 'direktur']),
     ];
 
-    $approvalChainFields = [
-        ['name' => 'pic_name',         'label' => 'PIC'],
-        ['name' => 'ops_manager_name', 'label' => 'Ops Manager'],
-        ['name' => 'fem_manager_name', 'label' => 'FEM Manager'],
-        ['name' => 'coo_name',         'label' => 'COO'],
-    ];
+    $availableSignatureRoles = array_keys($defaultRoleNames);
+
+    $initialSignatureRows = [];
+    if (is_array(old('custom_signatures'))) {
+        foreach (old('custom_signatures') as $row) {
+            $role = trim((string) ($row['role'] ?? ''));
+            if ($role !== '') {
+                $initialSignatureRows[] = [
+                    'role'    => $role,
+                    'name'    => trim((string) ($row['name'] ?? '')),
+                    'enabled' => array_key_exists('enabled', $row) ? (bool) $row['enabled'] : true,
+                ];
+            }
+        }
+    } elseif (!empty($prefill['custom_signatures']) && is_array($prefill['custom_signatures'])) {
+        foreach ($prefill['custom_signatures'] as $row) {
+            $role = trim((string) ($row['role'] ?? ''));
+            if ($role !== '') {
+                $initialSignatureRows[] = [
+                    'role'    => $role,
+                    'name'    => trim((string) ($row['name'] ?? '')),
+                    'enabled' => true,
+                ];
+            }
+        }
+    } else {
+        $presetRoles = $isConsumablePrefill
+            ? ['HRGA', 'PIC', 'Ops Manager']
+            : ['PIC', 'Ops Manager', 'FEM Manager', 'COO'];
+
+        foreach ($presetRoles as $role) {
+            $prefillKey = match ($role) {
+                'PIC'         => 'pic_name',
+                'Ops Manager' => 'ops_manager_name',
+                'FEM Manager' => 'fem_manager_name',
+                'COO'         => 'coo_name',
+                default       => null,
+            };
+
+            $name = '';
+            if ($prefillKey && !empty($prefill[$prefillKey])) {
+                $name = (string) $prefill[$prefillKey];
+            } else {
+                $name = $defaultRoleNames[$role] ?? '';
+            }
+
+            $initialSignatureRows[] = [
+                'role'    => $role,
+                'name'    => $name,
+                'enabled' => true,
+            ];
+        }
+    }
+
+    $initialSignatureJson = old('custom_signatures_json', json_encode($initialSignatureRows, JSON_UNESCAPED_UNICODE));
 @endphp
 
 @section('content')
@@ -78,7 +133,7 @@
             <div class="text-xs">
                 <p class="font-semibold text-blue-800 dark:text-blue-300">Data loaded automatically</p>
                 <p class="text-blue-700 dark:text-blue-400 mt-0.5">
-                    This form was prefilled from a <strong>Consolidated Consumable Request</strong>. Review the items and details before saving.
+                    This form was prefilled from a <strong>Consolidated Consumable Request</strong>. Review the items, custom signers (including HRGA), and details before saving.
                 </p>
             </div>
         </div>
@@ -343,7 +398,7 @@
                         Usulan Vendor / Link Referensi (Opsional)
                     </label>
                     <textarea id="vendor_suggestion" name="vendor_suggestion" rows="3"
-                              placeholder="Example: PT XYZ Indonesia, Monotaro, Link Link Shopee, etc."
+                              placeholder="Example: PT XYZ Indonesia, Monotaro, Link Shopee, etc."
                               class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-y focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('vendor_suggestion') }}</textarea>
                     <p class="mt-1 text-[11px] text-gray-500">You can suggest a store name or paste a product link you found as a reference for the Admin.</p>
                 </div>
@@ -372,7 +427,6 @@
                     <div class="space-y-2">
                         @foreach($prefill['items'] as $index => $item)
                             <div class="rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/30 p-3">
-                                {{-- HIDDEN INPUTS UNTUK MENYIMPAN DATA DARI CONSUMABLE --}}
                                 <input type="hidden" name="items[{{ $index }}][brand]" value="{{ $item['brand'] ?? '' }}">
                                 <input type="hidden" name="items[{{ $index }}][type]" value="{{ $item['type'] ?? '' }}">
                                 <input type="hidden" name="items[{{ $index }}][model]" value="{{ $item['model'] ?? '' }}">
@@ -450,59 +504,69 @@
         </section>
 
         {{-- =========================================================
-             SECTION 4 — APPROVAL CHAIN (MASTER SIGNERS)
+             SECTION 4 — CUSTOM SIGNERS (PILIH SIAPA SAJA YANG IKUT TTD)
         ========================================================== --}}
         <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
-            <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700">
-                <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                    Approval Chain
-                </h2>
-                <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-                    Automatically filled based on Master Signers role. <strong>Biarkan kosong jika tidak diperlukan.</strong>
-                </p>
+            <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                        Signers / TTD (Custom)
+                    </h2>
+                    <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+                        Centang peran yang perlu ikut TTD pada dokumen ini (mis. <strong>HRGA</strong> untuk konsolidasi Consumable).
+                    </p>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="applySignerPreset('consumable')"
+                            class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                        Preset Consumable (HRGA)
+                    </button>
+                    <button type="button" onclick="applySignerPreset('standard')"
+                            class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                        Preset Standar
+                    </button>
+                </div>
             </div>
 
-            <div class="p-5">
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    @foreach ($approvalChainFields as $field)
-                        @php
-                            $fieldName = $field['name'];
-                            $prefilledVal = $prefill[$fieldName] ?? '';
-                            $resolvedDefault = $prefilledVal !== '' ? $prefilledVal : ($defaultApprovalValues[$fieldName] ?? '');
-                            $currentVal = old($fieldName, $resolvedDefault);
-                        @endphp
-                        <div class="space-y-1.5">
-                            <label for="{{ $fieldName }}" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
-                                {{ $field['label'] }}
-                            </label>
-
-                            <select id="{{ $fieldName }}_select"
-                                    onchange="syncApprovalSigner(this, '{{ $fieldName }}')"
-                                    class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
-                                <option value="">— Select Master Signer —</option>
-                                @foreach($signerList as $signer)
-                                    @php
-                                        $signerName = $signer->name ?? '';
-                                        $signerTitle = $signer->position ?? $signer->title ?? $signer->role ?? '';
-                                        $signerLabel = $signerName . ($signerTitle ? ' — ' . $signerTitle : '');
-                                    @endphp
-                                    @if($signerName !== '')
-                                        <option value="{{ $signerName }}" {{ mb_strtolower(trim($currentVal)) === mb_strtolower(trim($signerName)) ? 'selected' : '' }}>
-                                            {{ $signerLabel }}
-                                        </option>
-                                    @endif
-                                @endforeach
-                            </select>
-
-                            <input type="text"
-                                   id="{{ $fieldName }}"
-                                   name="{{ $fieldName }}"
-                                   value="{{ $currentVal }}"
-                                   placeholder="Kosongkan jika tidak ada"
-                                   class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
-                        </div>
-                    @endforeach
+            <div class="p-5 space-y-4">
+                {{-- Checkbox pilihan peran --}}
+                <div>
+                    <span class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-2">
+                        Sertakan Penandatangan
+                    </span>
+                    <div class="flex flex-wrap gap-2" id="signerRoleChips">
+                        @foreach ($availableSignatureRoles as $role)
+                            <button type="button"
+                                    data-role="{{ $role }}"
+                                    onclick="toggleSignerRole('{{ $role }}')"
+                                    class="signer-chip inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium transition border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 hover:border-primary-400">
+                                <span class="chip-dot w-2 h-2 rounded-full bg-gray-300 dark:bg-gray-600"></span>
+                                <span>{{ $role }}</span>
+                            </button>
+                        @endforeach
+                    </div>
                 </div>
+
+                {{-- Daftar baris TTD aktif --}}
+                <div id="customSignerRows" class="space-y-2.5"></div>
+
+                {{-- Tambah peran custom di luar daftar --}}
+                <div class="flex flex-wrap items-center gap-2 pt-1">
+                    <input type="text" id="customRoleInput"
+                           placeholder="Tambah peran lain (mis. Dept Head, Legal, Warehouse)..."
+                           class="h-9 flex-1 min-w-[220px] rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                    <button type="button" onclick="addCustomRoleRow()"
+                            class="h-9 px-3.5 rounded-md border border-primary-500 text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 text-xs font-semibold transition">
+                        + Tambah Peran
+                    </button>
+                </div>
+
+                {{-- Payload tersembunyi untuk controller --}}
+                <input type="hidden" id="custom_signatures_json" name="custom_signatures_json" value="{{ $initialSignatureJson }}">
+                <input type="hidden" id="pic_name" name="pic_name" value="{{ old('pic_name', $prefill['pic_name'] ?? '') }}">
+                <input type="hidden" id="ops_manager_name" name="ops_manager_name" value="{{ old('ops_manager_name', $prefill['ops_manager_name'] ?? '') }}">
+                <input type="hidden" id="fem_manager_name" name="fem_manager_name" value="{{ old('fem_manager_name', $prefill['fem_manager_name'] ?? '') }}">
+                <input type="hidden" id="coo_name" name="coo_name" value="{{ old('coo_name', $prefill['coo_name'] ?? '') }}">
             </div>
         </section>
 
@@ -526,20 +590,218 @@
 @push('scripts')
 <script>
     let manualItemIndex = 1;
-    let picManuallyEdited = false;
+
+    const MASTER_SIGNERS = @json(
+        $signerList->map(fn ($s) => [
+            'name'     => trim((string) ($s->name ?? '')),
+            'position' => trim((string) ($s->position ?? $s->title ?? $s->role ?? '')),
+        ])->filter(fn ($s) => $s['name'] !== '')->values()
+    );
+
+    const DEFAULT_ROLE_NAMES = @json($defaultRoleNames);
+
+    let signerRows = [];
+    try {
+        const parsed = JSON.parse(document.getElementById('custom_signatures_json')?.value || '[]');
+        if (Array.isArray(parsed)) {
+            signerRows = parsed.map((r) => ({
+                role: String(r.role || '').trim(),
+                name: String(r.name || '').trim(),
+            })).filter((r) => r.role !== '');
+        }
+    } catch (_) {
+        signerRows = [];
+    }
+
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function syncSignerStateToInputs() {
+        const jsonEl = document.getElementById('custom_signatures_json');
+        if (jsonEl) {
+            jsonEl.value = JSON.stringify(signerRows);
+        }
+
+        const legacyMap = {
+            'PIC': 'pic_name',
+            'Ops Manager': 'ops_manager_name',
+            'FEM Manager': 'fem_manager_name',
+            'COO': 'coo_name',
+        };
+
+        Object.entries(legacyMap).forEach(([role, inputId]) => {
+            const el = document.getElementById(inputId);
+            if (!el) return;
+            const found = signerRows.find((r) => r.role.toLowerCase() === role.toLowerCase());
+            el.value = found ? found.name : '';
+        });
+
+        // Hapus hidden input custom_signatures lama jika ada, lalu tulis ulang agar Laravel menerima array juga
+        const form = jsonEl?.closest('form');
+        if (form) {
+            form.querySelectorAll('input[data-custom-sig-field="1"]').forEach((n) => n.remove());
+            signerRows.forEach((row, idx) => {
+                const rInput = document.createElement('input');
+                rInput.type = 'hidden';
+                rInput.name = `custom_signatures[${idx}][role]`;
+                rInput.value = row.role;
+                rInput.setAttribute('data-custom-sig-field', '1');
+                form.appendChild(rInput);
+
+                const nInput = document.createElement('input');
+                nInput.type = 'hidden';
+                nInput.name = `custom_signatures[${idx}][name]`;
+                nInput.value = row.name;
+                nInput.setAttribute('data-custom-sig-field', '1');
+                form.appendChild(nInput);
+            });
+        }
+    }
+
+    function renderSignerChips() {
+        document.querySelectorAll('#signerRoleChips .signer-chip').forEach((chip) => {
+            const role = chip.getAttribute('data-role') || '';
+            const active = signerRows.some((r) => r.role.toLowerCase() === role.toLowerCase());
+            const dot = chip.querySelector('.chip-dot');
+
+            chip.classList.toggle('border-primary-500', active);
+            chip.classList.toggle('bg-primary-50', active);
+            chip.classList.toggle('text-primary-700', active);
+            chip.classList.toggle('dark:bg-primary-900/30', active);
+            chip.classList.toggle('dark:text-primary-300', active);
+
+            if (dot) {
+                dot.classList.toggle('bg-primary-500', active);
+                dot.classList.toggle('bg-gray-300', !active);
+                dot.classList.toggle('dark:bg-gray-600', !active);
+            }
+        });
+    }
+
+    function renderSignerRows() {
+        const container = document.getElementById('customSignerRows');
+        if (!container) return;
+
+        if (signerRows.length === 0) {
+            container.innerHTML = `
+                <div class="rounded-md border border-dashed border-gray-300 dark:border-gray-600 p-3 text-xs text-gray-500 dark:text-gray-400 text-center">
+                    Belum ada penandatangan dipilih. Klik chip peran di atas atau gunakan tombol preset.
+                </div>
+            `;
+            renderSignerChips();
+            syncSignerStateToInputs();
+            return;
+        }
+
+        container.innerHTML = signerRows.map((row, idx) => {
+            const optionsHtml = MASTER_SIGNERS.map((s) => {
+                const selected = s.name.toLowerCase() === (row.name || '').toLowerCase() ? 'selected' : '';
+                const label = s.position ? `${s.name} — ${s.position}` : s.name;
+                return `<option value="${escapeHtml(s.name)}" ${selected}>${escapeHtml(label)}</option>`;
+            }).join('');
+
+            return `
+                <div class="grid grid-cols-12 gap-2 items-center rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/30 p-2.5">
+                    <div class="col-span-12 sm:col-span-3">
+                        <input type="text"
+                               value="${escapeHtml(row.role)}"
+                               oninput="updateSignerRow(${idx}, 'role', this.value)"
+                               placeholder="Peran / Jabatan"
+                               class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs font-semibold px-2.5">
+                    </div>
+                    <div class="col-span-12 sm:col-span-4">
+                        <select onchange="if (this.value) updateSignerRow(${idx}, 'name', this.value)"
+                                class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5">
+                            <option value="">— Pilih Master Signer —</option>
+                            ${optionsHtml}
+                        </select>
+                    </div>
+                    <div class="col-span-10 sm:col-span-4">
+                        <input type="text"
+                               value="${escapeHtml(row.name)}"
+                               oninput="updateSignerRow(${idx}, 'name', this.value)"
+                               placeholder="Nama penandatangan"
+                               class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3">
+                    </div>
+                    <div class="col-span-2 sm:col-span-1 flex justify-center">
+                        <button type="button" onclick="removeSignerRow(${idx})"
+                                class="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-md transition" title="Hapus">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        renderSignerChips();
+        syncSignerStateToInputs();
+    }
+
+    function toggleSignerRole(role) {
+        const idx = signerRows.findIndex((r) => r.role.toLowerCase() === role.toLowerCase());
+        if (idx >= 0) {
+            signerRows.splice(idx, 1);
+        } else {
+            const reqName = document.getElementById('request_by')?.value || '';
+            const defaultName = role === 'PIC' && reqName ? reqName : (DEFAULT_ROLE_NAMES[role] || '');
+            signerRows.push({ role, name: defaultName });
+        }
+        renderSignerRows();
+    }
+
+    function addCustomRoleRow() {
+        const input = document.getElementById('customRoleInput');
+        if (!input) return;
+        const role = input.value.trim();
+        if (!role) {
+            input.focus();
+            return;
+        }
+        if (!signerRows.some((r) => r.role.toLowerCase() === role.toLowerCase())) {
+            signerRows.push({ role, name: '' });
+        }
+        input.value = '';
+        renderSignerRows();
+    }
+
+    function updateSignerRow(index, field, value) {
+        if (!signerRows[index]) return;
+        signerRows[index][field] = value;
+        syncSignerStateToInputs();
+    }
+
+    function removeSignerRow(index) {
+        signerRows.splice(index, 1);
+        renderSignerRows();
+    }
+
+    function applySignerPreset(preset) {
+        const reqName = document.getElementById('request_by')?.value || '';
+        const roles = preset === 'consumable'
+            ? ['HRGA', 'PIC', 'Ops Manager']
+            : ['PIC', 'Ops Manager', 'FEM Manager', 'COO'];
+
+        signerRows = roles.map((role) => ({
+            role,
+            name: role === 'PIC' && reqName ? reqName : (DEFAULT_ROLE_NAMES[role] || ''),
+        }));
+        renderSignerRows();
+    }
 
     function syncPicWithRequester(newName) {
-        if (picManuallyEdited) return;
-        const picInput = document.getElementById('pic_name');
-        const picSelect = document.getElementById('pic_name_select');
-        if (!picInput) return;
-
-        picInput.value = newName;
-        if (picSelect) {
-            const matchedOpt = Array.from(picSelect.options).find(
-                (opt) => opt.value !== '' && opt.value.trim().toLowerCase() === newName.trim().toLowerCase()
-            );
-            picSelect.value = matchedOpt ? matchedOpt.value : '';
+        const picRow = signerRows.find((r) => r.role.toLowerCase() === 'pic');
+        if (picRow && (!picRow.name || picRow.name === DEFAULT_ROLE_NAMES['PIC'])) {
+            picRow.name = newName;
+            renderSignerRows();
+        } else {
+            syncSignerStateToInputs();
         }
     }
 
@@ -642,43 +904,6 @@
         toggleClear();
     }
 
-    function syncApprovalSigner(selectEl, targetInputId) {
-        const inputEl = document.getElementById(targetInputId);
-        if (!inputEl) return;
-
-        if (targetInputId === 'pic_name') {
-            picManuallyEdited = true;
-        }
-
-        if (selectEl.value) {
-            inputEl.value = selectEl.value;
-        } else {
-            // Jika memilih opsi kosong (— Select Master Signer —), kosongkan input
-            inputEl.value = '';
-        }
-    }
-
-    function initApprovalSignerSync() {
-        ['pic_name', 'ops_manager_name', 'fem_manager_name', 'coo_name'].forEach((fieldId) => {
-            const inputEl = document.getElementById(fieldId);
-            const selectEl = document.getElementById(`${fieldId}_select`);
-            if (!inputEl || !selectEl) return;
-
-            inputEl.addEventListener('input', function () {
-                if (fieldId === 'pic_name') {
-                    picManuallyEdited = true;
-                }
-
-                const matched = Array.from(selectEl.options).some(
-                    (opt) => opt.value !== '' && opt.value.trim().toLowerCase() === inputEl.value.trim().toLowerCase()
-                );
-                if (!matched) {
-                    selectEl.value = '';
-                }
-            });
-        });
-    }
-
     function toggleRequiredSpec() {
         const specSection = document.getElementById('requiredSpecSection');
         if (!specSection) return;
@@ -690,11 +915,7 @@
             totalItems = document.querySelectorAll('#manualItemContainer .item-row').length;
         }
 
-        if (totalItems > 1) {
-            specSection.style.display = 'none';
-        } else {
-            specSection.style.display = 'block';
-        }
+        specSection.style.display = totalItems > 1 ? 'none' : 'block';
     }
 
     function addManualItem() {
@@ -733,7 +954,7 @@
         toggleRequiredSpec();
     }
 
-    // ====== REQUIRED SPEC (dropdown label + nilai, bisa tambah baris) ======
+    // ====== REQUIRED SPEC ======
     const SPEC_LABELS = [
         'Brand', 'Type', 'Model', 'Capacity', 'Frequency', 'Material', 'Dimension',
         'Color', 'Power', 'Voltage', 'Current', 'Weight', 'Size', 'Length', 'Width',
@@ -925,9 +1146,17 @@
 
     document.addEventListener('DOMContentLoaded', function () {
         initRequesterSearchSelect();
-        initApprovalSignerSync();
+        renderSignerRows();
         initRequiredSpec();
         toggleRequiredSpec();
+
+        const form = document.getElementById('custom_signatures_json')?.closest('form');
+        if (form) {
+            form.addEventListener('submit', function () {
+                syncSignerStateToInputs();
+                syncRequiredSpec();
+            });
+        }
     });
 </script>
 @endpush

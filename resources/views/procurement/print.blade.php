@@ -69,19 +69,24 @@
     $leftItems  = array_slice($items, 0, $rowCount);
     $rightItems = array_slice($items, $rowCount);
 
-    $rawSignatures = $procurement['signatures'] ?? [
+    // Mendukung array dari 'signatures' atau 'custom_signatures'
+    $rawSignatures = $procurement['signatures'] ?? $procurement['custom_signatures'] ?? [
         ['role' => 'PIC',         'name' => ''],
         ['role' => 'Ops Manager', 'name' => ''],
         ['role' => 'FEM Manager', 'name' => ''],
         ['role' => 'COO',         'name' => ''],
     ];
 
-    // ---> LOGIKA BARU: Filter array untuk membuang tanda tangan yang kosong <---
-    $signatures = array_values(array_filter($rawSignatures, function($sig) {
-        return !empty(trim($sig['name'] ?? ''));
+    if (is_string($rawSignatures)) {
+        $rawSignatures = json_decode($rawSignatures, true) ?? [];
+    }
+
+    // Filter array untuk membuang slot tanda tangan yang namanya dikosongkan
+    $signatures = array_values(array_filter($rawSignatures, function ($sig) {
+        return is_array($sig) && !empty(trim((string) ($sig['name'] ?? '')));
     }));
     
-    // Hitung jumlah TTD yang valid untuk pembagian lebar otomatis
+    // Hitung jumlah TTD yang valid untuk pembagian lebar kotak otomatis
     $sigCount = count($signatures);
     $sigWidth = $sigCount > 0 ? (100 / $sigCount) : 100;
 
@@ -258,12 +263,18 @@
         page-break-inside: avoid;
         position: relative;
         z-index: 1;
-        table-layout: fixed; /* Tambahan agar lebar presisi */
+        table-layout: fixed;
     }
     .sign-table td {
         border: none !important;
         vertical-align: top;
-        padding: 0 6px; /* Padding sebagai jarak antar kotak (gap) */
+        padding: 0 6px;
+    }
+    .sign-table td:first-child {
+        padding-left: 0;
+    }
+    .sign-table td:last-child {
+        padding-right: 0;
     }
     
     .sig-box {
@@ -271,17 +282,18 @@
         background-color: #fff;
     }
     .sig-space {
-        height: 52px;
+        height: 54px;
         text-align: center;
         vertical-align: top;
         font-size: 9.5px;
+        font-weight: bold;
         padding-top: 4px;
     }
     .sig-label {
         border-top: 1px solid #000;
         text-align: center;
         font-size: 9.5px;
-        padding: 4px 0;
+        padding: 4px 2px;
         background-color: #fff;
     }
 
@@ -309,11 +321,10 @@
 </head>
 <body>
 
-{{-- ═══ TAMBAHAN WATERMARK DRAFT ═══ --}}
+{{-- ═══ WATERMARK DRAFT ═══ --}}
 @if(isset($isDraft) && $isDraft)
     <div class="watermark">DRAFT</div>
 @endif
-{{-- ═════════════════════════════════ --}}
 
 <div class="sheet">
     <table class="main-table">
@@ -445,7 +456,6 @@
                             $isLastRow = ($i === $rowCount - 1);
                             $bottomBorder = $isLastRow ? 'border-bottom: none;' : 'border-bottom: 1px solid #000;';
                             
-                            // HANYA AMBIL NAMA BARANG TANPA DETAIL
                             $leftText  = $left ? ($left['item'] ?? $left['item_name'] ?? '') : '';
                             $rightText = $right ? ($right['item'] ?? $right['item_name'] ?? '') : '';
                         @endphp
@@ -487,28 +497,18 @@
         </tr>
     </table>
 
-    {{-- ═══ SIGNATURES (DINAMIS) ═══ --}}
+    {{-- ═══ SIGNATURES (DINAMIS SESUAI PILIHAN) ═══ --}}
     @if($sigCount > 0)
     <table class="sign-table">
         <tr>
             @foreach ($signatures as $sign)
                 @php
-                    $role = is_array($sign) ? ($sign['role'] ?? '') : $sign;
-                    $name = is_array($sign) ? ($sign['name'] ?? '') : '';
-                    $isApproved = is_array($sign) ? ($sign['approved'] ?? false) : false;
+                    $role = trim((string) ($sign['role'] ?? ''));
+                    $name = trim((string) ($sign['name'] ?? ''));
                 @endphp
                 <td style="width: {{ $sigWidth }}%;">
                     <div class="sig-box">
-                        <div class="sig-space" style="position: relative;">
-                            {{ $name }}
-
-                            {{-- TAMPILKAN STEMPEL APPROVED JIKA SUDAH VALIDASI --}}
-                            @if($isApproved)
-                                <div style="margin-top: 6px; font-size: 8.5px; color: #15803d; font-weight: bold; letter-spacing: 0.5px;">
-                                    [ APPROVED ]
-                                </div>
-                            @endif
-                        </div>
+                        <div class="sig-space">{{ $name }}</div>
                         <div class="sig-label">{{ $role }}</div>
                     </div>
                 </td>
