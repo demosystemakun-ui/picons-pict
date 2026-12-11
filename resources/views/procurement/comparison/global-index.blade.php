@@ -246,6 +246,7 @@
                 <input type="text"
                        name="pr1_number"
                        id="fixPr1NumberInput"
+                       value="{{ old('pr1_number') }}"
                        maxlength="100"
                        required
                        placeholder="Contoh: 04/PR/OPS/PICT-XII-2026"
@@ -259,6 +260,7 @@
                 <input type="text"
                        name="final_number"
                        id="fixPr2NumberInput"
+                       value="{{ old('final_number') }}"
                        maxlength="100"
                        required
                        placeholder="Contoh: 05/PR/OPS/PICT-XII-2026"

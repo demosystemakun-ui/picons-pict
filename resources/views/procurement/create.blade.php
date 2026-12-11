@@ -474,7 +474,7 @@
                             </div>
                             <div class="col-span-4 sm:col-span-1">
                                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Qty <span class="text-red-500">*</span></label>
-                                <input type="number" min="1" name="items[0][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                                <input type="number" min="0.01" step="any" name="items[0][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
                             </div>
                             <div class="col-span-4 sm:col-span-1">
                                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Unit</label>
@@ -641,7 +641,6 @@
             el.value = found ? found.name : '';
         });
 
-        // Hapus hidden input custom_signatures lama jika ada, lalu tulis ulang agar Laravel menerima array juga
         const form = jsonEl?.closest('form');
         if (form) {
             form.querySelectorAll('input[data-custom-sig-field="1"]').forEach((n) => n.remove());
@@ -936,7 +935,7 @@
             </div>
             <div class="col-span-4 sm:col-span-1">
                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Qty <span class="text-red-500">*</span></label>
-                <input type="number" min="1" name="items[${manualItemIndex}][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                <input type="number" min="0.01" step="any" name="items[${manualItemIndex}][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
             <div class="col-span-4 sm:col-span-1">
                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Unit</label>
