@@ -124,11 +124,11 @@ Route::middleware(['auth'])->group(function () {
     /* ── API ── */
     Route::get('/api/items/lookup/{barcode}', [ItemLookupController::class, 'byBarcode'])->name('items.lookup');
     Route::get('/api/items/search', function (Request $request) {
-        $q =$request->query('q');
+        $q = $request->query('q');
 
         return \App\Models\Item::with('unit')
             ->where(function ($w) use ($q) {
-                $w->where('item_name', 'like', "\%{$q}%")
+                $w->where('item_name', 'like', "%{$q}%")
                   ->orWhere('item_code', 'like', "%{$q}%");
             })
             ->limit(10)
@@ -162,12 +162,25 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/scan-others',   [VendorComparisonController::class, 'scanOthers'])->name('scan.others');
 
             Route::patch('/{vendor}/select', [VendorComparisonController::class, 'selectVendor'])->name('select');
+            Route::patch('/{vendor}/override-saw', [VendorComparisonController::class, 'overrideSawCandidate'])->name('override-saw');
             Route::delete('/{vendor}', [VendorComparisonController::class, 'destroy'])->name('destroy');
 
             Route::get('/final-pr/create', [VendorComparisonController::class, 'createFinalPr'])->name('final-pr.create');
             Route::post('/final-pr/store', [VendorComparisonController::class, 'storeFinalPr'])->name('final-pr.store');
             Route::post('/final-pr/decision', [VendorComparisonController::class, 'decideFinalPr'])->name('final-pr.decision');
             Route::patch('/update-final-number', [VendorComparisonController::class, 'updateFinalNumber'])->name('update-final-number');
+
+            // Set No. Fix PR 1 & PR 2 sekaligus (atomic, 1 request)
+            Route::patch('/fix-numbers', [VendorComparisonController::class, 'setFixNumbers'])
+                ->name('fix-numbers')
+                ->middleware('role:Super Admin|Admin');
+
+            // CATATAN: comparison/index.blade.php juga memanggil route berikut yang BELUM ada
+            // di web.php maupun controller yang dikirim:
+            //   procurement.approve-all-final-signatures
+            //   procurement.approve-final-format
+            //   procurement.validate-final-signature
+            // Tambahkan setelah method-nya dibuat, atau halaman comparison akan error RouteNotFound.
         });
 
         Route::get('/{procurementRequest}/pdf-final',    [ProcurementRequestController::class, 'pdfFinal'])->name('pdf.final');
@@ -233,7 +246,7 @@ if (app()->environment('local', 'staging')) {
     Route::get('/tes-wa', function () {
         try {
             $wa = new \App\Services\WhatsAppService();
-            $sukses =$wa->send('6283894100924', 'Tes PAMASESA ' . now()->format('d-m-Y H:i:s'));
+            $sukses = $wa->send('6283894100924', 'Tes PAMASESA ' . now()->format('d-m-Y H:i:s'));
             return $sukses ? 'Pesan terkirim.' : 'Gagal kirim, cek storage/logs/laravel.log.';
         } catch (\Throwable $e) {
             return 'Error: ' . $e->getMessage();

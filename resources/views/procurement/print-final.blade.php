@@ -26,6 +26,7 @@
         padding: 0;
     }
 
+    /* ── Toolbar (layar saja) ── */
     .toolbar {
         position: sticky;
         top: 0;
@@ -58,48 +59,74 @@
     .btn-close { background: #374151; color: #f3f4f6; }
     .btn-close:hover { background: #4b5563; }
 
+    /* ── Wrapper & halaman ── */
     .page-wrapper {
         max-width: 210mm;
         margin: 18px auto 32px auto;
-        background: #fff;
-        padding: 10mm 12mm;
-        box-shadow: 0 4px 20px rgba(0,0,0,0.12);
-        position: relative;
+        padding: 0;
     }
 
+    .sheet {
+        position: relative;
+        background: #fff;
+        padding: 10mm 12mm;
+        min-height: 260mm;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.12);
+        overflow: hidden;
+    }
+    .sheet + .sheet { margin-top: 24px; }
+
+    /* Watermark: absolut di dalam tiap halaman, di BELAKANG konten */
     .watermark {
-        position: fixed;
+        position: absolute;
         top: 50%;
         left: 50%;
         transform: translate(-50%, -50%) rotate(-45deg);
         font-size: 120px;
         font-weight: bold;
         color: rgba(180, 180, 180, 0.32);
-        z-index: 9999;
+        z-index: 0;
         text-align: center;
         white-space: nowrap;
         pointer-events: none;
         letter-spacing: 10px;
     }
+    .sheet > *:not(.watermark) { position: relative; z-index: 1; }
+
+    /* Penanda approve (global: dipakai halaman 1 & 2) */
+    .sig-ok {
+        margin-top: .5em;
+        font-size: .92em;
+        color: #15803d;
+        font-weight: bold;
+        letter-spacing: .05em;
+    }
 
     @media print {
-        body { background: #fff; margin: 0; padding: 0; }
+        html, body { background: #fff; margin: 0; padding: 0; }
         .no-print { display: none !important; }
-        .page-wrapper {
-            max-width: 100%;
-            width: 100%;
-            margin: 0;
+
+        .page-wrapper { max-width: none; width: 100%; margin: 0; padding: 0; }
+
+        .sheet {
             padding: 0;
             box-shadow: none;
+            min-height: 265mm;   /* < tinggi area cetak A4 (277mm) agar tidak memicu halaman kosong */
+            overflow: visible;
+        }
+        .sheet + .sheet {
+            margin-top: 0;
+            break-before: page;
+            page-break-before: always;
+        }
+
+        tr, .pr1-sig-table, .sign-table, .att-grid-row {
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
     }
 
-    /* HALAMAN 1: PR 1 */
-    .pr1-page-section {
-        page-break-after: always;
-        break-after: page;
-        margin-bottom: 24px;
-    }
+    /* ═══ HALAMAN 1: PR 1 ═══ */
     .pr1-table {
         width: 100%;
         border-collapse: collapse;
@@ -132,18 +159,15 @@
         width: 100%;
         border-collapse: collapse;
         margin-top: 14px;
-        page-break-inside: avoid;
-        break-inside: avoid;
     }
     .pr1-sig-table td {
         border: 1px solid #000;
         text-align: center;
         padding: 6px;
-        width: 33.3333%;
     }
     .pr1-sig-space { height: 56px; vertical-align: top !important; }
 
-    /* HALAMAN 2: PR 2 (FINAL PR) */
+    /* ═══ HALAMAN 2: PR 2 (FINAL PR) ═══ */
     .fpr table { width: 100%; border-collapse: collapse; }
     .fpr .main-table { table-layout: fixed; border: 1.5px solid #000; }
     .fpr .main-table td { border: 1px solid #000; padding: .42em .7em; vertical-align: middle; word-wrap: break-word; }
@@ -173,22 +197,15 @@
 
     .fpr .sig-space { height: 4.8em; text-align: center; vertical-align: top !important; padding-top: .45em !important; }
     .fpr .sig-label { text-align: right; font-weight: bold; }
-    .fpr .sig-ok { margin-top: .65em; font-size: .92em; color: #15803d; font-weight: bold; letter-spacing: .05em; }
+    .fpr .sig-ok { margin-top: .65em; }
 
-    .fpr .sign-table { margin-top: 1.2em; page-break-inside: avoid; break-inside: avoid; }
+    .fpr .sign-table { margin-top: 1.2em; }
     .fpr .sign-table td { border: none; padding: 0; vertical-align: top; }
     .fpr .sign-table td.sig-box-body { height: 4.8em; text-align: center; padding: .45em; border: 1px solid #000; }
     .fpr .sign-table td.sig-box-role { border: 1px solid #000; text-align: center; padding: .35em 0; }
 
-    /* HALAMAN 3: PRICE COMPARISON */
-    .price-comparison-section {
-        page-break-before: always;
-        break-before: page;
-        margin-top: 24px;
-        padding-top: 12px;
-        width: 100%;
-        color: #000;
-    }
+    /* ═══ HALAMAN 3: PRICE COMPARISON ═══ */
+    .price-comparison-section { color: #000; }
     .pc-title {
         text-align: center;
         font-size: 14px;
@@ -208,20 +225,12 @@
     .pc-summary-label { font-weight: bold; text-align: left; vertical-align: middle; line-height: 1.3; }
     .pc-summary-val { font-weight: bold; }
 
-    /* HALAMAN 4+: LAMPIRAN */
-    .attachment-section {
-        page-break-before: always;
-        break-before: page;
-        margin-top: 24px;
-        padding-top: 12px;
-        width: 100%;
-    }
+    /* ═══ HALAMAN 4+: LAMPIRAN ═══ */
     .att-header-table { width: 100%; border-collapse: collapse; border-bottom: 1.5px solid #111827; margin-bottom: 12px; }
     .att-header-table td { border: none; padding: 0 0 8px 0; vertical-align: top; }
     .att-doc-title { margin: 0 0 4px 0; font-size: 14px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.3px; color: #111827; }
     .att-doc-meta { font-size: 10.5px; color: #374151; line-height: 1.4; }
     .att-grid-table { width: 100%; border-collapse: separate; border-spacing: 12px 12px; margin: -12px; table-layout: fixed; }
-    .att-grid-row { page-break-inside: avoid; break-inside: avoid; }
     .att-cell { width: 50%; vertical-align: top; border: 1px solid #d1d5db; border-radius: 6px; padding: 8px 10px; background: #ffffff; }
     .att-cell.is-saw-selected { border: 1.5px solid #059669; background: #f0fdf4; }
     .att-cell-empty { width: 50%; border: none; }
@@ -237,8 +246,11 @@
 <div class="toolbar no-print">
     <div class="toolbar-info">
         <strong>Procurement Request Form (Final)</strong> — {{ $procurement['no'] ?? '-' }}
-        @if(!empty($isDraft))
-            <span style="margin-left:8px; background:#f59e0b; color:#111827; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">DRAFT</span>
+        @if(!empty($isDraft1))
+            <span style="margin-left:8px; background:#f59e0b; color:#111827; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">PR 1 DRAFT</span>
+        @endif
+        @if(!empty($isDraft2))
+            <span style="margin-left:6px; background:#f59e0b; color:#111827; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">PR 2 DRAFT</span>
         @endif
     </div>
     <div class="toolbar-actions">
@@ -246,10 +258,6 @@
         <button type="button" class="btn btn-close" onclick="window.close()">Tutup</button>
     </div>
 </div>
-
-@if(!empty($isDraft))
-    <div class="watermark">DRAFT</div>
-@endif
 
 <div class="page-wrapper">
 @php
@@ -525,11 +533,14 @@
     $evidenceRowsList = $evidenceRowsCol->all();
     $hasEvidence      = count($evidenceRowsList) > 0;
     $attachmentCount  = $attachments->count();
+    $evidencePages    = array_chunk($evidenceRowsList, 3); // 3 baris x 2 kolom = 6 gambar / halaman
 @endphp
 
 {{-- ═══ HALAMAN 1: PR 1 (INITIAL PURCHASE REQUEST) ═══ --}}
 @if(!empty($pr1) && is_array($pr1))
-    <div class="pr1-page-section">
+    <div class="sheet">
+        @if(!empty($isDraft1))<div class="watermark">DRAFT</div>@endif
+
         <table class="pr1-table">
             <tr>
                 <td colspan="4" class="pr1-title">Procurement Request Form (Initial / PR 1)</td>
@@ -566,19 +577,20 @@
                 <tr>
                     <td style="text-align:center;">{{ $idx + 1 }}</td>
                     <td colspan="2">{{ $piName }}</td>
-                    <td style="text-align:center;">{{ $piQty }} {{ $piUnit }}</td>
+                    <td style="text-align:center;">{{ rtrim(rtrim(number_format((float) $piQty, 2, '.', ''), '0'), '.') }} {{ $piUnit }}</td>
                 </tr>
             @empty
                 <tr><td colspan="4" style="text-align:center;">-</td></tr>
             @endforelse
         </table>
 
-        @php $pr1Sigs = $pr1['signatures'] ?? array_slice($topSignatures, 0, 3); @endphp
+        @php $pr1Sigs = array_values($pr1['signatures'] ?? array_slice($topSignatures, 0, 3)); @endphp
         @if(!empty($pr1Sigs))
-            <table class="pr1-sig-table">
+            @php $pr1SigW = 100 / max(count($pr1Sigs), 1); @endphp
+            <table class="pr1-sig-table" style="table-layout:fixed;">
                 <tr>
                     @foreach($pr1Sigs as $sig)
-                        <td class="pr1-sig-space">
+                        <td class="pr1-sig-space" style="width: {{ $pr1SigW }}%;">
                             {{ $sig['name'] ?? '' }}
                             @if(!empty($sig['approved']))
                                 <div class="sig-ok">[ APPROVED ]</div>
@@ -597,7 +609,9 @@
 @endif
 
 {{-- ═══ HALAMAN 2: PR 2 (FINAL PR) ═══ --}}
-<div class="fpr">
+<div class="sheet fpr">
+    @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
+
     <table class="main-table">
         <colgroup>
             @for($i = 0; $i < 12; $i++)
@@ -770,111 +784,123 @@
             <td></td>
         </tr>
     </table>
+</div>
 
-    {{-- ═══ HALAMAN 3: PRICE COMPARISON ═══ --}}
-    @if($showPriceComparison)
-        <div class="price-comparison-section">
-            <h2 class="pc-title">PRICE COMPARISON</h2>
+{{-- ═══ HALAMAN 3: PRICE COMPARISON ═══ --}}
+@if($showPriceComparison)
+    <div class="sheet price-comparison-section">
+        @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
 
-            <table class="pc-table">
-                <thead>
-                    <tr>
-                        <th style="width: 38%;">Items</th>
-                        <th style="width: 14%;">QTY</th>
-                        @foreach($comparisonVendorsList as $cv)
-                            <th colspan="2">{{ $cv['name'] }}</th>
-                        @endforeach
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach($prItemsList as $idx => $item)
-                        @php
-                            $itemName = is_array($item) ? ($item['item_name'] ?? $item['name'] ?? '-') : ($item->item_name ?? $item->name ?? '-');
-                            $qtyVal   = is_array($item) ? ($item['quantity'] ?? $item['qty'] ?? '') : ($item->quantity ?? $item->qty ?? '');
-                            $unitVal  = is_array($item) ? ($item['unit_name'] ?? $item['unit'] ?? '') : ($item->unit->name ?? $item->unit ?? '');
-                            $qtyText  = trim($qtyVal . ' ' . $unitVal);
-                        @endphp
-                        <tr>
-                            <td class="pc-item-col">{{ $idx + 1 }}. {{ $itemName }}</td>
-                            <td class="pc-qty-col">{{ $qtyText !== '' ? $qtyText : '-' }}</td>
-                            @foreach($comparisonVendorsList as $vIdx => $cv)
-                                @php $itemPrice = $mappedVendorPrices[$vIdx][$idx] ?? null; @endphp
-                                <td class="pc-price-rp">Rp</td>
-                                <td class="pc-price-val">
-                                    {{ ($itemPrice !== null && $itemPrice > 0) ? $money($itemPrice) : '-' }}
-                                </td>
-                            @endforeach
-                        </tr>
-                    @endforeach
+        <h2 class="pc-title">PRICE COMPARISON</h2>
 
-                    <tr>
-                        <td rowspan="4" class="pc-empty-corner"></td>
-                        <td class="pc-summary-label">Total</td>
-                        @foreach($vendorSummariesList as $sum)
-                            <td class="pc-price-rp pc-summary-val">Rp</td>
-                            <td class="pc-price-val pc-summary-val">
-                                {{ $sum['total_barang'] > 0 ? $money($sum['total_barang']) : '-' }}
-                            </td>
-                        @endforeach
-                    </tr>
-                    <tr>
-                        <td class="pc-summary-label">Delivery Fee, Admin Fee,<br>Diskon Fee</td>
-                        @foreach($vendorSummariesList as $sum)
-                            <td class="pc-price-rp pc-summary-val">Rp</td>
-                            <td class="pc-price-val pc-summary-val">
-                                {{ $sum['extra_fee'] != 0 ? $money($sum['extra_fee']) : '-' }}
-                            </td>
-                        @endforeach
-                    </tr>
-                    <tr>
-                        <td class="pc-summary-label">PPN</td>
-                        @foreach($vendorSummariesList as $sum)
-                            <td class="pc-price-rp pc-summary-val">Rp</td>
-                            <td class="pc-price-val pc-summary-val">
-                                {{ $sum['ppn'] > 0 ? $money($sum['ppn']) : '-' }}
-                            </td>
-                        @endforeach
-                    </tr>
-                    <tr>
-                        <td class="pc-summary-label">Sub Total</td>
-                        @foreach($vendorSummariesList as $sum)
-                            <td class="pc-price-rp pc-summary-val">Rp</td>
-                            <td class="pc-price-val pc-summary-val">
-                                {{ $sum['sub_total'] > 0 ? $money($sum['sub_total']) : '-' }}
-                            </td>
-                        @endforeach
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-    @endif
-
-    {{-- ═══ HALAMAN 4+: LAMPIRAN BUKTI SCREENSHOT ═══ --}}
-    @if($hasEvidence)
-        <div class="attachment-section">
-            <table class="att-header-table">
+        <table class="pc-table">
+            <thead>
                 <tr>
-                    <td>
-                        <div class="att-doc-title">LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR</div>
-                        <div class="att-doc-meta">
-                            <div><strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp; <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }}</div>
-                            @if($winner)
-                                <div>
-                                    <strong>Vendor Terpilih:</strong> {{ $vName($winner) }}
-                                    (Rp {{ $money($winner['total_price'] ?? 0) }})
-                                </div>
-                            @endif
-                        </div>
-                    </td>
-                    <td class="att-doc-meta" style="text-align: right;">
-                        <div><strong>Jumlah Lampiran:</strong> {{ $attachmentCount }} gambar</div>
-                        <div><strong>Tanggal Cetak:</strong> {{ now()->format('d/m/Y H:i') }}</div>
-                    </td>
+                    <th style="width: 38%;">Items</th>
+                    <th style="width: 14%;">QTY</th>
+                    @foreach($comparisonVendorsList as $cv)
+                        <th colspan="2">{{ $cv['name'] }}</th>
+                    @endforeach
                 </tr>
-            </table>
+            </thead>
+            <tbody>
+                @foreach($prItemsList as $idx => $item)
+                    @php
+                        $itemName = is_array($item) ? ($item['item_name'] ?? $item['name'] ?? '-') : ($item->item_name ?? $item->name ?? '-');
+                        $qtyVal   = is_array($item) ? ($item['quantity'] ?? $item['qty'] ?? '') : ($item->quantity ?? $item->qty ?? '');
+                        $unitVal  = is_array($item) ? ($item['unit_name'] ?? $item['unit'] ?? '') : ($item->unit->name ?? $item->unit ?? '');
+                        $qtyText  = trim($qtyVal . ' ' . $unitVal);
+                    @endphp
+                    <tr>
+                        <td class="pc-item-col">{{ $idx + 1 }}. {{ $itemName }}</td>
+                        <td class="pc-qty-col">{{ $qtyText !== '' ? $qtyText : '-' }}</td>
+                        @foreach($comparisonVendorsList as $vIdx => $cv)
+                            @php $itemPrice = $mappedVendorPrices[$vIdx][$idx] ?? null; @endphp
+                            <td class="pc-price-rp">Rp</td>
+                            <td class="pc-price-val">
+                                {{ ($itemPrice !== null && $itemPrice > 0) ? $money($itemPrice) : '-' }}
+                            </td>
+                        @endforeach
+                    </tr>
+                @endforeach
+
+                <tr>
+                    <td rowspan="4" class="pc-empty-corner"></td>
+                    <td class="pc-summary-label">Total</td>
+                    @foreach($vendorSummariesList as $sum)
+                        <td class="pc-price-rp pc-summary-val">Rp</td>
+                        <td class="pc-price-val pc-summary-val">
+                            {{ $sum['total_barang'] > 0 ? $money($sum['total_barang']) : '-' }}
+                        </td>
+                    @endforeach
+                </tr>
+                <tr>
+                    <td class="pc-summary-label">Delivery Fee, Admin Fee,<br>Diskon Fee</td>
+                    @foreach($vendorSummariesList as $sum)
+                        <td class="pc-price-rp pc-summary-val">Rp</td>
+                        <td class="pc-price-val pc-summary-val">
+                            {{ $sum['extra_fee'] != 0 ? $money($sum['extra_fee']) : '-' }}
+                        </td>
+                    @endforeach
+                </tr>
+                <tr>
+                    <td class="pc-summary-label">PPN</td>
+                    @foreach($vendorSummariesList as $sum)
+                        <td class="pc-price-rp pc-summary-val">Rp</td>
+                        <td class="pc-price-val pc-summary-val">
+                            {{ $sum['ppn'] > 0 ? $money($sum['ppn']) : '-' }}
+                        </td>
+                    @endforeach
+                </tr>
+                <tr>
+                    <td class="pc-summary-label">Sub Total</td>
+                    @foreach($vendorSummariesList as $sum)
+                        <td class="pc-price-rp pc-summary-val">Rp</td>
+                        <td class="pc-price-val pc-summary-val">
+                            {{ $sum['sub_total'] > 0 ? $money($sum['sub_total']) : '-' }}
+                        </td>
+                    @endforeach
+                </tr>
+            </tbody>
+        </table>
+    </div>
+@endif
+
+{{-- ═══ HALAMAN 4+: LAMPIRAN BUKTI SCREENSHOT (6 gambar / halaman) ═══ --}}
+@if($hasEvidence)
+    @foreach($evidencePages as $pageIdx => $pageRows)
+        <div class="sheet attachment-section">
+            @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
+
+            @if($pageIdx === 0)
+                <table class="att-header-table">
+                    <tr>
+                        <td>
+                            <div class="att-doc-title">LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR</div>
+                            <div class="att-doc-meta">
+                                <div><strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp; <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }}</div>
+                                @if($winner)
+                                    <div>
+                                        <strong>Vendor Terpilih:</strong> {{ $vName($winner) }}
+                                        (Rp {{ $money($winner['total_price'] ?? 0) }})
+                                    </div>
+                                @endif
+                            </div>
+                        </td>
+                        <td class="att-doc-meta" style="text-align: right;">
+                            <div><strong>Jumlah Lampiran:</strong> {{ $attachmentCount }} gambar</div>
+                            <div><strong>Tanggal Cetak:</strong> {{ now()->format('d/m/Y H:i') }}</div>
+                        </td>
+                    </tr>
+                </table>
+            @else
+                <div class="att-doc-meta" style="margin-bottom:10px; border-bottom:1px solid #9ca3af; padding-bottom:6px;">
+                    <strong>LAMPIRAN BUKTI (lanjutan)</strong> — {{ $p['no'] ?? '-' }} — halaman {{ $pageIdx + 1 }}/{{ count($evidencePages) }}
+                </div>
+            @endif
 
             <table class="att-grid-table">
-                @foreach($evidenceRowsList as $row)
+                @foreach($pageRows as $row)
                     <tr class="att-grid-row">
                         @foreach(['left', 'right'] as $side)
                             @php
@@ -915,8 +941,8 @@
                 @endforeach
             </table>
         </div>
-    @endif
-</div>
+    @endforeach
+@endif
 </div>
 
 </body>

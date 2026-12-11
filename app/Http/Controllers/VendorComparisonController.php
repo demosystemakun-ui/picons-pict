@@ -9,6 +9,7 @@ use App\Models\ProcurementRequest;
 use App\Models\ProcurementVendor;
 use App\Models\User;
 use App\Services\GeminiVisionService;
+use Illuminate\Validation\ValidationException;
 use App\Services\WhatsAppService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -424,6 +425,9 @@ class VendorComparisonController extends Controller
             'request_by'           => 'required|string|max:255',
             'division'             => 'required|string|max:255',
             'prepared_by'          => 'required|string|max:255',
+            'ops_mgr_name'         => 'nullable|string|max:255',
+            'fem_mgr_name'         => 'nullable|string|max:255',
+            'coo_name'             => 'nullable|string|max:255',
             'accounting_mgr_name'  => 'nullable|string|max:255',
             'cfo_name'             => 'nullable|string|max:255',
             'ceo_name'             => 'nullable|string|max:255',
@@ -436,13 +440,8 @@ class VendorComparisonController extends Controller
 
         DB::beginTransaction();
         try {
-            $procurement->update([
-                'description'  => $validated['final_description'],
-                'request_by'   => $validated['request_by'],
-                'division'     => $validated['division'],
-                'prepared_by'  => $validated['prepared_by'],
-                'review_notes' => null,
-            ]);
+            // PR 1 TIDAK ditimpa oleh data PR 2 (description/request_by/division/prepared_by tetap milik PR 1).
+            $procurement->update(['review_notes' => null]);
 
             ProcurementComparison::where('procurement_request_id', $procurement->id)
                 ->update(['is_selected' => 0]);
@@ -472,9 +471,16 @@ class VendorComparisonController extends Controller
 
             $finalData->fill([
                 'request_date'         => $validated['request_date'],
+                'request_by'           => $validated['request_by'],
+                'division'             => $validated['division'],
+                'prepared_by'          => $validated['prepared_by'],
+                'final_description'    => $validated['final_description'],
                 'total_price'          => $procurement->winnerVendor->total_price,
                 'budget_type'          => $validated['budget_type'],
                 'reason_choose_vendor' => $validated['reason_choose_vendor'],
+                'ops_mgr_name'         => $validated['ops_mgr_name'] ?? null,
+                'fem_mgr_name'         => $validated['fem_mgr_name'] ?? null,
+                'coo_name'             => $validated['coo_name'] ?? null,
                 'accounting_mgr_name'  => $validated['accounting_mgr_name'] ?? null,
                 'cfo_name'             => $validated['cfo_name'] ?? null,
                 'ceo_name'             => $validated['ceo_name'] ?? null,
@@ -518,9 +524,14 @@ class VendorComparisonController extends Controller
 
             DB::commit();
 
+            $isDraft = $this->isDraftNumber($finalData->final_number);
+
             return redirect()
-                ->route('procurement.comparisons.index', ['procurement' => $procurement->id])
-                ->with('success', 'PR 2 / Final PR berhasil disimpan (' . $finalData->final_number . ') dan siap dicetak.');
+                ->route('procurement.comparisons.global')
+                ->with('success', $isDraft
+                    ? "Draft PR 2 tersimpan: {$finalData->final_number}. Admin dapat mengisi nomor resmi lewat tombol “Set No. Fix PR”."
+                    : "PR 2 tersimpan ({$finalData->final_number}) dan siap dicetak.")
+                ->with('highlight_procurement_id', $procurement->id);
         } catch (Throwable $e) {
             DB::rollBack();
             Log::error('Store Final PR Error: ' . $e->getMessage());
@@ -623,6 +634,67 @@ class VendorComparisonController extends Controller
         }
 
         return back()->with('success', 'Nomor Final PR berhasil diperbarui menjadi ' . $fullNumber);
+    }
+
+    public function setFixNumbers(Request $request, ProcurementRequest $procurement)
+    {
+        abort_unless(auth()->user()?->hasAnyRole(['Super Admin', 'Admin']), 403, 'Hanya Admin yang dapat mengisi nomor fix.');
+
+        $data = $request->validate([
+            'pr1_number'   => ['required', 'string', 'max:100', 'not_regex:/^\s*DRAFT-/i', 'different:final_number'],
+            'final_number' => ['required', 'string', 'max:100', 'not_regex:/^\s*DRAFT-/i'],
+        ], [
+            'pr1_number.not_regex'   => 'Nomor resmi PR 1 tidak boleh berawalan DRAFT-.',
+            'final_number.not_regex' => 'Nomor resmi PR 2 tidak boleh berawalan DRAFT-.',
+            'pr1_number.different'   => 'Nomor PR 1 dan PR 2 tidak boleh sama.',
+        ]);
+
+        $pr1 = trim($data['pr1_number']);
+        $pr2 = trim($data['final_number']);
+
+        try {
+            DB::transaction(function () use ($procurement, $pr1, $pr2) {
+                $p   = ProcurementRequest::whereKey($procurement->id)->lockForUpdate()->firstOrFail();
+                $cmp = $this->findFinalComparison($p);
+
+                if (!$cmp) {
+                    throw new \RuntimeException('Final PR (PR 2) belum dibuat. Simpan draft Final PR terlebih dahulu.');
+                }
+
+                $used = fn (string $no) =>
+                    ProcurementRequest::where('no', $no)->where('id', '!=', $p->id)->exists()
+                    || ProcurementComparison::where('final_number', $no)->where('id', '!=', $cmp->id)->exists();
+
+                $errors = [];
+                if ($used($pr1)) $errors['pr1_number']   = 'Nomor PR 1 sudah digunakan.';
+                if ($used($pr2)) $errors['final_number'] = 'Nomor PR 2 sudah digunakan.';
+                if ($errors) {
+                    throw ValidationException::withMessages($errors);
+                }
+
+                // Sama seperti ProcurementRequestController@updateNumber: approved + nomor resmi => ready_to_print
+                $p->update([
+                    'no'     => $pr1,
+                    'status' => $p->status === 'approved' ? 'ready_to_print' : $p->status,
+                ]);
+
+                ProcurementComparison::where('procurement_request_id', $p->id)
+                    ->where('id', '!=', $cmp->id)
+                    ->update(['is_selected' => 0]);
+
+                $cmp->update([
+                    'final_number' => $pr2,
+                    'is_selected'  => 1,
+                    'status'       => $cmp->status === 'draft' ? 'ready_to_print' : $cmp->status,
+                ]);
+            });
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()
+            ->with('success', "Nomor fix tersimpan: PR 1 = {$pr1} · PR 2 = {$pr2}")
+            ->with('highlight_procurement_id', $procurement->id);
     }
 
     public function scanShopee(Request $request, ProcurementRequest $procurement)

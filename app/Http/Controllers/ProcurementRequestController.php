@@ -640,7 +640,19 @@ class ProcurementRequestController extends Controller
         $path = $att['file_path'] ?? $att['path'] ?? $att['image_path'] ?? $att['url'] ?? null;
         if (!$path) return null;
         if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) return $path;
-        return Storage::disk('r2')->url(ltrim($path, '/'));
+
+        // Hormati disk tempat file disimpan (r2 / public), fallback ke r2.
+        $diskName = (string) ($att['disk'] ?? '') ?: 'r2';
+        try {
+            return Storage::disk($diskName)->url(ltrim($path, '/'));
+        } catch (Throwable $e) {
+            Log::warning("Gagal membuat URL lampiran (disk {$diskName}): " . $e->getMessage());
+            try {
+                return Storage::disk('r2')->url(ltrim($path, '/'));
+            } catch (Throwable $e2) {
+                return null;
+            }
+        }
     }
 
     private function resolveAttachmentDataUri(array $att): ?string
@@ -648,9 +660,11 @@ class ProcurementRequestController extends Controller
         $path = $att['file_path'] ?? $att['path'] ?? $att['image_path'] ?? $att['url'] ?? null;
         if (!$path) return null;
 
+        $diskName = (string) ($att['disk'] ?? '') ?: 'r2';
+
         try {
             if (!str_starts_with($path, 'http://') && !str_starts_with($path, 'https://')) {
-                $disk = Storage::disk('r2');
+                $disk = Storage::disk($diskName);
                 if ($disk->exists($path)) {
                     $binary = $disk->get($path);
                     $mime   = $disk->mimeType($path) ?: 'image/jpeg';
@@ -666,13 +680,17 @@ class ProcurementRequestController extends Controller
                 }
             }
         } catch (Throwable $e) {
-            Log::warning('Gagal memuat gambar lampiran dari R2: ' . $e->getMessage());
+            Log::warning('Gagal memuat gambar lampiran: ' . $e->getMessage());
         }
 
         return null;
     }
 
-    private function buildFinalPrViewData(ProcurementRequest $procurementRequest): array
+    /**
+     * @param bool $embedImages true = sertakan data URI base64 (untuk PDF/DomPDF);
+     *                          false = cukup URL publik (untuk halaman cetak browser, jauh lebih ringan).
+     */
+    private function buildFinalPrViewData(ProcurementRequest $procurementRequest, bool $embedImages = true): array
     {
         $procurement = $this->mapToPrintData($procurementRequest);
         $procurementRequest->load('items', 'vendors.items', 'winnerVendor.items', 'finalComparison', 'attachments.vendor');
@@ -770,24 +788,35 @@ class ProcurementRequestController extends Controller
             ])->toArray(),
         ] : null;
 
-        $procurement['attachments'] = $procurementRequest->attachments->map(function ($att) {
+        $procurement['attachments'] = $procurementRequest->attachments->map(function ($att) use ($embedImages) {
             $arr = $att->toArray();
-            $arr['data_uri']  = $this->resolveAttachmentDataUri($arr);
             $arr['image_url'] = $this->resolveAttachmentPublicUrl($arr);
+            $arr['data_uri']  = ($embedImages || empty($arr['image_url'])) ? $this->resolveAttachmentDataUri($arr) : null;
             return $arr;
         })->toArray();
 
         $procurement['reason_choose_vendor'] = $this->generateReasonText($procurementRequest);
 
-        $procurement['signatures'] = collect($procurementRequest->resolvedSignatures())
-            ->map(fn ($row) => ['role' => $row['role'], 'name' => $row['name'], 'approved' => false])
-            ->all();
+        // 3 slot ATAS (urutan tetap): Ops. MGR -> FEM. MGR -> COO
+        $procurement['signatures'] = [
+            ['role' => 'Ops. MGR', 'name' => $final?->ops_mgr_name ?: ($procurementRequest->ops_manager_name ?? ''), 'approved' => false],
+            ['role' => 'FEM. MGR', 'name' => $final?->fem_mgr_name ?: ($procurementRequest->fem_manager_name ?? ''), 'approved' => false],
+            ['role' => 'COO',      'name' => $final?->coo_name      ?: ($procurementRequest->coo_name ?? ''),         'approved' => false],
+        ];
 
-        $procurement['bottom_signatures'] = collect([
-            ['role' => 'Accounting MGR', 'name' => $final?->accounting_mgr_name, 'approved' => false],
-            ['role' => 'CFO',            'name' => $final?->cfo_name,            'approved' => false],
-            ['role' => 'CEO',            'name' => $final?->ceo_name,            'approved' => false],
-        ])->filter(fn ($row) => trim((string) ($row['name'] ?? '')) !== '')->values()->all();
+        // 3 slot BAWAH (urutan tetap): Accounting MGR -> CFO -> CEO. Tidak difilter agar posisi tidak bergeser.
+        $procurement['bottom_signatures'] = [
+            ['role' => 'Accounting MGR', 'name' => $final?->accounting_mgr_name ?? '', 'approved' => false],
+            ['role' => 'CFO',            'name' => $final?->cfo_name ?? '',            'approved' => false],
+            ['role' => 'CEO',            'name' => $final?->ceo_name ?? '',            'approved' => false],
+        ];
+
+        foreach ([
+            'is_final_ops_approved', 'is_final_fem_approved', 'is_final_coo_approved',
+            'is_accounting_approved', 'is_cfo_approved', 'is_ceo_approved',
+        ] as $flag) {
+            $procurement[$flag] = (bool) ($procurementRequest->{$flag} ?? false);
+        }
 
         return $procurement;
     }
@@ -798,11 +827,33 @@ class ProcurementRequestController extends Controller
             abort(403, 'Unauthorized action.');
         }
 
-        $procurement = $this->buildFinalPrViewData($procurementRequest);
-        $final = $this->resolveFinalComparisonRecord($procurementRequest);
-        $isDraft = $this->isDraftNumber($final?->final_number);
+        $procurementRequest->loadMissing('items');
 
-        return view('procurement.print-final', compact('procurement', 'isDraft'));
+        $procurement = $this->buildFinalPrViewData($procurementRequest, false);
+        $final       = $this->resolveFinalComparisonRecord($procurementRequest);
+
+        $isDraft1 = $this->isDraftNumber($procurementRequest->no);
+        $isDraft2 = $this->isDraftNumber($final?->final_number);
+        $isDraft  = $isDraft1 || $isDraft2;
+
+        // Data Halaman 1 (PR 1)
+        $pr1Raw = $this->mapToPrintData($procurementRequest);
+        $pr1 = [
+            'no'          => $pr1Raw['no'],
+            'date'        => optional($procurementRequest->date)->format('d F Y'),
+            'division'    => $procurementRequest->division,
+            'request_by'  => $procurementRequest->request_by,
+            'prepared_by' => $procurementRequest->prepared_by,
+            'description' => $procurementRequest->description,
+            'items'       => $procurementRequest->items->map(fn ($i) => [
+                'item_name' => $i->item_name,
+                'quantity'  => $i->quantity,
+                'unit'      => $i->unit,
+            ])->all(),
+            'signatures'  => $pr1Raw['signatures'],
+        ];
+
+        return view('procurement.print-final', compact('procurement', 'pr1', 'isDraft', 'isDraft1', 'isDraft2'));
     }
 
     public function pdf(ProcurementRequest $procurementRequest)
@@ -838,7 +889,7 @@ class ProcurementRequestController extends Controller
             abort(403, 'Unauthorized action.');
         }
 
-        $procurement = $this->buildFinalPrViewData($procurementRequest);
+        $procurement = $this->buildFinalPrViewData($procurementRequest, true);
         $final = $this->resolveFinalComparisonRecord($procurementRequest);
         $isDraft = $this->isDraftNumber($final?->final_number);
 
