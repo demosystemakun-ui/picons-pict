@@ -232,7 +232,7 @@
     </section>
 
     {{-- ═══ FORM FINAL PR ═══ --}}
-    <form id="finalPrForm" action="{{ route('procurement.comparisons.final-pr.store', $procurement) }}" method="POST" class="space-y-6">
+    <form id="finalPrForm" action="{{ route('procurement.comparisons.final-pr.store', $procurement) }}" method="POST" enctype="multipart/form-data" class="space-y-6">
         @csrf
 
         <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-visible">
@@ -463,6 +463,66 @@
                         @endforeach
                     </div>
                 </div>
+
+                {{-- CUSTOM TTD / SIGNATURE PER APPROVER --}}
+                <div class="pt-4 border-t border-gray-100 dark:border-gray-700 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 class="text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wide">
+                                Custom TTD / Signature (Opsional)
+                            </h3>
+                            <p class="text-[11px] text-gray-500 dark:text-gray-400">
+                                Upload file gambar TTD atau gambar langsung di canvas (dikirim sebagai base64 PNG)
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        @foreach([
+                            ['key' => 'ops_mgr',        'label' => 'Ops. Manager'],
+                            ['key' => 'fem_mgr',        'label' => 'FEM. Manager'],
+                            ['key' => 'coo',            'label' => 'COO'],
+                            ['key' => 'accounting_mgr', 'label' => 'Accounting Manager'],
+                            ['key' => 'cfo',            'label' => 'CFO'],
+                            ['key' => 'ceo',            'label' => 'CEO'],
+                        ] as $sig)
+                            @php
+                                $sigKey = $sig['key'];
+                                $sigField = $sigKey . '_signature';
+                                $existingSig = old($sigField, $existingFinal?->{$sigField} ?? ($procurement->{$sigField} ?? ''));
+                            @endphp
+                            <div class="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/30 p-3 space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-xs font-semibold text-gray-700 dark:text-gray-200">{{ $sig['label'] }}</span>
+                                    <div class="flex items-center gap-1.5">
+                                        <label class="cursor-pointer rounded bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-2 py-0.5 text-[11px] font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50">
+                                            Upload
+                                            <input type="file"
+                                                   accept=".png,.jpg,.jpeg,.webp"
+                                                   class="hidden"
+                                                   onchange="uploadSignatureFile('{{ $sigKey }}', this)">
+                                        </label>
+                                        <button type="button"
+                                                onclick="clearSignature('{{ $sigKey }}')"
+                                                class="rounded bg-rose-50 dark:bg-rose-900/30 border border-rose-200 dark:border-rose-800 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100">
+                                            Clear
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <canvas id="sigCanvas_{{ $sigKey }}"
+                                        width="320"
+                                        height="110"
+                                        class="w-full h-24 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 bg-white touch-none cursor-crosshair"></canvas>
+
+                                <input type="hidden"
+                                       name="{{ $sigField }}"
+                                       id="sigInput_{{ $sigKey }}"
+                                       value="{{ $existingSig }}">
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
             </div>
         </section>
 
@@ -664,12 +724,20 @@
                         <div class="sm:col-span-3"><dt class="text-gray-500">Reason Choose Vendor</dt><dd id="previewReason" class="text-gray-700 dark:text-gray-300 italic">-</dd></div>
                     </dl>
                     <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs bg-gray-50 dark:bg-gray-800/70 rounded-lg p-3 border border-gray-200 dark:border-gray-700">
-                        <div><span class="text-gray-500 block">Ops. Mgr</span><span id="previewSigner_ops_mgr_name" class="font-medium">-</span></div>
-                        <div><span class="text-gray-500 block">FEM. Mgr</span><span id="previewSigner_fem_mgr_name" class="font-medium">-</span></div>
-                        <div><span class="text-gray-500 block">COO</span><span id="previewSigner_coo_name" class="font-medium">-</span></div>
-                        <div><span class="text-gray-500 block">Accounting Mgr</span><span id="previewSigner_accounting_mgr_name" class="font-medium">-</span></div>
-                        <div><span class="text-gray-500 block">CFO</span><span id="previewSigner_cfo_name" class="font-medium">-</span></div>
-                        <div><span class="text-gray-500 block">CEO</span><span id="previewSigner_ceo_name" class="font-medium">-</span></div>
+                        @foreach([
+                            ['key' => 'ops_mgr',        'label' => 'Ops. Mgr'],
+                            ['key' => 'fem_mgr',        'label' => 'FEM. Mgr'],
+                            ['key' => 'coo',            'label' => 'COO'],
+                            ['key' => 'accounting_mgr', 'label' => 'Accounting Mgr'],
+                            ['key' => 'cfo',            'label' => 'CFO'],
+                            ['key' => 'ceo',            'label' => 'CEO'],
+                        ] as $pSig)
+                            <div class="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-2 space-y-1">
+                                <span class="text-gray-500 block text-[11px]">{{ $pSig['label'] }}</span>
+                                <span id="previewSigner_{{ $pSig['key'] }}_name" class="font-medium text-gray-900 dark:text-white block">-</span>
+                                <img id="previewSigImg_{{ $pSig['key'] }}" src="" alt="TTD {{ $pSig['label'] }}" class="hidden h-10 w-auto object-contain border-t border-gray-100 dark:border-gray-800 pt-1">
+                            </div>
+                        @endforeach
                     </div>
                     <div class="flex items-center justify-end gap-6 text-xs pt-2 border-t border-gray-200 dark:border-gray-700">
                         <span class="text-gray-500">Subtotal: <strong class="text-gray-900 dark:text-white">Rp {{ number_format((float) ($winner?->subtotal ?? 0), 0, ',', '.') }}</strong></span>
@@ -869,6 +937,111 @@
         }
     });
 
+    (function initCustomSignatures() {
+        const keys = ['ops_mgr', 'fem_mgr', 'coo', 'accounting_mgr', 'cfo', 'ceo'];
+
+        function drawDataUrlToCanvas(key, dataUrl) {
+            const canvas = document.getElementById(`sigCanvas_${key}`);
+            if (!canvas || !dataUrl) return;
+            const ctx = canvas.getContext('2d');
+            const img = new Image();
+            img.onload = () => {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            };
+            img.src = dataUrl;
+        }
+
+        keys.forEach((key) => {
+            const canvas = document.getElementById(`sigCanvas_${key}`);
+            const hidden = document.getElementById(`sigInput_${key}`);
+            if (!canvas || !hidden) return;
+
+            const ctx = canvas.getContext('2d');
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 2.2;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            if (hidden.value) {
+                drawDataUrlToCanvas(key, hidden.value);
+            }
+
+            let drawing = false;
+            let lastX = 0;
+            let lastY = 0;
+
+            function getPos(e) {
+                const rect = canvas.getBoundingClientRect();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                return {
+                    x: ((clientX - rect.left) / rect.width) * canvas.width,
+                    y: ((clientY - rect.top) / rect.height) * canvas.height,
+                };
+            }
+
+            function startDraw(e) {
+                e.preventDefault();
+                drawing = true;
+                const pos = getPos(e);
+                lastX = pos.x;
+                lastY = pos.y;
+            }
+
+            function moveDraw(e) {
+                if (!drawing) return;
+                e.preventDefault();
+                const pos = getPos(e);
+                ctx.beginPath();
+                ctx.moveTo(lastX, lastY);
+                ctx.lineTo(pos.x, pos.y);
+                ctx.stroke();
+                lastX = pos.x;
+                lastY = pos.y;
+                hidden.value = canvas.toDataURL('image/png');
+            }
+
+            function endDraw() {
+                if (!drawing) return;
+                drawing = false;
+                hidden.value = canvas.toDataURL('image/png');
+            }
+
+            canvas.addEventListener('mousedown', startDraw);
+            canvas.addEventListener('mousemove', moveDraw);
+            window.addEventListener('mouseup', endDraw);
+
+            canvas.addEventListener('touchstart', startDraw, { passive: false });
+            canvas.addEventListener('touchmove', moveDraw, { passive: false });
+            window.addEventListener('touchend', endDraw);
+        });
+
+        window.uploadSignatureFile = function (key, inputEl) {
+            const file = inputEl?.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const dataUrl = ev.target?.result;
+                if (!dataUrl) return;
+                const hidden = document.getElementById(`sigInput_${key}`);
+                if (hidden) hidden.value = dataUrl;
+                drawDataUrlToCanvas(key, dataUrl);
+            };
+            reader.readAsDataURL(file);
+        };
+
+        window.clearSignature = function (key) {
+            const canvas = document.getElementById(`sigCanvas_${key}`);
+            const hidden = document.getElementById(`sigInput_${key}`);
+            if (canvas) {
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
+            if (hidden) hidden.value = '';
+        };
+    })();
+
     function syncFinalNumberFromPrefix() {
         const prefixInput = document.getElementById('final_number_prefix');
         const fullInput   = document.getElementById('final_number_full');
@@ -930,8 +1103,28 @@
         setText('previewDescription', val('final_description'));
         setText('previewReason', val('reason_choose_vendor', 'Otomatis oleh sistem'));
 
-        ['ops_mgr_name', 'fem_mgr_name', 'coo_name', 'accounting_mgr_name', 'cfo_name', 'ceo_name'].forEach(field => {
-            setText(`previewSigner_${field}`, val(field));
+        const sigMap = [
+            ['ops_mgr', 'ops_mgr_name'],
+            ['fem_mgr', 'fem_mgr_name'],
+            ['coo', 'coo_name'],
+            ['accounting_mgr', 'accounting_mgr_name'],
+            ['cfo', 'cfo_name'],
+            ['ceo', 'ceo_name'],
+        ];
+
+        sigMap.forEach(([key, nameField]) => {
+            setText(`previewSigner_${key}_name`, val(nameField));
+            const sigData = (document.getElementById(`sigInput_${key}`)?.value || '').trim();
+            const imgEl = document.getElementById(`previewSigImg_${key}`);
+            if (imgEl) {
+                if (sigData) {
+                    imgEl.src = sigData;
+                    imgEl.classList.remove('hidden');
+                } else {
+                    imgEl.removeAttribute('src');
+                    imgEl.classList.add('hidden');
+                }
+            }
         });
     }
 
@@ -1148,5 +1341,3 @@
     });
 </script>
 @endpush
-
-<!-- dajhdjhdau -->
