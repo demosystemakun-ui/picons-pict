@@ -39,6 +39,15 @@
         ?? ($existingFinalNo ?: ($suggestedFinalNumber ?? ('01/PR/' . preg_replace('/^[0-9]+\/PR\//', '', $procurement->no))));
     $defaultPrefix = substr((string) $defaultFinalNumber, 0, 2);
     $suffixPart = preg_replace('/^[0-9]+\/PR\//', '', (string) $defaultFinalNumber);
+
+    $attachmentsList = $procurement->attachments ?? collect();
+    $initialPrItems = ($procurement->items && $procurement->items->count() > 0)
+        ? $procurement->items
+        : collect([(object) [
+            'item_name' => $procurement->item_name ?? $procurement->description,
+            'quantity'  => $procurement->quantity ?? 1,
+            'unit'      => $procurement->unit ?? 'Pcs',
+        ]]);
 @endphp
 
 <div class="max-w-5xl mx-auto space-y-6 pb-12">
@@ -130,16 +139,16 @@
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <button type="button" onclick="triggerAiScan('{{ route('procurement.comparisons.scan', $procurement) }}')"
-                            class="w-full rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition">
+                    <button type="button" onclick="triggerAiScan(this, '{{ route('procurement.comparisons.scan', $procurement) }}')"
+                            class="w-full rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition disabled:opacity-60">
                         Scan Shopee (Merge)
                     </button>
-                    <button type="button" onclick="triggerAiScan('{{ route('procurement.comparisons.scan.monotaro', $procurement) }}')"
-                            class="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition">
+                    <button type="button" onclick="triggerAiScan(this, '{{ route('procurement.comparisons.scan.monotaro', $procurement) }}')"
+                            class="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition disabled:opacity-60">
                         Scan Monotaro
                     </button>
-                    <button type="button" onclick="triggerAiScan('{{ route('procurement.comparisons.scan.others', $procurement) }}')"
-                            class="w-full rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition">
+                    <button type="button" onclick="triggerAiScan(this, '{{ route('procurement.comparisons.scan.others', $procurement) }}')"
+                            class="w-full rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition disabled:opacity-60">
                         Scan Other Marketplaces
                     </button>
                 </div>
@@ -327,7 +336,9 @@
                                        maxlength="2"
                                        class="w-14 text-center border-none bg-transparent text-gray-900 dark:text-white text-sm px-2 py-2 font-mono focus:ring-0 focus:outline-none"
                                        oninput="syncFinalNumberFromPrefix()">
-                                <span class="text-sm font-mono text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800 px-2.5 py-2 border-l border-gray-200 dark:border-gray-700 truncate" id="final_number_suffix">/PR/{{ $suffixPart }}</span>
+                                <span class="text-sm font-mono text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800 px-2.5 py-2 border-l border-gray-200 dark:border-gray-700 truncate"
+                                      id="final_number_suffix"
+                                      data-suffix="/PR/{{ $suffixPart }}">/PR/{{ $suffixPart }}</span>
                             </div>
 
                             <input type="text"
@@ -554,27 +565,154 @@
     </form>
 </div>
 
-{{-- SAVE FINAL PR DRAFT CONFIRMATION MODAL --}}
+{{-- SAVE FINAL PR DRAFT PREVIEW MODAL (HAL 1: PR 1 · HAL 2: PR 2 · HAL 3: LAMPIRAN) --}}
 <div id="saveFinalPrModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
     <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeSaveFinalPrModal()"></div>
     <div class="relative z-10 flex items-center justify-center min-h-full p-4">
-        <div class="bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-5 shadow-2xl border border-gray-200 dark:border-gray-700">
-            <div class="flex items-start gap-3 mb-4">
-                <div class="flex h-9 w-9 items-center justify-center rounded-full shrink-0 bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400">
-                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
+        <div class="bg-white dark:bg-gray-800 rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
+            {{-- Modal Header --}}
+            <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3 bg-gray-50 dark:bg-gray-900/50">
+                <div>
+                    <h3 class="text-base font-bold text-gray-900 dark:text-white">Preview Paket Dokumen Sebelum Save Draft</h3>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">Susunan cetak: Halaman 1 (PR 1) → Halaman 2 (PR 2 / Draft) → Halaman 3 (Lampiran)</p>
                 </div>
-                <div class="min-w-0">
-                    <h3 class="text-base font-bold text-gray-900 dark:text-white">Simpan Draft Final PR</h3>
-                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                        Data Final PR akan disimpan sebagai draft untuk divalidasi formatnya terlebih dahulu (tidak langsung ke PO).
-                    </p>
+                <div class="inline-flex rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-1 text-xs">
+                    <button type="button" data-preview-tab="pr1" onclick="switchPreviewTab('pr1')"
+                            class="preview-tab-btn px-3 py-1.5 rounded-md font-semibold bg-indigo-600 text-white transition">
+                        Hal 1 · PR 1
+                    </button>
+                    <button type="button" data-preview-tab="pr2" onclick="switchPreviewTab('pr2')"
+                            class="preview-tab-btn px-3 py-1.5 rounded-md font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition">
+                        Hal 2 · PR 2
+                    </button>
+                    <button type="button" data-preview-tab="lampiran" onclick="switchPreviewTab('lampiran')"
+                            class="preview-tab-btn px-3 py-1.5 rounded-md font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition">
+                        Hal 3 · Lampiran ({{ $attachmentsList->count() }})
+                    </button>
                 </div>
             </div>
-            <div class="flex justify-end gap-2 pt-2">
-                <button type="button" onclick="closeSaveFinalPrModal()" class="px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">Cancel</button>
-                <button type="button" onclick="submitFinalPrForm()" class="px-3 py-1.5 text-sm font-medium rounded-md text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition">Simpan Draft</button>
+
+            {{-- Modal Body --}}
+            <div class="p-6 overflow-y-auto space-y-4 text-sm">
+                {{-- HALAMAN 1: PR 1 --}}
+                <div id="previewPane_pr1" class="preview-pane rounded-xl border border-gray-200 dark:border-gray-700 p-5 space-y-4 bg-white dark:bg-gray-900/30">
+                    <div class="flex items-center justify-between border-b border-gray-200 dark:border-gray-700 pb-3">
+                        <div>
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Halaman 1 — PR 1 (Initial Purchase Request)</span>
+                            <h4 class="text-lg font-bold font-mono text-gray-900 dark:text-white mt-0.5">{{ $procurement->no }}</h4>
+                        </div>
+                        <span class="rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                            Status: {{ strtoupper((string) $procurement->status) }}
+                        </span>
+                    </div>
+                    <dl class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div><dt class="text-gray-500">Divisi</dt><dd class="font-semibold text-gray-900 dark:text-white">{{ $procurement->division ?: '-' }}</dd></div>
+                        <div><dt class="text-gray-500">Tanggal PR 1</dt><dd class="font-semibold text-gray-900 dark:text-white">{{ $procurement->created_at?->format('d/m/Y') ?? '-' }}</dd></div>
+                        <div class="sm:col-span-2"><dt class="text-gray-500">Deskripsi</dt><dd class="font-semibold text-gray-900 dark:text-white">{{ $procurement->description ?: '-' }}</dd></div>
+                    </dl>
+                    <div class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
+                        <table class="w-full text-left text-xs">
+                            <thead class="bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
+                                <tr>
+                                    <th class="px-3 py-2">No</th>
+                                    <th class="px-3 py-2">Barang Awal</th>
+                                    <th class="px-3 py-2 text-center">Qty</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                                @foreach($initialPrItems as $idx => $pi)
+                                    <tr>
+                                        <td class="px-3 py-2">{{ $idx + 1 }}</td>
+                                        <td class="px-3 py-2 font-medium">{{ $pi->item_name ?? '-' }}</td>
+                                        <td class="px-3 py-2 text-center">{{ $pi->quantity ?? 1 }} {{ $pi->unit ?? '' }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                {{-- HALAMAN 2: PR 2 (FINAL PR / DRAFT) --}}
+                <div id="previewPane_pr2" class="preview-pane hidden rounded-xl border border-gray-200 dark:border-gray-700 p-5 space-y-4 bg-white dark:bg-gray-900/30">
+                    <div class="flex items-center justify-between border-b border-gray-200 dark:border-gray-700 pb-3">
+                        <div>
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-teal-600 dark:text-teal-400">Halaman 2 — PR 2 (Final Purchase Request Draft)</span>
+                            <h4 id="previewFinalNumber" class="text-lg font-bold font-mono text-gray-900 dark:text-white mt-0.5">-</h4>
+                        </div>
+                        <span class="rounded-full bg-amber-100 dark:bg-amber-900/40 px-3 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                            DRAFT (Menunggu Validasi Format)
+                        </span>
+                    </div>
+                    <dl class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                        <div><dt class="text-gray-500">Tanggal</dt><dd id="previewDate" class="font-semibold text-gray-900 dark:text-white">-</dd></div>
+                        <div><dt class="text-gray-500">Budget Type</dt><dd id="previewBudgetType" class="font-semibold text-gray-900 dark:text-white">-</dd></div>
+                        <div><dt class="text-gray-500">Vendor Pemenang</dt><dd class="font-semibold text-emerald-700 dark:text-emerald-400">{{ $winner?->vendor_name ?? '-' }}</dd></div>
+                        <div><dt class="text-gray-500">Request By</dt><dd id="previewRequestBy" class="font-semibold text-gray-900 dark:text-white">-</dd></div>
+                        <div><dt class="text-gray-500">Prepared By</dt><dd id="previewPreparedBy" class="font-semibold text-gray-900 dark:text-white">-</dd></div>
+                        <div><dt class="text-gray-500">Divisi</dt><dd id="previewDivision" class="font-semibold text-gray-900 dark:text-white">-</dd></div>
+                        <div class="sm:col-span-3"><dt class="text-gray-500">Final Description</dt><dd id="previewDescription" class="font-semibold text-gray-900 dark:text-white">-</dd></div>
+                        <div class="sm:col-span-3"><dt class="text-gray-500">Reason Choose Vendor</dt><dd id="previewReason" class="text-gray-700 dark:text-gray-300 italic">-</dd></div>
+                    </dl>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs bg-gray-50 dark:bg-gray-800/70 rounded-lg p-3 border border-gray-200 dark:border-gray-700">
+                        <div><span class="text-gray-500 block">Ops. Mgr</span><span id="previewSigner_ops_mgr_name" class="font-medium">-</span></div>
+                        <div><span class="text-gray-500 block">FEM. Mgr</span><span id="previewSigner_fem_mgr_name" class="font-medium">-</span></div>
+                        <div><span class="text-gray-500 block">COO</span><span id="previewSigner_coo_name" class="font-medium">-</span></div>
+                        <div><span class="text-gray-500 block">Accounting Mgr</span><span id="previewSigner_accounting_mgr_name" class="font-medium">-</span></div>
+                        <div><span class="text-gray-500 block">CFO</span><span id="previewSigner_cfo_name" class="font-medium">-</span></div>
+                        <div><span class="text-gray-500 block">CEO</span><span id="previewSigner_ceo_name" class="font-medium">-</span></div>
+                    </div>
+                    <div class="flex items-center justify-end gap-6 text-xs pt-2 border-t border-gray-200 dark:border-gray-700">
+                        <span class="text-gray-500">Subtotal: <strong class="text-gray-900 dark:text-white">Rp {{ number_format((float) ($winner?->subtotal ?? 0), 0, ',', '.') }}</strong></span>
+                        <span class="text-gray-500">PPN: <strong class="text-gray-900 dark:text-white">Rp {{ number_format((float) ($winner?->tax_ppn ?? 0), 0, ',', '.') }}</strong></span>
+                        <span class="text-emerald-700 dark:text-emerald-400 font-bold text-sm">Total: Rp {{ number_format((float) ($winner?->total_price ?? 0), 0, ',', '.') }}</span>
+                    </div>
+                </div>
+
+                {{-- HALAMAN 3: LAMPIRAN --}}
+                <div id="previewPane_lampiran" class="preview-pane hidden rounded-xl border border-gray-200 dark:border-gray-700 p-5 space-y-3 bg-white dark:bg-gray-900/30">
+                    <div class="border-b border-gray-200 dark:border-gray-700 pb-2">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Halaman 3+ — Lampiran Bukti Vendor</span>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Screenshot nota/checkout &amp; halaman produk yang terlampir pada PR ini.</p>
+                    </div>
+                    @if($attachmentsList->count() > 0)
+                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                            @foreach($attachmentsList as $att)
+                                @php
+                                    $attUrl = !empty($att->file_path)
+                                        ? (\Illuminate\Support\Str::startsWith($att->file_path, ['http://', 'https://']) ? $att->file_path : asset('storage/' . ltrim($att->file_path, '/')))
+                                        : null;
+                                @endphp
+                                <div class="rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden bg-gray-50 dark:bg-gray-800">
+                                    @if($attUrl)
+                                        <img src="{{ $attUrl }}" alt="{{ $att->attachment_type ?? 'Lampiran' }}" class="w-full h-32 object-cover">
+                                    @endif
+                                    <div class="px-2.5 py-1.5 text-[11px] font-medium text-gray-700 dark:text-gray-300 truncate">
+                                        {{ strtoupper((string) ($att->attachment_type ?? 'evidence')) }}
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    @else
+                        <p class="text-xs text-gray-500 dark:text-gray-400 italic py-6 text-center">
+                            Belum ada lampiran tersimpan di PR ini. Anda tetap bisa mencetak lampiran melalui halaman <strong>Cetak Bukti Gambar</strong>.
+                        </p>
+                    @endif
+                </div>
+            </div>
+
+            {{-- Modal Footer --}}
+            <div class="px-6 py-4 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 flex flex-wrap items-center justify-between gap-3">
+                <span class="text-xs text-gray-500 dark:text-gray-400">
+                    Disimpan sebagai draft — tidak langsung membuat PO.
+                </span>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="closeSaveFinalPrModal()" class="px-3.5 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                        Kembali Edit
+                    </button>
+                    <button type="button" id="confirmSaveDraftBtn" onclick="submitFinalPrForm(this)" class="px-4 py-2 text-sm font-semibold rounded-lg text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition disabled:opacity-60">
+                        Konfirmasi &amp; Simpan Draft
+                    </button>
+                </div>
             </div>
         </div>
     </div>
@@ -722,12 +860,11 @@
 
         if (!prefixInput || !fullInput || !suffixEl) return;
 
-        let prefix = prefixInput.value.replace(/\D/g, '');
-        if (prefix.length > 2) prefix = prefix.slice(0, 2);
+        const prefix = prefixInput.value.replace(/\D/g, '').slice(0, 2);
         prefixInput.value = prefix;
 
-        const suffixText = suffixEl.innerText.trim();
-        fullInput.value = prefix + suffixText;
+        const suffixText = (suffixEl.dataset.suffix || suffixEl.textContent || '').trim();
+        fullInput.value = prefix ? `${prefix}${suffixText}` : suffixText;
     }
 
     function syncPrefixFromFinalNumber() {
@@ -741,9 +878,52 @@
         }
     }
 
+    function switchPreviewTab(tab) {
+        document.querySelectorAll('.preview-pane').forEach(p => p.classList.add('hidden'));
+        document.getElementById(`previewPane_${tab}`)?.classList.remove('hidden');
+
+        document.querySelectorAll('.preview-tab-btn').forEach(btn => {
+            const active = btn.dataset.previewTab === tab;
+            btn.className = active
+                ? 'preview-tab-btn px-3 py-1.5 rounded-md font-semibold bg-indigo-600 text-white transition'
+                : 'preview-tab-btn px-3 py-1.5 rounded-md font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition';
+        });
+    }
+
+    function populateSaveFinalPrPreview() {
+        const form = document.getElementById('finalPrForm');
+        if (!form) return;
+
+        const val = (name, fallback = '-') => {
+            const el = form.elements[name];
+            const v = el ? String(el.value || '').trim() : '';
+            return v || fallback;
+        };
+
+        const setText = (id, text) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = text;
+        };
+
+        setText('previewFinalNumber', val('final_number'));
+        setText('previewDate', val('request_date'));
+        setText('previewBudgetType', val('budget_type'));
+        setText('previewRequestBy', val('request_by'));
+        setText('previewPreparedBy', val('prepared_by'));
+        setText('previewDivision', val('division'));
+        setText('previewDescription', val('final_description'));
+        setText('previewReason', val('reason_choose_vendor', 'Otomatis oleh sistem'));
+
+        ['ops_mgr_name', 'fem_mgr_name', 'coo_name', 'accounting_mgr_name', 'cfo_name', 'ceo_name'].forEach(field => {
+            setText(`previewSigner_${field}`, val(field));
+        });
+    }
+
     function openSaveFinalPrModal() {
         const form = document.getElementById('finalPrForm');
         if (form && !form.reportValidity()) return;
+        populateSaveFinalPrPreview();
+        switchPreviewTab('pr1');
         document.getElementById('saveFinalPrModal')?.classList.remove('hidden');
         document.body.style.overflow = 'hidden';
     }
@@ -753,9 +933,16 @@
         document.body.style.overflow = '';
     }
 
-    function submitFinalPrForm() {
+    let isSubmittingFinalPr = false;
+    function submitFinalPrForm(btn) {
         const form = document.getElementById('finalPrForm');
-        if (form) form.submit();
+        if (!form || isSubmittingFinalPr) return;
+        isSubmittingFinalPr = true;
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Menyimpan...';
+        }
+        form.submit();
     }
 
     function openFinalPrDecisionModal(type) {
@@ -850,11 +1037,17 @@
             }
         });
 
-        window.triggerAiScan = function (endpointUrl) {
+        window.triggerAiScan = function (btnEl, endpointUrl) {
             const filesToSend = fileInput?.files?.length ? Array.from(fileInput.files) : aiFiles;
             if (!filesToSend.length) {
                 fileInput?.click();
                 return;
+            }
+
+            const originalText = btnEl ? btnEl.textContent : '';
+            if (btnEl) {
+                btnEl.disabled = true;
+                btnEl.textContent = 'Scanning...';
             }
 
             const formData = new FormData();
@@ -879,6 +1072,10 @@
                 window.location.reload();
             })
             .catch(err => {
+                if (btnEl) {
+                    btnEl.disabled = false;
+                    btnEl.textContent = originalText;
+                }
                 alert(err.message || 'Terjadi kesalahan saat scan screenshot.');
             });
         };
