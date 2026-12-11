@@ -148,9 +148,16 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/create', [ProcurementRequestController::class, 'create'])->name('create');
         Route::post('/', [ProcurementRequestController::class, 'store'])->name('store');
 
-        Route::patch('/{procurementRequest}/update-number', [ProcurementRequestController::class, 'updateNumber'])
-            ->name('update-number')
-            ->middleware('role:Super Admin|Admin');
+        Route::middleware('role:Super Admin|Admin')->group(function () {
+            Route::patch('/{procurementRequest}/update-number', [ProcurementRequestController::class, 'updateNumber'])
+                ->name('update-number');
+            Route::patch('/{procurementRequest}/approve-all-final-signatures', [ProcurementRequestController::class, 'approveAllFinalSignatures'])
+                ->name('approve-all-final-signatures');
+            Route::patch('/{procurementRequest}/approve-final-format', [ProcurementRequestController::class, 'approveFinalFormat'])
+                ->name('approve-final-format');
+            Route::patch('/{procurementRequest}/validate-final-signature', [ProcurementRequestController::class, 'validateFinalSignature'])
+                ->name('validate-final-signature');
+        });
 
         Route::prefix('/{procurement}/comparisons')->name('comparisons.')->group(function () {
             Route::get('/',  [VendorComparisonController::class, 'index'])->name('index');
@@ -162,25 +169,17 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/scan-others',   [VendorComparisonController::class, 'scanOthers'])->name('scan.others');
 
             Route::patch('/{vendor}/select', [VendorComparisonController::class, 'selectVendor'])->name('select');
-            Route::patch('/{vendor}/override-saw', [VendorComparisonController::class, 'overrideSawCandidate'])->name('override-saw');
             Route::delete('/{vendor}', [VendorComparisonController::class, 'destroy'])->name('destroy');
 
             Route::get('/final-pr/create', [VendorComparisonController::class, 'createFinalPr'])->name('final-pr.create');
             Route::post('/final-pr/store', [VendorComparisonController::class, 'storeFinalPr'])->name('final-pr.store');
             Route::post('/final-pr/decision', [VendorComparisonController::class, 'decideFinalPr'])->name('final-pr.decision');
-            Route::patch('/update-final-number', [VendorComparisonController::class, 'updateFinalNumber'])->name('update-final-number');
 
-            // Set No. Fix PR 1 & PR 2 sekaligus (atomic, 1 request)
-            Route::patch('/fix-numbers', [VendorComparisonController::class, 'setFixNumbers'])
-                ->name('fix-numbers')
-                ->middleware('role:Super Admin|Admin');
-
-            // CATATAN: comparison/index.blade.php juga memanggil route berikut yang BELUM ada
-            // di web.php maupun controller yang dikirim:
-            //   procurement.approve-all-final-signatures
-            //   procurement.approve-final-format
-            //   procurement.validate-final-signature
-            // Tambahkan setelah method-nya dibuat, atau halaman comparison akan error RouteNotFound.
+            Route::middleware('role:Super Admin|Admin')->group(function () {
+                Route::patch('/{vendor}/override-saw', [VendorComparisonController::class, 'overrideSawCandidate'])->name('override-saw');
+                Route::patch('/update-final-number', [VendorComparisonController::class, 'updateFinalNumber'])->name('update-final-number');
+                Route::patch('/fix-numbers', [VendorComparisonController::class, 'setFixNumbers'])->name('fix-numbers');
+            });
         });
 
         Route::get('/{procurementRequest}/pdf-final',    [ProcurementRequestController::class, 'pdfFinal'])->name('pdf.final');
