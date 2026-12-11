@@ -33,10 +33,16 @@ class ProcurementRequestController extends Controller
 
     private function normalizeCustomSignatures(Request $request): array
     {
-        $raw = $request->input('signatures');
+        $raw = $request->input('signatures') ?? $request->input('custom_signatures');
+
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            $raw = is_array($decoded) ? $decoded : null;
+        }
+
         if (is_array($raw)) {
             return collect($raw)
-                ->filter(fn ($row) => ($row['enabled'] ?? true) && trim((string) ($row['name'] ?? '')) !== '')
+                ->filter(fn ($row) => is_array($row) && ($row['enabled'] ?? true) && trim((string) ($row['name'] ?? '')) !== '')
                 ->values()
                 ->map(fn ($row) => [
                     'role'    => trim((string) ($row['role'] ?? 'Signer')),
@@ -144,7 +150,7 @@ class ProcurementRequestController extends Controller
     public function index(Request $request)
     {
         $user  = auth()->user();
-        $query = ProcurementRequest::latest();
+        $query = ProcurementRequest::with('finalComparison')->latest();
 
         if ($user->hasAnyRole(['Super Admin', 'Admin'])) {
             // Lihat semua
@@ -211,6 +217,10 @@ class ProcurementRequestController extends Controller
             'signatures.*.role' => 'nullable|string|max:100',
             'signatures.*.name' => 'nullable|string|max:255',
             'signatures.*.enabled' => 'nullable|boolean',
+            'custom_signatures' => 'nullable|array',
+            'custom_signatures.*.role' => 'nullable|string|max:100',
+            'custom_signatures.*.name' => 'nullable|string|max:255',
+            'custom_signatures_json' => 'nullable|string',
             'pic_name' => 'nullable|string|max:255',
             'ops_manager_name' => 'nullable|string|max:255',
             'fem_manager_name' => 'nullable|string|max:255',
@@ -237,9 +247,9 @@ class ProcurementRequestController extends Controller
 
         DB::beginTransaction();
         try {
-            $orderType  = $request->input('order_type');
-            $department = Department::findOrFail($validated['department_id']);
-            $requester  = $this->resolveRequester($request);
+            $orderType        = $request->input('order_type');
+            $department       = Department::findOrFail($validated['department_id']);
+            $requester        = $this->resolveRequester($request);
             $customSignatures = $this->normalizeCustomSignatures($request);
 
             $validated['user_id']         = $requester['user_id'];
@@ -260,10 +270,10 @@ class ProcurementRequestController extends Controller
             $itemsData = $validated['items'] ?? [];
             if (empty($itemsData) && $request->filled('item_name')) {
                 $itemsData[] = [
-                    'item_name' => $request->input('item_name'),
+                    'item_name'             => $request->input('item_name'),
                     'item_requirement_note' => $request->input('item_requirement_note'),
-                    'quantity' => $request->input('quantity', 1),
-                    'unit' => $request->input('unit', 'Pcs'),
+                    'quantity'              => $request->input('quantity', 1),
+                    'unit'                  => $request->input('unit', 'Pcs'),
                 ];
             }
 
@@ -271,7 +281,15 @@ class ProcurementRequestController extends Controller
             $validated['item_requirement_note'] = count($itemsData) > 1 ? '(Multiple Items - View Details)' : ($itemsData[0]['item_requirement_note'] ?? null);
             $validated['quantity'] = collect($itemsData)->sum('quantity');
 
-            unset($validated['create_mode'], $validated['requester_user_id'], $validated['order_type'], $validated['items'], $validated['consumable_request_ids'], $validated['signatures']);
+            unset(
+                $validated['create_mode'],
+                $validated['requester_user_id'],
+                $validated['order_type'],
+                $validated['items'],
+                $validated['consumable_request_ids'],
+                $validated['signatures'],
+                $validated['custom_signatures_json']
+            );
 
             $procurementRequest = ProcurementRequest::create($validated);
             $procurementRequest->update(['no' => $this->makeDraftNumber('PR1', $procurementRequest->id)]);
@@ -383,6 +401,39 @@ class ProcurementRequestController extends Controller
         return back()->with('success', 'Nomor PR berhasil diperbarui menjadi ' . $fullNumber);
     }
 
+    public function approveAllSignatures(Request $request, ProcurementRequest $procurementRequest)
+    {
+        if (!auth()->user()->hasAnyRole(['Super Admin', 'Admin'])) {
+            abort(403, 'Only Admin can validate signatures.');
+        }
+
+        $signatures = method_exists($procurementRequest, 'resolvedSignatures')
+            ? $procurementRequest->resolvedSignatures()
+            : ($procurementRequest->custom_signatures ?? []);
+
+        $hasSigner = collect($signatures)->contains(
+            fn ($row) => is_array($row) && trim((string) ($row['name'] ?? '')) !== ''
+        );
+
+        if (!$hasSigner) {
+            return back()->with('error', 'Tidak ada penandatangan (TTD) yang terpasang pada PR ini.');
+        }
+
+        $payload = [];
+        if (Schema::hasColumn('procurement_requests', 'signatures_validated_at')) {
+            $payload['signatures_validated_at'] = now();
+        }
+        if (Schema::hasColumn('procurement_requests', 'ttd_approved_at')) {
+            $payload['ttd_approved_at'] = now();
+        }
+
+        if (!empty($payload)) {
+            $procurementRequest->update($payload);
+        }
+
+        return back()->with('success', 'Semua tanda tangan pada PR ' . $procurementRequest->no . ' berhasil divalidasi.');
+    }
+
     public function show(ProcurementRequest $procurementRequest)
     {
         if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
@@ -435,6 +486,10 @@ class ProcurementRequestController extends Controller
             'signatures.*.role' => 'nullable|string|max:100',
             'signatures.*.name' => 'nullable|string|max:255',
             'signatures.*.enabled' => 'nullable|boolean',
+            'custom_signatures' => 'nullable|array',
+            'custom_signatures.*.role' => 'nullable|string|max:100',
+            'custom_signatures.*.name' => 'nullable|string|max:255',
+            'custom_signatures_json' => 'nullable|string',
             'pic_name' => 'nullable|string|max:255',
             'ops_manager_name' => 'nullable|string|max:255',
             'fem_manager_name' => 'nullable|string|max:255',
@@ -506,7 +561,13 @@ class ProcurementRequestController extends Controller
             }
 
             $items = $validated['items'];
-            unset($validated['requester_user_id'], $validated['order_type'], $validated['items'], $validated['signatures']);
+            unset(
+                $validated['requester_user_id'],
+                $validated['order_type'],
+                $validated['items'],
+                $validated['signatures'],
+                $validated['custom_signatures_json']
+            );
 
             $validated['item_name'] = count($items) > 1 ? '(Multiple Items - See Attachment Details)' : $items[0]['item_name'];
             $validated['item_requirement_note'] = count($items) > 1 ? '(Multiple Items - See Attachment Details)' : ($items[0]['item_requirement_note'] ?? null);
@@ -770,7 +831,6 @@ class ProcurementRequestController extends Controller
 
         $procurement['reason_choose_vendor'] = $this->generateReasonText($procurementRequest);
 
-        // Penandatangan Final PR: custom dari PR atau slot opsional atas/bawah (tanpa status approval sistem)
         $procurement['signatures'] = collect($procurementRequest->resolvedSignatures())
             ->map(fn ($row) => ['role' => $row['role'], 'name' => $row['name'], 'approved' => false])
             ->all();

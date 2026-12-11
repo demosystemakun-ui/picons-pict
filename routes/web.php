@@ -183,6 +183,10 @@ Route::middleware(['auth'])->group(function () {
             ->name('update-number')
             ->middleware('role:Super Admin|Admin');
 
+        Route::patch('/{procurementRequest}/approve-all-signatures', [ProcurementRequestController::class, 'approveAllSignatures'])
+            ->name('approve-all-signatures')
+            ->middleware('role:Super Admin|Admin');
+
         Route::prefix('/{procurement}/comparisons')->name('comparisons.')->group(function () {
             Route::get('/',  [VendorComparisonController::class, 'index'])->name('index');
             Route::get('/print-evidence', [VendorComparisonController::class, 'printEvidence'])->name('print-evidence');
