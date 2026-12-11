@@ -33,8 +33,9 @@
     }
 
     $resolvedSignerOptions = $signerOptions ?? [];
+    $existingFinal = $procurement->finalComparison;
 
-    $existingFinalNo = $procurement->finalComparison?->final_number ?? null;
+    $existingFinalNo = $existingFinal?->final_number ?? null;
     $defaultFinalNumber = old('final_number')
         ?? ($existingFinalNo ?: ($suggestedFinalNumber ?? ('01/PR/' . preg_replace('/^[0-9]+\/PR\//', '', $procurement->no))));
     $defaultPrefix = substr((string) $defaultFinalNumber, 0, 2);
@@ -244,7 +245,7 @@
                             Date <span class="text-rose-500">*</span>
                         </label>
                         <input type="date" name="request_date"
-                               value="{{ old('request_date', date('Y-m-d')) }}"
+                               value="{{ old('request_date', $existingFinal?->request_date ? \Carbon\Carbon::parse($existingFinal->request_date)->format('Y-m-d') : date('Y-m-d')) }}"
                                class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('request_date') border-rose-400 @enderror"
                                required>
                         @error('request_date')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
@@ -254,12 +255,13 @@
                         <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                             Budget Type <span class="text-rose-500">*</span>
                         </label>
+                        @php $selectedBudget = old('budget_type', $existingFinal?->budget_type ?? ''); @endphp
                         <select name="budget_type"
                                 class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('budget_type') border-rose-400 @enderror"
                                 required>
                             <option value="">-- Select --</option>
-                            <option value="Budgeted"     {{ old('budget_type') === 'Budgeted' ? 'selected' : '' }}>Budgeted</option>
-                            <option value="Non Budgeted" {{ old('budget_type') === 'Non Budgeted' ? 'selected' : '' }}>Non Budgeted</option>
+                            <option value="Budgeted"     {{ $selectedBudget === 'Budgeted' ? 'selected' : '' }}>Budgeted</option>
+                            <option value="Non Budgeted" {{ $selectedBudget === 'Non Budgeted' ? 'selected' : '' }}>Non Budgeted</option>
                         </select>
                         @error('budget_type')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                     </div>
@@ -272,7 +274,7 @@
                             Request By <span class="text-rose-500">*</span>
                         </label>
                         <input type="text" name="request_by"
-                               value="{{ old('request_by', $procurement->request_by) }}"
+                               value="{{ old('request_by', $existingFinal?->request_by ?? $procurement->request_by) }}"
                                placeholder="e.g. drjandak"
                                class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('request_by') border-rose-400 @enderror"
                                required>
@@ -284,7 +286,7 @@
                             Division <span class="text-rose-500">*</span>
                         </label>
                         <input type="text" name="division"
-                               value="{{ old('division', $procurement->division) }}"
+                               value="{{ old('division', $existingFinal?->division ?? $procurement->division) }}"
                                placeholder="e.g. HRGA"
                                class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('division') border-rose-400 @enderror"
                                required>
@@ -299,7 +301,7 @@
                             Prepared By <span class="text-rose-500">*</span>
                         </label>
                         <input type="text" name="prepared_by"
-                               value="{{ old('prepared_by', $procurement->prepared_by) }}"
+                               value="{{ old('prepared_by', $existingFinal?->prepared_by ?? $procurement->prepared_by) }}"
                                placeholder="e.g. adadadad"
                                class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('prepared_by') border-rose-400 @enderror"
                                required>
@@ -311,7 +313,7 @@
                             Final Description <span class="text-rose-500">*</span>
                         </label>
                         <input type="text" name="final_description"
-                               value="{{ old('final_description', $procurement->description) }}"
+                               value="{{ old('final_description', $existingFinal?->final_description ?? $procurement->description) }}"
                                maxlength="255"
                                class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('final_description') border-rose-400 @enderror"
                                required>
@@ -371,12 +373,12 @@
                     </label>
                     <textarea name="reason_choose_vendor" rows="3" maxlength="2000"
                               placeholder="Biarkan kosong jika ingin sistem membuat alasan otomatis."
-                              class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('reason_choose_vendor') border-rose-400 @enderror">{{ old('reason_choose_vendor') }}</textarea>
+                              class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 @error('reason_choose_vendor') border-rose-400 @enderror">{{ old('reason_choose_vendor', $existingFinal?->reason_choose_vendor ?? '') }}</textarea>
                     <p class="mt-1 text-[11px] text-gray-500 dark:text-gray-400">Sistem akan otomatis membuat alasan pemilihan vendor jika kolom ini dikosongkan.</p>
                     @error('reason_choose_vendor')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                 </div>
 
-                {{-- APPROVER NAMES (SEARCHABLE SELECT) --}}
+                {{-- APPROVER NAMES (SEARCHABLE SELECT, DEFAULT DARI PR 1 JIKA ADA) --}}
                 <div class="pt-2 border-t border-gray-100 dark:border-gray-700">
                     <div class="flex items-center justify-between gap-2 mb-3">
                         <h3 class="text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wide">Approver Names (Searchable Select)</h3>
@@ -394,7 +396,7 @@
                         ] as $signerField)
                             @php
                                 $fieldName = $signerField['name'];
-                                $oldVal = old($fieldName, '');
+                                $oldVal = old($fieldName, $existingFinal?->{$fieldName} ?? ($procurement->{$fieldName} ?? ''));
                                 $dropdownId = 'signerDropdown_' . $fieldName;
                                 $inputId = 'signerInput_' . $fieldName;
                             @endphp
@@ -570,7 +572,6 @@
     <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeSaveFinalPrModal()"></div>
     <div class="relative z-10 flex items-center justify-center min-h-full p-4">
         <div class="bg-white dark:bg-gray-800 rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-            {{-- Modal Header --}}
             <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3 bg-gray-50 dark:bg-gray-900/50">
                 <div>
                     <h3 class="text-base font-bold text-gray-900 dark:text-white">Preview Paket Dokumen Sebelum Save Draft</h3>
@@ -592,9 +593,7 @@
                 </div>
             </div>
 
-            {{-- Modal Body --}}
             <div class="p-6 overflow-y-auto space-y-4 text-sm">
-                {{-- HALAMAN 1: PR 1 --}}
                 <div id="previewPane_pr1" class="preview-pane rounded-xl border border-gray-200 dark:border-gray-700 p-5 space-y-4 bg-white dark:bg-gray-900/30">
                     <div class="flex items-center justify-between border-b border-gray-200 dark:border-gray-700 pb-3">
                         <div>
@@ -632,7 +631,6 @@
                     </div>
                 </div>
 
-                {{-- HALAMAN 2: PR 2 (FINAL PR / DRAFT) --}}
                 <div id="previewPane_pr2" class="preview-pane hidden rounded-xl border border-gray-200 dark:border-gray-700 p-5 space-y-4 bg-white dark:bg-gray-900/30">
                     <div class="flex items-center justify-between border-b border-gray-200 dark:border-gray-700 pb-3">
                         <div>
@@ -668,7 +666,6 @@
                     </div>
                 </div>
 
-                {{-- HALAMAN 3: LAMPIRAN --}}
                 <div id="previewPane_lampiran" class="preview-pane hidden rounded-xl border border-gray-200 dark:border-gray-700 p-5 space-y-3 bg-white dark:bg-gray-900/30">
                     <div class="border-b border-gray-200 dark:border-gray-700 pb-2">
                         <span class="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Halaman 3+ — Lampiran Bukti Vendor</span>
@@ -700,7 +697,6 @@
                 </div>
             </div>
 
-            {{-- Modal Footer --}}
             <div class="px-6 py-4 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 flex flex-wrap items-center justify-between gap-3">
                 <span class="text-xs text-gray-500 dark:text-gray-400">
                     Disimpan sebagai draft — tidak langsung membuat PO.
