@@ -77,7 +77,20 @@
         };
     };
 
-    $masterSignatureList = collect($rawMaster ?? [])->map(function ($row, $idx) use ($mapPositionToField) {
+    $mapPositionSlot = function (string $pos): array {
+        $p = strtolower(trim($pos));
+        return match (true) {
+            str_contains($p, 'operational') || str_contains($p, 'ops') => ['group' => 'top', 'order' => 1, 'label' => 'Ops. MGR'],
+            str_contains($p, 'fem')                                    => ['group' => 'top', 'order' => 2, 'label' => 'FEM. MGR'],
+            str_contains($p, 'coo')                                    => ['group' => 'top', 'order' => 3, 'label' => 'COO'],
+            str_contains($p, 'accounting')                             => ['group' => 'bottom', 'order' => 1, 'label' => 'Accounting MGR'],
+            str_contains($p, 'cfo')                                    => ['group' => 'bottom', 'order' => 2, 'label' => 'CFO'],
+            str_contains($p, 'ceo')                                    => ['group' => 'bottom', 'order' => 3, 'label' => 'CEO'],
+            default                                                    => ['group' => 'other', 'order' => 99, 'label' => $pos ?: 'Signer'],
+        };
+    };
+
+    $masterSignatureList = collect($rawMaster ?? [])->map(function ($row, $idx) use ($mapPositionToField, $mapPositionSlot) {
         if (is_object($row)) {
             $id       = $row->id ?? ($idx + 1);
             $name     = trim((string) ($row->name ?? $row->nama ?? $row->signer_name ?? ''));
@@ -102,16 +115,24 @@
             return null;
         }
 
+        $slot = $mapPositionSlot($position);
         $key = 'sig_' . $id;
         return [
             'id'         => $id,
             'key'        => $key,
             'name'       => $name,
             'position'   => $position,
+            'slot_label' => $slot['label'],
+            'slot_group' => $slot['group'],
+            'slot_order' => $slot['order'],
             'form_pos'   => $formPos,
             'name_field' => $mapPositionToField($position),
         ];
-    })->filter()->values();
+    })->filter()->sortBy([
+        ['slot_group', 'asc'],
+        ['slot_order', 'asc'],
+        ['name', 'asc'],
+    ])->values();
 
     $oldEnabledKeys = old('enabled_signers');
     if (is_array($oldEnabledKeys)) {
@@ -574,7 +595,7 @@
                                 Penandatangan (Master Data Signature)
                             </h3>
                             <p class="text-[11px] text-gray-500 dark:text-gray-400">
-                                Pilih &amp; centang dari Master Data Signature. Hanya yang dicentang yang ditampilkan dan disubmit.
+                                Urutan otomatis: Atas (Ops. MGR → FEM. MGR → COO) · Bawah (Accounting MGR → CFO → CEO).
                             </p>
                         </div>
 
@@ -626,11 +647,9 @@
                                                     @endif
                                                 </div>
                                             </div>
-                                            @if($sig['form_pos'] !== '')
-                                                <span class="shrink-0 rounded bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:text-gray-300">
-                                                    {{ $sig['form_pos'] }}
-                                                </span>
-                                            @endif
+                                            <span class="shrink-0 rounded bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:text-gray-300">
+                                                {{ $sig['slot_group'] === 'top' ? 'Atas #' . $sig['slot_order'] : ($sig['slot_group'] === 'bottom' ? 'Bawah #' . $sig['slot_order'] : ($sig['form_pos'] ?: 'Lainnya')) }}
+                                            </span>
                                         </label>
                                     @empty
                                         <div class="px-3 py-4 text-xs text-center text-gray-400">
@@ -826,7 +845,7 @@
                     </div>
                 </div>
 
-                {{-- HALAMAN 2: FINAL PR --}}
+                {{-- HALAMAN 2: FINAL PR (FORMAT DECISION + 3 ATAS & 3 BAWAH) --}}
                 <div class="print-sheet print-page-break relative bg-white rounded-xl border border-gray-300 p-6 shadow-sm overflow-hidden">
                     <div class="print-draft-watermark draft-watermark-layer hidden">
                         <span class="draft-watermark-text">DRAFT</span>
@@ -839,21 +858,76 @@
                             </div>
                             <span class="print-draft-pill rounded-full bg-rose-100 text-rose-700 px-3 py-1 text-xs font-bold hidden">DRAFT</span>
                         </div>
+
                         <dl class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                             <div><dt class="text-gray-500">Tanggal</dt><dd id="printDate" class="font-semibold">-</dd></div>
                             <div><dt class="text-gray-500">Budget Type</dt><dd id="printBudgetType" class="font-semibold">-</dd></div>
-                            <div><dt class="text-gray-500">Vendor Pemenang</dt><dd class="font-semibold text-emerald-700">{{ $winner?->vendor_name ?? '-' }}</dd></div>
+                            <div><dt class="text-gray-500">Divisi</dt><dd id="printDivision" class="font-semibold">-</dd></div>
                             <div><dt class="text-gray-500">Request By</dt><dd id="printRequestBy" class="font-semibold">-</dd></div>
                             <div><dt class="text-gray-500">Prepared By</dt><dd id="printPreparedBy" class="font-semibold">-</dd></div>
-                            <div><dt class="text-gray-500">Divisi</dt><dd id="printDivision" class="font-semibold">-</dd></div>
-                            <div class="sm:col-span-3"><dt class="text-gray-500">Deskripsi Final</dt><dd id="printDescription" class="font-semibold">-</dd></div>
-                            <div class="sm:col-span-3"><dt class="text-gray-500">Alasan Pemilihan Vendor</dt><dd id="printReason" class="italic text-gray-700">-</dd></div>
+                            <div><dt class="text-gray-500">Deskripsi Final</dt><dd id="printDescription" class="font-semibold">-</dd></div>
                         </dl>
-                        <div id="printSignersGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2"></div>
-                        <div class="flex items-center justify-end gap-6 text-xs pt-3 border-t border-gray-300">
-                            <span>Subtotal: <strong>Rp {{ number_format((float) ($winner?->subtotal ?? 0), 0, ',', '.') }}</strong></span>
-                            <span>PPN: <strong>Rp {{ number_format((float) ($winner?->tax_ppn ?? 0), 0, ',', '.') }}</strong></span>
-                            <span class="text-sm font-bold text-emerald-700">Total: Rp {{ number_format((float) ($winner?->total_price ?? 0), 0, ',', '.') }}</span>
+
+                        {{-- BLOK DECISION BY OPERATION GROUP + 3 PENANDATANGAN ATAS (Ops. MGR, FEM. MGR, COO) --}}
+                        <div class="grid grid-cols-12 gap-3 items-stretch text-xs">
+                            <div class="col-span-12 sm:col-span-9 border border-gray-900 flex flex-col">
+                                <div class="border-b border-gray-900 text-center font-bold py-1 bg-gray-50">
+                                    Decision by Operation group
+                                </div>
+                                <div class="grid grid-cols-2 border-b border-gray-900 text-center font-semibold">
+                                    <div class="border-r border-gray-900 py-1">Vendor/Supplier name</div>
+                                    <div class="py-1">Total Price</div>
+                                </div>
+                                <div class="grid grid-cols-2 border-b border-gray-900 min-h-[84px]">
+                                    <div class="border-r border-gray-900 p-3 flex items-center justify-center text-center font-semibold">
+                                        {{ $winner?->vendor_name ?? '-' }}
+                                    </div>
+                                    <div class="p-3 flex flex-col items-center justify-center text-center">
+                                        <span class="font-bold">Total : {{ number_format((float) ($winner?->total_price ?? 0), 0, ',', '.') }}</span>
+                                        <span class="text-[11px] text-gray-600">Including Tax</span>
+                                    </div>
+                                </div>
+                                <div class="border-b border-gray-900 text-center font-semibold py-1 bg-gray-50">
+                                    Reason why choose this vendor/supplier
+                                </div>
+                                <div id="printReason" class="p-4 flex-1 flex items-center justify-center text-center text-gray-800 min-h-[110px]">
+                                    -
+                                </div>
+                            </div>
+
+                            <div class="col-span-12 sm:col-span-3 border border-gray-900 flex flex-col">
+                                <div class="border-b border-gray-900 text-center font-bold py-1 bg-gray-50">
+                                    Approved by
+                                </div>
+                                <div id="printTopSignersCol" class="flex-1 flex flex-col divide-y divide-gray-900">
+                                    {{-- Diisi JS sesuai urutan Ops. MGR -> FEM. MGR -> COO --}}
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- BLOK FINAL DECISION --}}
+                        <div class="border border-gray-900 text-xs">
+                            <div class="border-b border-gray-900 text-center font-bold py-1 bg-gray-50">
+                                Final decision
+                            </div>
+                            <div class="grid grid-cols-2 border-b border-gray-900 text-center font-semibold">
+                                <div class="border-r border-gray-900 py-1">Vendor/Supplier name</div>
+                                <div class="py-1">Total Price</div>
+                            </div>
+                            <div class="grid grid-cols-2 min-h-[78px]">
+                                <div class="border-r border-gray-900 p-3 flex items-center justify-center text-center font-semibold">
+                                    {{ $winner?->vendor_name ?? '-' }}
+                                </div>
+                                <div class="p-3 flex flex-col items-center justify-center text-center">
+                                    <span class="font-bold">Total : {{ number_format((float) ($winner?->total_price ?? 0), 0, ',', '.') }}</span>
+                                    <span class="text-[11px] text-gray-600">Including Tax</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- 3 PENANDATANGAN BAWAH (Accounting MGR -> CFO -> CEO) --}}
+                        <div id="printBottomSignersRow" class="grid grid-cols-3 gap-6 pt-3 text-xs">
+                            {{-- Diisi JS sesuai urutan Accounting MGR -> CFO -> CEO --}}
                         </div>
                     </div>
                 </div>
@@ -946,6 +1020,18 @@
 <script>
     const MASTER_SIGNERS = @json($masterSignatureList);
 
+    const TOP_SLOTS = [
+        { order: 1, key: 'ops',        label: 'Ops. MGR' },
+        { order: 2, key: 'fem',        label: 'FEM. MGR' },
+        { order: 3, key: 'coo',        label: 'COO' },
+    ];
+
+    const BOTTOM_SLOTS = [
+        { order: 1, key: 'accounting', label: 'Accounting MGR' },
+        { order: 2, key: 'cfo',        label: 'CFO' },
+        { order: 3, key: 'ceo',        label: 'CEO' },
+    ];
+
     function escapeHtml(str) {
         return String(str ?? '')
             .replace(/&/g, '&amp;')
@@ -957,6 +1043,24 @@
     function isDraftLetterNumber(val) {
         const clean = String(val ?? '').trim().toUpperCase();
         return clean === '' || clean.startsWith('DRAFT-');
+    }
+
+    function getOrderedSelectedSigners() {
+        const checkedKeys = Array.from(document.querySelectorAll('[data-signer-toggle]:checked'))
+            .map(cb => cb.getAttribute('data-signer-toggle'));
+
+        return MASTER_SIGNERS
+            .filter(s => checkedKeys.includes(s.key))
+            .sort((a, b) => {
+                const gRank = { top: 1, bottom: 2, other: 3 };
+                const ga = gRank[a.slot_group] ?? 9;
+                const gb = gRank[b.slot_group] ?? 9;
+                if (ga !== gb) return ga - gb;
+                if ((a.slot_order ?? 99) !== (b.slot_order ?? 99)) {
+                    return (a.slot_order ?? 99) - (b.slot_order ?? 99);
+                }
+                return String(a.name || '').localeCompare(String(b.name || ''));
+            });
     }
 
     function updateDraftPrintIndicators() {
@@ -1008,9 +1112,7 @@
     }
 
     function syncSelectedSigners() {
-        const checkedKeys = Array.from(document.querySelectorAll('[data-signer-toggle]:checked'))
-            .map(cb => cb.getAttribute('data-signer-toggle'));
-        const selected = MASTER_SIGNERS.filter(s => checkedKeys.includes(s.key));
+        const selected = getOrderedSelectedSigners();
 
         const badge = document.getElementById('selectedSignerCountBadge');
         if (badge) badge.textContent = String(selected.length);
@@ -1041,7 +1143,9 @@
             jsonInput.value = JSON.stringify(selected.map(s => ({
                 id: s.id,
                 key: s.key,
-                role: s.position,
+                role: s.position || s.slot_label,
+                slot_group: s.slot_group,
+                slot_order: s.slot_order,
                 name: s.name,
                 form_position: s.form_pos,
             })));
@@ -1115,22 +1219,42 @@
         setText('printDescription', val('final_description'));
         setText('printReason', val('reason_choose_vendor', 'Otomatis oleh sistem'));
 
-        let signers = [];
-        try {
-            signers = JSON.parse(document.getElementById('customSignaturesJsonInput')?.value || '[]');
-        } catch (_) {}
+        const selected = getOrderedSelectedSigners();
 
-        const grid = document.getElementById('printSignersGrid');
-        if (grid) {
-            grid.innerHTML = signers.length
-                ? signers.map(s => `
-                    <div class="rounded border border-gray-300 p-3 text-center">
-                        <div class="text-[11px] text-gray-500">${escapeHtml(s.role || 'Signer')}</div>
-                        <div class="h-10"></div>
-                        <div class="text-xs font-bold border-t border-gray-300 pt-1">${escapeHtml(s.name || '-')}</div>
+        // 3 Atas: Ops. MGR -> FEM. MGR -> COO (selalu urutan ini)
+        const topCol = document.getElementById('printTopSignersCol');
+        if (topCol) {
+            topCol.innerHTML = TOP_SLOTS.map(slot => {
+                const found = selected.find(s => s.slot_group === 'top' && s.slot_order === slot.order);
+                return `
+                    <div class="flex-1 flex flex-col justify-between min-h-[76px]">
+                        <div class="flex-1 flex items-end justify-center px-2 pt-4 pb-1 text-[11px] font-semibold text-gray-800 text-center">
+                            ${found ? escapeHtml(found.name) : '&nbsp;'}
+                        </div>
+                        <div class="border-t border-gray-900 text-center font-semibold py-0.5 text-[11px]">
+                            ${escapeHtml(slot.label)}
+                        </div>
                     </div>
-                `).join('')
-                : '<div class="col-span-full text-xs text-gray-400 italic text-center">Belum ada penandatangan dipilih</div>';
+                `;
+            }).join('');
+        }
+
+        // 3 Bawah: Accounting MGR -> CFO -> CEO (selalu urutan ini)
+        const bottomRow = document.getElementById('printBottomSignersRow');
+        if (bottomRow) {
+            bottomRow.innerHTML = BOTTOM_SLOTS.map(slot => {
+                const found = selected.find(s => s.slot_group === 'bottom' && s.slot_order === slot.order);
+                return `
+                    <div class="border border-gray-900 flex flex-col min-h-[82px]">
+                        <div class="flex-1 flex items-end justify-center px-2 pt-5 pb-1 text-[11px] font-semibold text-gray-800 text-center">
+                            ${found ? escapeHtml(found.name) : '&nbsp;'}
+                        </div>
+                        <div class="border-t border-gray-900 text-center font-semibold py-0.5 text-[11px]">
+                            ${escapeHtml(slot.label)}
+                        </div>
+                    </div>
+                `;
+            }).join('');
         }
     }
 
