@@ -1,3 +1,4 @@
+{{-- resources/views/procurement/comparisons/index.blade.php --}}
 @extends('layouts.app')
 
 @section('title', 'Vendor Comparison')
@@ -1338,11 +1339,11 @@
     }
 
     let vendorIndex = {{ count($initialVendors ?? []) }};
+    let savedFinalPrefixState = @json($existingFinalPrefix);
 
-    function handleApproveFormatClick(dataset) {
+    async function handleApproveFormatClick(dataset) {
         const prefixInput = document.getElementById('reviewNoPrefixInput');
         const updateForm  = document.getElementById('reviewFinalNumberForm');
-        const currentSavedPrefix = @json($existingFinalPrefix);
 
         if (prefixInput && updateForm) {
             const cleanPrefix = (prefixInput.value || '').replace(/\D/g, '').slice(0, 2);
@@ -1351,23 +1352,39 @@
                 prefixInput.focus();
                 return;
             }
+
             const padded = cleanPrefix.padStart(2, '0');
-            if (padded !== currentSavedPrefix) {
+            if (padded !== savedFinalPrefixState) {
                 const formData = new FormData(updateForm);
                 formData.set('no_prefix', padded);
-                fetch(updateForm.action, {
-                    method: 'POST',
-                    headers: {
-                        'X-Requested-With': 'XMLHttpRequest',
-                        'Accept': 'text/html,application/json'
-                    },
-                    body: formData
-                }).then(() => {
-                    openComparisonConfirmModal(dataset);
-                }).catch(() => {
-                    openComparisonConfirmModal(dataset);
-                });
-                return;
+
+                try {
+                    const resp = await fetch(updateForm.action, {
+                        method: 'POST',
+                        headers: {
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'Accept': 'application/json, text/html'
+                        },
+                        body: formData
+                    });
+
+                    if (!resp.ok) {
+                        let errMsg = 'Gagal menyimpan nomor Final PR. Periksa kembali nomor urut.';
+                        try {
+                            const data = await resp.json();
+                            if (data?.message) errMsg = data.message;
+                        } catch (_) {}
+                        alert(errMsg);
+                        prefixInput.focus();
+                        return;
+                    }
+
+                    prefixInput.value = padded;
+                    savedFinalPrefixState = padded;
+                } catch (e) {
+                    alert('Terjadi gangguan jaringan saat menyimpan nomor Final PR.');
+                    return;
+                }
             }
         }
 
@@ -1415,7 +1432,7 @@
             : 'Are you sure you want to delete this vendor?';
 
         modal?.classList.remove('hidden');
-        document.body.style.overflow = '';
+        document.body.style.overflow = 'hidden';
     }
 
     function closeDeleteVendorModal() {

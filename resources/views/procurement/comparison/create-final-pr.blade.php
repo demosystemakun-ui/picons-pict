@@ -1,3 +1,4 @@
+{{-- resources/views/procurement/comparisons/final-pr/create.blade.php --}}
 @extends('layouts.app')
 
 @section('title', 'Create Final PR')
@@ -35,11 +36,22 @@
     $resolvedSignerOptions = $signerOptions ?? [];
     $existingFinal = $procurement->finalComparison;
 
+    $rawPrNo = trim((string) $procurement->no);
+    $fallbackSuffix = preg_match('/^[0-9]+\/PR\/(.+)$/', $rawPrNo, $mPr)
+        ? $mPr[1]
+        : ($rawPrNo ?: 'OPS/PICT');
+
     $existingFinalNo = $existingFinal?->final_number ?? null;
     $defaultFinalNumber = old('final_number')
-        ?? ($existingFinalNo ?: ($suggestedFinalNumber ?? ('01/PR/' . preg_replace('/^[0-9]+\/PR\//', '', $procurement->no))));
-    $defaultPrefix = substr((string) $defaultFinalNumber, 0, 2);
-    $suffixPart = preg_replace('/^[0-9]+\/PR\//', '', (string) $defaultFinalNumber);
+        ?? ($existingFinalNo ?: ($suggestedFinalNumber ?? ('01/PR/' . $fallbackSuffix)));
+
+    $defaultPrefix = preg_match('/^(\d{1,2})/', (string) $defaultFinalNumber, $mPref)
+        ? str_pad($mPref[1], 2, '0', STR_PAD_LEFT)
+        : '01';
+
+    $suffixPart = preg_match('/^[0-9]+\/PR\/(.+)$/', (string) $defaultFinalNumber, $mSuf)
+        ? $mSuf[1]
+        : $fallbackSuffix;
 
     $attachmentsList = $procurement->attachments ?? collect();
     $initialPrItems = ($procurement->items && $procurement->items->count() > 0)
@@ -118,7 +130,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                             </svg>
                         </div>
-                        <p class="text-sm font-semibold text-gray-800 dark:text-gray-100">Click to select or paste screenshots with Ctrl + V (nota &amp; barang)</p>
+                        <p class="text-sm font-semibold text-gray-800 dark:text-gray-100">Click, drag &amp; drop, or paste screenshots with Ctrl + V (nota &amp; barang)</p>
                         <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">JPG, JPEG, PNG, WEBP (max 5 MB/file) — multiple files &amp; Ctrl + V allowed</p>
                         <p id="aiSelectedFilesLabel" class="text-xs font-medium text-teal-700 dark:text-teal-400 mt-2 hidden"></p>
                         <input type="file" id="aiScreenshotInput" name="screenshots[]" accept=".jpg,.jpeg,.png,.webp" multiple class="hidden">
@@ -675,9 +687,17 @@
                         <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
                             @foreach($attachmentsList as $att)
                                 @php
-                                    $attUrl = !empty($att->file_path)
-                                        ? (\Illuminate\Support\Str::startsWith($att->file_path, ['http://', 'https://']) ? $att->file_path : asset('storage/' . ltrim($att->file_path, '/')))
-                                        : null;
+                                    $rawPath = (string) ($att->file_path ?? '');
+                                    $attUrl = $att->image_url ?? $att->url ?? null;
+                                    if (!$attUrl && $rawPath !== '') {
+                                        if (\Illuminate\Support\Str::startsWith($rawPath, ['http://', 'https://'])) {
+                                            $attUrl = $rawPath;
+                                        } elseif (!empty($att->disk) && config("filesystems.disks.{$att->disk}.url")) {
+                                            $attUrl = rtrim((string) config("filesystems.disks.{$att->disk}.url"), '/') . '/' . ltrim($rawPath, '/');
+                                        } else {
+                                            $attUrl = asset('storage/' . ltrim($rawPath, '/'));
+                                        }
+                                    }
                                 @endphp
                                 <div class="rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden bg-gray-50 dark:bg-gray-800">
                                     @if($attUrl)
@@ -915,9 +935,21 @@
         });
     }
 
+    let isSubmittingFinalPr = false;
+
+    function resetSaveDraftButton() {
+        isSubmittingFinalPr = false;
+        const btn = document.getElementById('confirmSaveDraftBtn');
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Konfirmasi & Simpan Draft';
+        }
+    }
+
     function openSaveFinalPrModal() {
         const form = document.getElementById('finalPrForm');
         if (form && !form.reportValidity()) return;
+        resetSaveDraftButton();
         populateSaveFinalPrPreview();
         switchPreviewTab('pr1');
         document.getElementById('saveFinalPrModal')?.classList.remove('hidden');
@@ -927,12 +959,16 @@
     function closeSaveFinalPrModal() {
         document.getElementById('saveFinalPrModal')?.classList.add('hidden');
         document.body.style.overflow = '';
+        resetSaveDraftButton();
     }
 
-    let isSubmittingFinalPr = false;
     function submitFinalPrForm(btn) {
         const form = document.getElementById('finalPrForm');
         if (!form || isSubmittingFinalPr) return;
+        if (!form.reportValidity()) {
+            closeSaveFinalPrModal();
+            return;
+        }
         isSubmittingFinalPr = true;
         if (btn) {
             btn.disabled = true;
@@ -985,8 +1021,9 @@
 
     @if($showScanSection)
     (function () {
+        const dropzone  = document.getElementById('aiDropzone');
         const fileInput = document.getElementById('aiScreenshotInput');
-        const labelEl = document.getElementById('aiSelectedFilesLabel');
+        const labelEl   = document.getElementById('aiSelectedFilesLabel');
         let aiFiles = [];
 
         function renderAiFileLabel() {
@@ -1017,10 +1054,33 @@
             renderAiFileLabel();
         });
 
+        dropzone?.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropzone.classList.add('ring-2', 'ring-teal-500');
+        });
+
+        dropzone?.addEventListener('dragleave', () => {
+            dropzone.classList.remove('ring-2', 'ring-teal-500');
+        });
+
+        dropzone?.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('ring-2', 'ring-teal-500');
+            const dropped = Array.from(e.dataTransfer?.files || []);
+            if (dropped.length) syncInputFiles(dropped);
+        });
+
         document.addEventListener('paste', (e) => {
+            const target = e.target;
+            const isTextField = target && (
+                (target.tagName === 'INPUT' && !['file', 'hidden'].includes((target.type || '').toLowerCase())) ||
+                target.tagName === 'TEXTAREA' ||
+                target.isContentEditable
+            );
+
             const items = Array.from(e.clipboardData?.items || []);
             const pasted = items
-                .filter(item => item.type.startsWith('image/'))
+                .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
                 .map((item, idx) => {
                     const blob = item.getAsFile();
                     const ext = (item.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
@@ -1029,6 +1089,7 @@
                 .filter(Boolean);
 
             if (pasted.length) {
+                if (!isTextField) e.preventDefault();
                 syncInputFiles(pasted);
             }
         });
@@ -1087,3 +1148,5 @@
     });
 </script>
 @endpush
+
+<!-- dajhdjhdau -->
