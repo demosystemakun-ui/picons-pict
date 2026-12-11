@@ -457,30 +457,17 @@
             overflow: visible !important;
         }
 
-        body > *:not(#printPreviewModal) {
+        .no-print,
+        #printPreviewModal .no-print {
             display: none !important;
         }
 
-        #printPreviewModal,
-        #printPreviewModal > div {
-            position: static !important;
-            inset: auto !important;
-            display: block !important;
-            height: auto !important;
-            max-height: none !important;
-            overflow: visible !important;
-            padding: 0 !important;
-            margin: 0 !important;
-            background: #ffffff !important;
-            box-shadow: none !important;
-            border: none !important;
-        }
-
-        .no-print {
+        body > *:not(#printLetterPackage) {
             display: none !important;
         }
 
         #printLetterPackage {
+            display: block !important;
             position: static !important;
             width: 100% !important;
             max-width: none !important;
@@ -491,7 +478,6 @@
             margin: 0 !important;
             background: #ffffff !important;
             color: #000000 !important;
-            display: block !important;
         }
 
         .print-sheet {
@@ -1860,6 +1846,32 @@
         document.getElementById('finalPrDecisionModal')?.classList.add('hidden');
         document.body.style.overflow = '';
     }
+
+    let printPkgOriginalParent = null;
+    let printPkgOriginalNextSibling = null;
+
+    window.addEventListener('beforeprint', () => {
+        populatePrintPreview();
+        const pkg = document.getElementById('printLetterPackage');
+        if (!pkg || pkg.parentElement === document.body) return;
+
+        printPkgOriginalParent = pkg.parentElement;
+        printPkgOriginalNextSibling = pkg.nextSibling;
+        document.body.appendChild(pkg);
+    });
+
+    window.addEventListener('afterprint', () => {
+        const pkg = document.getElementById('printLetterPackage');
+        if (!pkg || !printPkgOriginalParent) return;
+
+        if (printPkgOriginalNextSibling && printPkgOriginalNextSibling.parentNode === printPkgOriginalParent) {
+            printPkgOriginalParent.insertBefore(pkg, printPkgOriginalNextSibling);
+        } else {
+            printPkgOriginalParent.appendChild(pkg);
+        }
+        printPkgOriginalParent = null;
+        printPkgOriginalNextSibling = null;
+    });
 
     document.addEventListener('DOMContentLoaded', () => {
         syncSelectedSigners();
