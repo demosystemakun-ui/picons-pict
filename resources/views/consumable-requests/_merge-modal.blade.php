@@ -4,7 +4,7 @@
 
     <div class="fixed inset-0 z-10 flex items-center justify-center p-4 pointer-events-none">
         <div class="pointer-events-auto relative w-full max-w-lg bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
-            
+
             <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700">
                 <h3 class="text-base font-semibold text-gray-900 dark:text-white">Merge into Procurement Request (PR)</h3>
                 <button type="button" onclick="closeMergeModal()" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
@@ -15,36 +15,37 @@
             </div>
 
             <div class="p-6 space-y-4">
-                {{-- INPUT PR NUMBER OTOMATIS --}}
-                <div>
-                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
-                        PR Number <span class="text-rose-500">*</span>
-                    </label>
-                    <div class="flex items-center gap-2">
-                        {{-- Input Manual Nomor Urut --}}
-                        <input type="text" id="mergePrNoInput" placeholder="001" required
-                               class="w-24 rounded-lg border border-gray-300 text-sm px-3 py-2 font-mono focus:border-teal-500 focus:ring-teal-500 text-center dark:bg-gray-700 dark:border-gray-600 dark:text-white">
-                        
-                        {{-- Format Belakang Otomatis --}}
-                        <span id="mergePrFormat" class="flex-1 text-sm font-mono text-gray-600 dark:text-gray-400 font-medium bg-gray-100 dark:bg-gray-900/50 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 select-none">
-                            /PR/OPS/PICT-XII-2026
-                        </span>
+                {{-- INFO: PR akan dibuat sebagai DRAFT --}}
+                <div class="flex items-start gap-3 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-900/20 px-4 py-3">
+                    <svg class="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <div class="text-xs leading-relaxed">
+                        <p class="font-semibold text-amber-800 dark:text-amber-300">PR akan dibuat sebagai DRAFT</p>
+                        <p class="text-amber-700 dark:text-amber-400 mt-0.5">
+                            Nomor PR otomatis dibuat dengan format <span class="font-mono font-semibold">DRAFT-PR1-YYYYMMDD-XXXX</span>.
+                            Nomor resmi akan diisi oleh Admin saat proses review.
+                        </p>
                     </div>
                 </div>
 
                 <div>
                     <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Background</label>
-                    <textarea id="mergeBackground" rows="2" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm px-3 py-2"></textarea>
+                    <textarea id="mergeBackground" rows="2"
+                              placeholder="Alasan pengadaan ini diperlukan..."
+                              class="w-full rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500"></textarea>
                 </div>
                 <div>
                     <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Purpose</label>
-                    <textarea id="mergePurpose" rows="2" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm px-3 py-2"></textarea>
+                    <textarea id="mergePurpose" rows="2"
+                              placeholder="Tujuan & dampak jika pengadaan ini dilakukan..."
+                              class="w-full rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500"></textarea>
                 </div>
             </div>
 
             <div class="px-6 py-4 border-t border-gray-200 dark:border-gray-700 flex justify-end gap-2 bg-gray-50 dark:bg-gray-800/50">
                 <button type="button" onclick="closeMergeModal()" class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-600">Cancel</button>
-                <button type="button" onclick="processMerge()" class="px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 dark:bg-white dark:text-slate-900">Confirm & Merge</button>
+                <button type="button" onclick="processMerge()" class="px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 dark:bg-white dark:text-slate-900">Confirm & Merge as Draft</button>
             </div>
         </div>
     </div>
@@ -52,33 +53,18 @@
 
 <script>
     function openMergeModal() {
-        setDefaultPrFormat();
-        const noInput = document.getElementById('mergePrNoInput');
-        if (noInput) noInput.value = '';
+        const bgInput = document.getElementById('mergeBackground');
+        if (bgInput) bgInput.value = '';
+
+        const purposeInput = document.getElementById('mergePurpose');
+        if (purposeInput) purposeInput.value = '';
+
         document.getElementById('mergeModal').classList.remove('hidden');
-        if (noInput) setTimeout(() => noInput.focus(), 50);
+        if (bgInput) setTimeout(() => bgInput.focus(), 50);
     }
 
     function closeMergeModal() {
         document.getElementById('mergeModal').classList.add('hidden');
-    }
-
-    function getRomawi(month) {
-        const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
-        return romawi[month - 1];
-    }
-
-    function setDefaultPrFormat() {
-        const date = new Date();
-        const bulan = getRomawi(date.getMonth() + 1);
-        const tahun = date.getFullYear();
-
-        const formatBelakang = `/PR/OPS/PICT-${bulan}-${tahun}`;
-
-        const formatSpan = document.getElementById('mergePrFormat');
-        if (formatSpan) {
-            formatSpan.innerText = formatBelakang;
-        }
     }
 
     window.addEventListener('pr-open', function () {
@@ -86,26 +72,16 @@
     });
 
     function processMerge() {
-        const nomorAwal = document.getElementById('mergePrNoInput')?.value.trim() || '';
-
-        if (!nomorAwal) {
-            alert('Please enter the PR Number sequence (e.g., 01 or 001).');
-            document.getElementById('mergePrNoInput')?.focus();
-            return;
-        }
-
-        const formatBelakang = document.getElementById('mergePrFormat')?.innerText || '';
-        const fullPrNumber = `${nomorAwal}${formatBelakang}`;
-
         const background = document.getElementById('mergeBackground')?.value || '';
-        const purpose = document.getElementById('mergePurpose')?.value || '';
+        const purpose    = document.getElementById('mergePurpose')?.value || '';
         const required_spec = document.getElementById('mergeSpec')?.value || '';
 
         closeMergeModal();
 
+        // Tidak kirim `no` — backend akan generate DRAFT-PR1-YYYYMMDD-XXXX.
         window.dispatchEvent(new CustomEvent('pr-confirm', {
             detail: {
-                no: fullPrNumber,
+                is_draft: true,
                 background: background,
                 purpose: purpose,
                 required_spec: required_spec
