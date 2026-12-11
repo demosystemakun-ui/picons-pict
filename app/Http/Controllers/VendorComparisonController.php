@@ -33,6 +33,34 @@ class VendorComparisonController extends Controller
         return $val === '' || str_starts_with($val, 'DRAFT-');
     }
 
+    private function buildFullNumber(string $input, ProcurementRequest $procurement): string
+    {
+        $input = trim($input);
+        // Jika user sudah mengetik lengkap (ada /PR/), biarkan
+        if (str_contains($input, '/PR/')) {
+            return $input;
+        }
+
+        // Ambil kode divisi dari nomor PR lama (jika ada), default OPS/PICT
+        $divisionCode = 'OPS/PICT';
+        if (!empty($procurement->no) && !$this->isDraftNumber($procurement->no)) {
+            $parts = explode('/PR/', $procurement->no);
+            if (count($parts) === 2) {
+                $suffixParts = explode('-', $parts[1]);
+                if (!empty($suffixParts[0])) {
+                    $divisionCode = $suffixParts[0];
+                }
+            }
+        }
+
+        $romawiMap = [1 => 'I', 2 => 'II', 3 => 'III', 4 => 'IV', 5 => 'V', 6 => 'VI', 7 => 'VII', 8 => 'VIII', 9 => 'IX', 10 => 'X', 11 => 'XI', 12 => 'XII'];
+        $romawi = $romawiMap[(int)date('n')] ?? '';
+        $year = date('Y');
+
+        // Menggabungkan (misal: 94 menjadi 94/PR/OPS/PICT-XII-2026)
+        return $input . '/PR/' . $divisionCode . '-' . $romawi . '-' . $year;
+    }
+
     private function makeDraftFinalNumber(ProcurementRequest $procurement): string
     {
         return sprintf('DRAFT-PR2-%s-%04d', now()->format('Ymd'), $procurement->id);
@@ -588,7 +616,15 @@ class VendorComparisonController extends Controller
             abort(403, 'Only Admin can edit the Final PR Number.');
         }
 
-        $fullNumber = trim((string) $request->input('no_prefix')) . '/PR/' . trim((string) $request->input('no_suffix'));
+        $prefix = trim((string) $request->input('no_prefix'));
+        $suffix = trim((string) $request->input('no_suffix'));
+
+        // Auto-generate suffix jika kosong
+        if ($suffix === '' && $prefix !== '') {
+            $fullNumber = $this->buildFullNumber($prefix, $procurement);
+        } else {
+            $fullNumber = $prefix . '/PR/' . $suffix;
+        }
 
         $request->validate([
             'no_prefix' => [
@@ -649,8 +685,9 @@ class VendorComparisonController extends Controller
             'pr1_number.different'   => 'Nomor PR 1 dan PR 2 tidak boleh sama.',
         ]);
 
-        $pr1 = trim($data['pr1_number']);
-        $pr2 = trim($data['final_number']);
+        // Terapkan auto-suffix
+        $pr1 = $this->buildFullNumber($data['pr1_number'], $procurement);
+        $pr2 = $this->buildFullNumber($data['final_number'], $procurement);
 
         try {
             DB::transaction(function () use ($procurement, $pr1, $pr2) {

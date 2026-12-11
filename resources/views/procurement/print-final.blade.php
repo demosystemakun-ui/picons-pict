@@ -564,6 +564,32 @@
                 <td><strong>DESCRIPTIONS</strong></td>
                 <td colspan="3">{{ $pr1['description'] ?? ($p['description'] ?? '') }}</td>
             </tr>
+
+            {{-- Data Tambahan PR 1 --}}
+            @php
+                $bg = $p['background'] ?? '';
+                $purpose = $p['purpose'] ?? '';
+                $reqSpec = $p['required_spec'] ?? '';
+            @endphp
+            @if($bg)
+            <tr>
+                <td style="vertical-align: top;"><strong>Background</strong></td>
+                <td colspan="3" style="vertical-align: top; height: 50px;">{!! nl2br(e($bg)) !!}</td>
+            </tr>
+            @endif
+            @if($purpose)
+            <tr>
+                <td style="vertical-align: top;"><strong>Purpose</strong></td>
+                <td colspan="3" style="vertical-align: top; height: 50px;">{!! nl2br(e($purpose)) !!}</td>
+            </tr>
+            @endif
+            @if($reqSpec)
+            <tr>
+                <td style="vertical-align: top;"><strong>Required spec</strong></td>
+                <td colspan="3" style="vertical-align: top; height: 50px;">{!! nl2br(e($reqSpec)) !!}</td>
+            </tr>
+            @endif
+
             <tr>
                 <td colspan="4" class="pr1-hdr">Initial Items</td>
             </tr>

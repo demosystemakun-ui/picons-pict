@@ -368,7 +368,29 @@ class ProcurementRequestController extends Controller
             abort(403, 'Only Admin can edit PR number.');
         }
 
-        $fullNumber = trim((string) $request->input('no_prefix')) . '/PR/' . trim((string) $request->input('no_suffix'));
+        $prefix = trim((string) $request->input('no_prefix'));
+        $suffix = trim((string) $request->input('no_suffix'));
+
+        // Auto-generate suffix jika kosong
+        if ($suffix === '') {
+            $divisionCode = 'OPS/PICT';
+            if (!empty($procurementRequest->no) && !$this->isDraftNumber($procurementRequest->no)) {
+                $parts = explode('/PR/', $procurementRequest->no);
+                if (count($parts) === 2) {
+                    $suffixParts = explode('-', $parts[1]);
+                    if (!empty($suffixParts[0])) {
+                        $divisionCode = $suffixParts[0];
+                    }
+                }
+            }
+            
+            $romawiMap = [1 => 'I', 2 => 'II', 3 => 'III', 4 => 'IV', 5 => 'V', 6 => 'VI', 7 => 'VII', 8 => 'VIII', 9 => 'IX', 10 => 'X', 11 => 'XI', 12 => 'XII'];
+            $romawi = $romawiMap[(int)date('n')] ?? '';
+            $year = date('Y');
+            $suffix = $divisionCode . '-' . $romawi . '-' . $year;
+        }
+
+        $fullNumber = $prefix . '/PR/' . $suffix;
 
         $request->validate([
             'no_prefix' => [
