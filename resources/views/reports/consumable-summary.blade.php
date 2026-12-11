@@ -133,7 +133,7 @@
         <table class="summary-table">
             <thead>
                 <tr>
-                    <th style="width: 11%;">PR No. / Tgl</th>
+                    <th style="width: 11%;"> Number PR / Request Date</th>
                     <th style="width: 28%;">Item</th>
                     <th style="width: 10%;">Divisi</th>
                     <th style="width: 8%;">Qty</th>
