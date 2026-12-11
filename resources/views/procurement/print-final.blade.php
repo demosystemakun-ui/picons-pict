@@ -111,7 +111,7 @@
         .sheet {
             padding: 0;
             box-shadow: none;
-            min-height: 265mm;   /* < tinggi area cetak A4 (277mm) agar tidak memicu halaman kosong */
+            min-height: 265mm;
             overflow: visible;
         }
         .sheet + .sheet {
@@ -120,7 +120,7 @@
             page-break-before: always;
         }
 
-        tr, .pr1-sig-table, .sign-table, .att-grid-row {
+        tr, .pr1-sig-table, .sign-table, .att-grid-row, .csum-group {
             break-inside: avoid;
             page-break-inside: avoid;
         }
@@ -225,7 +225,7 @@
     .pc-summary-label { font-weight: bold; text-align: left; vertical-align: middle; line-height: 1.3; }
     .pc-summary-val { font-weight: bold; }
 
-    /* ═══ HALAMAN 4+: LAMPIRAN ═══ */
+    /* ═══ LAMPIRAN BUKTI SCREENSHOT ═══ */
     .att-header-table { width: 100%; border-collapse: collapse; border-bottom: 1.5px solid #111827; margin-bottom: 12px; }
     .att-header-table td { border: none; padding: 0 0 8px 0; vertical-align: top; }
     .att-doc-title { margin: 0 0 4px 0; font-size: 14px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.3px; color: #111827; }
@@ -239,6 +239,46 @@
     .saw-badge { display: inline-block; padding: 2px 7px; border-radius: 8px; background: #059669; color: #ffffff; font-size: 9px; font-weight: bold; }
     .att-img-wrap { text-align: center; height: 210px; display: flex; align-items: center; justify-content: center; }
     .att-img-wrap img { max-width: 100%; max-height: 205px; width: auto; height: auto; object-fit: contain; }
+
+    /* ═══ LAMPIRAN KE-4: SUMMARY PURCHASE CONSUMABLE OPERATION ═══ */
+    .csum-title {
+        text-align: center;
+        font-size: 13px;
+        font-weight: bold;
+        letter-spacing: 0.4px;
+        text-transform: uppercase;
+        margin: 0 0 10px 0;
+    }
+    .csum-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 9.5px;
+        color: #000;
+    }
+    .csum-table th,
+    .csum-table td {
+        border: 1px solid #000;
+        padding: 4px 5px;
+        vertical-align: middle;
+    }
+    .csum-table thead th {
+        background: #f3f4f6;
+        font-weight: bold;
+        text-align: center;
+    }
+    .csum-current-row td {
+        background: #fefce8;
+    }
+    .csum-badge-now {
+        display: inline-block;
+        margin-top: 2px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: #0d9488;
+        color: #fff;
+        font-size: 8px;
+        font-weight: bold;
+    }
 </style>
 </head>
 <body>
@@ -530,10 +570,11 @@
         }
     }
 
-    $evidenceRowsList = $evidenceRowsCol->all();
-    $hasEvidence      = count($evidenceRowsList) > 0;
-    $attachmentCount  = $attachments->count();
-    $evidencePages    = array_chunk($evidenceRowsList, 3); // 3 baris x 2 kolom = 6 gambar / halaman
+    $evidenceRowsList  = $evidenceRowsCol->all();
+    $hasEvidence       = count($evidenceRowsList) > 0;
+    $attachmentCount   = $attachments->count();
+    $evidencePages     = array_chunk($evidenceRowsList, 3);
+    $consumableSummary = collect($p['consumable_summary'] ?? []);
 @endphp
 
 {{-- ═══ HALAMAN 1: PR 1 (INITIAL PURCHASE REQUEST) ═══ --}}
@@ -565,9 +606,8 @@
                 <td colspan="3">{{ $pr1['description'] ?? ($p['description'] ?? '') }}</td>
             </tr>
 
-            {{-- Data Tambahan PR 1 --}}
             @php
-                $bg = $p['background'] ?? '';
+                $bg      = $p['background'] ?? '';
                 $purpose = $p['purpose'] ?? '';
                 $reqSpec = $p['required_spec'] ?? '';
             @endphp
@@ -892,7 +932,7 @@
     </div>
 @endif
 
-{{-- ═══ HALAMAN 4+: LAMPIRAN BUKTI SCREENSHOT (6 gambar / halaman) ═══ --}}
+{{-- ═══ LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR (6 gambar / halaman) ═══ --}}
 @if($hasEvidence)
     @foreach($evidencePages as $pageIdx => $pageRows)
         <div class="sheet attachment-section">
@@ -968,6 +1008,81 @@
             </table>
         </div>
     @endforeach
+@endif
+
+{{-- ═══ LAMPIRAN KE-4: SUMMARY PURCHASE CONSUMABLE OPERATION (SEKARANG & SEBELUMNYA) ═══ --}}
+@if(!empty($p['is_consumable']) && $consumableSummary->isNotEmpty())
+    <div class="sheet consumable-summary-section">
+        @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
+
+        <h2 class="csum-title">SUMMARY PURCHASE CONSUMABLE OPERATION</h2>
+
+        <table class="csum-table">
+            <thead>
+                <tr>
+                    <th style="width: 13%;">Number PR /<br>Request Date</th>
+                    <th style="width: 27%;">Item</th>
+                    <th style="width: 11%;">Divisi</th>
+                    <th style="width: 9%;">Qty</th>
+                    <th style="width: 12%;">PIC</th>
+                    <th style="width: 8%;">Procurement<br>Date</th>
+                    <th style="width: 8%;">Date of<br>Order</th>
+                    <th style="width: 7%;">Delivery<br>Date</th>
+                    <th style="width: 5%;">Lead Time<br>(Days)</th>
+                </tr>
+            </thead>
+            @foreach($consumableSummary as $grp)
+                @php
+                    $grpItems = $grp['items'] ?? [];
+                    $rowspan  = max(count($grpItems), 1);
+                    $isNow    = !empty($grp['is_current']);
+                @endphp
+                <tbody class="csum-group {{ $isNow ? 'csum-current-row' : '' }}">
+                    @foreach($grpItems as $i => $it)
+                        <tr>
+                            @if($i === 0)
+                                <td rowspan="{{ $rowspan }}" style="vertical-align: top;">
+                                    <div style="font-weight: bold;">{{ $grp['pr_no'] ?? '-' }}</div>
+                                    <div style="color: #374151;">{{ $grp['pr_date'] ?? '-' }}</div>
+                                    @if($isNow)
+                                        <span class="csum-badge-now">PR SAAT INI</span>
+                                    @endif
+                                </td>
+                            @endif
+
+                            <td>{{ $it['item_name'] ?? '-' }}</td>
+
+                            @if($i === 0)
+                                <td rowspan="{{ $rowspan }}" style="text-align: center; font-weight: bold;">
+                                    {{ $grp['division'] ?? '-' }}
+                                </td>
+                            @endif
+
+                            <td style="text-align: center; white-space: nowrap;">
+                                {{ rtrim(rtrim(number_format((float) ($it['qty'] ?? 0), 2, '.', ''), '0'), '.') }} {{ $it['unit'] ?? '' }}
+                            </td>
+
+                            @if($i === 0)
+                                <td rowspan="{{ $rowspan }}" style="text-align: center;">{{ $grp['pic'] ?? '-' }}</td>
+                                <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;">{{ $grp['procurement_date'] ?? '-' }}</td>
+                                <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;">{{ $grp['order_date'] ?? '-' }}</td>
+                                <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;">
+                                    @if(!empty($grp['is_delivered']))
+                                        {{ $grp['delivery_date'] ?? '-' }}
+                                    @else
+                                        <span style="color: #b45309; font-weight: bold;">Pending</span>
+                                    @endif
+                                </td>
+                                <td rowspan="{{ $rowspan }}" style="text-align: center; font-weight: bold; white-space: nowrap;">
+                                    {{ $grp['lead_time_days'] !== null ? $grp['lead_time_days'] : '-' }}
+                                </td>
+                            @endif
+                        </tr>
+                    @endforeach
+                </tbody>
+            @endforeach
+        </table>
+    </div>
 @endif
 </div>
 

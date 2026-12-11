@@ -7,10 +7,12 @@ use App\Models\ConsumableRequest;
 use App\Models\Department;
 use App\Models\ProcurementComparison;
 use App\Models\ProcurementRequest;
+use App\Models\Purchase;
 use App\Models\Signer;
 use App\Models\User;
 use App\Services\WhatsAppService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -29,6 +31,101 @@ class ProcurementRequestController extends Controller
     private function makeDraftNumber(string $stage, int $id): string
     {
         return sprintf('DRAFT-%s-%s-%04d', strtoupper($stage), now()->format('Ymd'), $id);
+    }
+
+    private function isFromConsumableRequest(ProcurementRequest $procurementRequest): bool
+    {
+        if (($procurementRequest->source ?? '') === 'consumable') {
+            return true;
+        }
+
+        $procurementRequest->loadMissing('items');
+        return $procurementRequest->items->contains(fn ($it) => !empty($it->consumable_request_item_id));
+    }
+
+    private function buildConsumableSummaryHistory(ProcurementRequest $currentPr): array
+    {
+        if (!$this->isFromConsumableRequest($currentPr)) {
+            return [];
+        }
+
+        $relations = ['items', 'winnerVendor', 'finalComparison'];
+        if (method_exists(ProcurementRequest::class, 'purchase')) {
+            $relations[] = 'purchase';
+        } elseif (method_exists(ProcurementRequest::class, 'purchases')) {
+            $relations[] = 'purchases';
+        }
+
+        $purchaseTable   = (new Purchase())->getTable();
+        $hasReceivedAt   = Schema::hasColumn($purchaseTable, 'received_at');
+        $hasDeliveryDate = Schema::hasColumn($purchaseTable, 'delivery_date');
+
+        $records = ProcurementRequest::query()
+            ->with($relations)
+            ->where(function ($q) use ($currentPr) {
+                $q->where('id', $currentPr->id)
+                  ->orWhereHas('winnerVendor');
+            })
+            ->where(function ($q) {
+                $q->where('source', 'consumable')
+                  ->orWhereHas('items', fn ($iq) => $iq->whereNotNull('consumable_request_item_id'));
+            })
+            ->where('id', '<=', $currentPr->id)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        return $records->map(function ($pr) use ($currentPr, $hasReceivedAt, $hasDeliveryDate) {
+            $purchase = $pr->purchase
+                ?? (isset($pr->purchases) ? $pr->purchases->sortByDesc('id')->first() : null);
+
+            $orderDateRaw = $purchase?->order_date
+                ?? $purchase?->created_at
+                ?? $pr->finalComparison?->request_date
+                ?? $pr->created_at;
+
+            $deliveryDateRaw = null;
+            if ($purchase) {
+                if ($hasReceivedAt && !empty($purchase->received_at)) {
+                    $deliveryDateRaw = $purchase->received_at;
+                } elseif ($hasDeliveryDate && !empty($purchase->delivery_date)) {
+                    $deliveryDateRaw = $purchase->delivery_date;
+                }
+            }
+
+            $days = ($orderDateRaw && $deliveryDateRaw)
+                ? Carbon::parse($orderDateRaw)->startOfDay()->diffInDays(Carbon::parse($deliveryDateRaw)->startOfDay())
+                : null;
+
+            $items = $pr->items->map(fn ($item) => [
+                'item_name' => $item->item_name ?? '-',
+                'qty'       => (float) ($item->quantity ?? 0),
+                'unit'      => $item->unit ?? '',
+            ])->all();
+
+            if (empty($items)) {
+                $items = [[
+                    'item_name' => $pr->description ?? '-',
+                    'qty'       => 1,
+                    'unit'      => 'Unit',
+                ]];
+            }
+
+            return [
+                'id'               => $pr->id,
+                'is_current'       => (int) $pr->id === (int) $currentPr->id,
+                'pr_no'            => ltrim((string) ($pr->finalComparison?->final_number ?: $pr->no), '/'),
+                'pr_date'          => optional($pr->created_at)->format('d-M-y') ?? '-',
+                'division'         => $pr->division ?: '-',
+                'pic'              => $pr->request_by ?: ($pr->prepared_by ?: '-'),
+                'procurement_date' => optional($pr->created_at)->format('d-M-y') ?? '-',
+                'order_date'       => $orderDateRaw ? Carbon::parse($orderDateRaw)->format('d-M-y') : '-',
+                'delivery_date'    => $deliveryDateRaw ? Carbon::parse($deliveryDateRaw)->format('d-M-y') : 'Pending',
+                'is_delivered'     => !is_null($deliveryDateRaw),
+                'lead_time_days'   => $days,
+                'items'            => $items,
+            ];
+        })->all();
     }
 
     private function normalizeCustomSignatures(Request $request): array
@@ -371,7 +468,6 @@ class ProcurementRequestController extends Controller
         $prefix = trim((string) $request->input('no_prefix'));
         $suffix = trim((string) $request->input('no_suffix'));
 
-        // Auto-generate suffix jika kosong
         if ($suffix === '') {
             $divisionCode = 'OPS/PICT';
             if (!empty($procurementRequest->no) && !$this->isDraftNumber($procurementRequest->no)) {
@@ -383,9 +479,9 @@ class ProcurementRequestController extends Controller
                     }
                 }
             }
-            
+
             $romawiMap = [1 => 'I', 2 => 'II', 3 => 'III', 4 => 'IV', 5 => 'V', 6 => 'VI', 7 => 'VII', 8 => 'VIII', 9 => 'IX', 10 => 'X', 11 => 'XI', 12 => 'XII'];
-            $romawi = $romawiMap[(int)date('n')] ?? '';
+            $romawi = $romawiMap[(int) date('n')] ?? '';
             $year = date('Y');
             $suffix = $divisionCode . '-' . $romawi . '-' . $year;
         }
@@ -663,7 +759,6 @@ class ProcurementRequestController extends Controller
         if (!$path) return null;
         if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) return $path;
 
-        // Hormati disk tempat file disimpan (r2 / public), fallback ke r2.
         $diskName = (string) ($att['disk'] ?? '') ?: 'r2';
         try {
             return Storage::disk($diskName)->url(ltrim($path, '/'));
@@ -708,10 +803,6 @@ class ProcurementRequestController extends Controller
         return null;
     }
 
-    /**
-     * @param bool $embedImages true = sertakan data URI base64 (untuk PDF/DomPDF);
-     *                          false = cukup URL publik (untuk halaman cetak browser, jauh lebih ringan).
-     */
     private function buildFinalPrViewData(ProcurementRequest $procurementRequest, bool $embedImages = true): array
     {
         $procurement = $this->mapToPrintData($procurementRequest);
@@ -819,14 +910,12 @@ class ProcurementRequestController extends Controller
 
         $procurement['reason_choose_vendor'] = $this->generateReasonText($procurementRequest);
 
-        // 3 slot ATAS (urutan tetap): Ops. MGR -> FEM. MGR -> COO
         $procurement['signatures'] = [
             ['role' => 'Ops. MGR', 'name' => $final?->ops_mgr_name ?: ($procurementRequest->ops_manager_name ?? ''), 'approved' => false],
             ['role' => 'FEM. MGR', 'name' => $final?->fem_mgr_name ?: ($procurementRequest->fem_manager_name ?? ''), 'approved' => false],
             ['role' => 'COO',      'name' => $final?->coo_name      ?: ($procurementRequest->coo_name ?? ''),         'approved' => false],
         ];
 
-        // 3 slot BAWAH (urutan tetap): Accounting MGR -> CFO -> CEO. Tidak difilter agar posisi tidak bergeser.
         $procurement['bottom_signatures'] = [
             ['role' => 'Accounting MGR', 'name' => $final?->accounting_mgr_name ?? '', 'approved' => false],
             ['role' => 'CFO',            'name' => $final?->cfo_name ?? '',            'approved' => false],
@@ -839,6 +928,9 @@ class ProcurementRequestController extends Controller
         ] as $flag) {
             $procurement[$flag] = (bool) ($procurementRequest->{$flag} ?? false);
         }
+
+        $procurement['is_consumable']      = $this->isFromConsumableRequest($procurementRequest);
+        $procurement['consumable_summary'] = $this->buildConsumableSummaryHistory($procurementRequest);
 
         return $procurement;
     }
@@ -858,7 +950,6 @@ class ProcurementRequestController extends Controller
         $isDraft2 = $this->isDraftNumber($final?->final_number);
         $isDraft  = $isDraft1 || $isDraft2;
 
-        // Data Halaman 1 (PR 1)
         $pr1Raw = $this->mapToPrintData($procurementRequest);
         $pr1 = [
             'no'          => $pr1Raw['no'],
