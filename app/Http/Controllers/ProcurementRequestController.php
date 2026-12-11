@@ -74,10 +74,17 @@ class ProcurementRequestController extends Controller
             return collect();
         }
 
-        return Signer::query()
-            ->when(Schema::hasColumn('signers', 'is_active'), fn ($q) => $q->where('is_active', true))
-            ->orderBy('name')
-            ->get();
+        $query = Signer::query();
+
+        if (Schema::hasColumn('signers', 'is_active')) {
+            $query->where('is_active', true);
+        }
+
+        if (Schema::hasColumn('signers', 'sort_order')) {
+            $query->orderBy('sort_order');
+        }
+
+        return $query->orderBy('name')->get();
     }
 
     private function userOptions()

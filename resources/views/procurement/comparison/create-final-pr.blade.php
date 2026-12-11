@@ -34,22 +34,31 @@
 
     $existingFinal = $procurement->finalComparison;
 
-    // 1. Ambil Master Signature langsung (prioritas: variabel controller -> query model MasterSignature)
-    $rawMaster = $masterSignatures ?? $signatures ?? null;
+    // 1. Ambil Master Signature langsung dari Signer (prioritas: variabel controller -> Signer -> fallback model lain)
+    $rawMaster = $masterSignatures ?? $signers ?? $signatures ?? null;
     if (is_null($rawMaster)) {
         foreach ([
+            \App\Models\Signer::class,
             \App\Models\MasterSignature::class,
             \App\Models\Signature::class,
             \App\Models\ProcurementSignature::class,
         ] as $sigModel) {
             if (class_exists($sigModel)) {
+                $instance = new $sigModel;
+                $table = $instance->getTable();
+                if (!\Illuminate\Support\Facades\Schema::hasTable($table)) {
+                    continue;
+                }
                 $q = $sigModel::query();
                 try {
-                    if (\Illuminate\Support\Facades\Schema::hasColumn((new $sigModel)->getTable(), 'is_active')) {
+                    if (\Illuminate\Support\Facades\Schema::hasColumn($table, 'is_active')) {
                         $q->where('is_active', true);
                     }
+                    if (\Illuminate\Support\Facades\Schema::hasColumn($table, 'sort_order')) {
+                        $q->orderBy('sort_order');
+                    }
                 } catch (\Throwable $e) {}
-                $rawMaster = $q->get();
+                $rawMaster = $q->orderBy('name')->get();
                 break;
             }
         }
