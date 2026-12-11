@@ -80,7 +80,31 @@
                     @forelse ($requests as $r)
                         @php
                             $currStatus = $r->status ?? 'pending';
-                            $isAllSigned = $r->is_pic_approved && $r->is_ops_approved && $r->is_fem_approved && $r->is_coo_approved;
+
+                            // Resolve custom signatures tanpa bergantung pada kolom is_*_approved yang sudah dihapus
+                            $resolvedSigs = [];
+                            if (method_exists($r, 'resolvedSignatures')) {
+                                $resolvedSigs = $r->resolvedSignatures();
+                            } elseif (!empty($r->custom_signatures)) {
+                                $decoded = is_string($r->custom_signatures)
+                                    ? json_decode($r->custom_signatures, true)
+                                    : $r->custom_signatures;
+                                $resolvedSigs = is_array($decoded) ? $decoded : [];
+                            }
+
+                            $activeSigners = collect($resolvedSigs)
+                                ->filter(fn ($s) => is_array($s) && filled(trim((string) ($s['name'] ?? ''))))
+                                ->values();
+
+                            $hasActiveSigners = $activeSigners->isNotEmpty();
+                            $signerRolesLabel = $activeSigners->pluck('role')->filter()->implode(', ');
+
+                            // Di alur baru: dianggap siap vendor jika sudah approved & memiliki minimal 1 signer terpasang
+                            // (atau sudah melewati tahap approved ke processed/final)
+                            $isAllSigned = in_array($currStatus, [
+                                'processed', 'pending_review_final', 'pending_final_sign', 'final_approved', 'received', 'completed'
+                            ]) || ($currStatus === 'approved' && $hasActiveSigners && (bool) ($r->signatures_validated_at ?? $r->ttd_approved_at ?? false));
+
                             $isAdmin = auth()->user()->hasAnyRole(['Super Admin', 'Admin']);
                             $isOwner = auth()->id() === $r->user_id
                                 || (filled(auth()->user()->name) && mb_strtolower(trim((string) auth()->user()->name)) === mb_strtolower(trim((string) $r->request_by)));
@@ -148,7 +172,7 @@
                                         </div>
                                     @endif
 
-                                    <div class="mt-1">
+                                    <div class="mt-1 flex items-center gap-1.5 flex-wrap">
                                         @if($r->source === 'consumable')
                                             <span class="inline-flex items-center rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800/50">
                                                 CONSUMABLE
@@ -156,6 +180,12 @@
                                         @else
                                             <span class="inline-flex items-center rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-700">
                                                 MANUAL
+                                            </span>
+                                        @endif
+
+                                        @if($signerRolesLabel)
+                                            <span class="text-[10px] text-gray-400 dark:text-gray-500" title="TTD: {{ $signerRolesLabel }}">
+                                                {{ \Illuminate\Support\Str::limit($signerRolesLabel, 24) }}
                                             </span>
                                         @endif
                                     </div>
