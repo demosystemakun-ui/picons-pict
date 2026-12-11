@@ -281,15 +281,6 @@
                 Kembali
             </a>
 
-            @if($isAdmin && in_array($currStatus, ['pending', 'approved'], true) && $isDraftNumber)
-                <a href="{{ route('procurement.pdf', $procurementRequest) }}" target="_blank" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 transition">
-                    <i data-lucide="file-text" class="w-3.5 h-3.5"></i> Preview PDF (Draft)
-                </a>
-                <a href="{{ route('procurement.print', $procurementRequest) }}" target="_blank" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 transition">
-                    <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print (Draft)
-                </a>
-            @endif
-
             @if($isAdmin)
                 @if($currStatus === 'pending')
                     <button type="button" onclick="openActionModal('approved')" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
