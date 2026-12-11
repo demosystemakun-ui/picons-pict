@@ -64,6 +64,12 @@
         'received', 'completed',
     ], true) || ($currStatus === 'approved' && $hasOfficialNumber);
 
+    $canOpenComparison = $isReadyToPrint || in_array($currStatus, [
+        'approved', 'ready_to_print', 'processed',
+        'pending_review_final', 'pending_final_sign', 'final_approved',
+        'received', 'completed',
+    ], true);
+
     $displayStatus = match (true) {
         $currStatus === 'approved' && $hasOfficialNumber => 'ready_to_print',
         $currStatus === 'ready_for_vendor'               => 'ready_to_print',
@@ -94,6 +100,7 @@
     $isFinalStage = in_array($currStatus, ['processed', 'final_approved', 'received', 'completed'], true);
     $isDraftDoc   = $isDraftNumber || in_array($currStatus, ['pending', 'revision'], true);
     $method       = $procurementRequest->procurement_method ?? 'po';
+    $finalPr      = $procurementRequest->finalComparison;
 
     /* ═══ NORMALISASI DATA UNTUK TEMPLATE SURAT ═══ */
     $orderType = [
@@ -254,14 +261,14 @@
             <div class="min-w-0">
                 <div class="flex items-center gap-3 flex-wrap">
                     <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-gray-900 dark:text-white font-mono">
-                        {{ $procurementRequest->finalComparison?->final_number ?? $procurementRequest->no }}
+                        {{ $finalPr?->final_number ?? $procurementRequest->no }}
                     </h1>
                     <span class="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-800 px-2.5 py-1 rounded-md border border-gray-200 dark:border-gray-700">
                         <span class="h-1.5 w-1.5 rounded-full {{ $meta['color'] }} {{ $currStatus === 'pending' ? 'animate-pulse' : '' }}"></span>
                         {{ $meta['label'] }}
                     </span>
                 </div>
-                @if($procurementRequest->finalComparison?->final_number)
+                @if($finalPr?->final_number)
                     <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">Initial PR: <span class="font-mono">{{ $procurementRequest->no }}</span></p>
                 @endif
                 <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">Created on {{ $procurementRequest->created_at->format('d M Y, H:i') }} WIB</p>
@@ -296,7 +303,7 @@
                     </button>
                 @endif
 
-                @if($isReadyToPrint)
+                @if($canOpenComparison)
                     <a href="{{ route('procurement.comparisons.index', $procurementRequest) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">
                         <i data-lucide="git-compare" class="w-3.5 h-3.5"></i> Select Vendor &amp; Comparison
                     </a>
@@ -308,7 +315,7 @@
                     </button>
                 @endif
 
-                @if(in_array($currStatus, ['pending', 'approved', 'ready_to_print', 'revision'], true))
+                @if(in_array($currStatus, ['pending', 'approved', 'ready_to_print', 'revision'], true) && $isDraftNumber)
                     <a href="{{ route('procurement.edit', $procurementRequest) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-700 hover:bg-blue-800 text-white transition">
                         <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Ubah
                     </a>
@@ -349,6 +356,25 @@
         </div>
     </div>
 
+    {{-- BANNER RELASI PR 2 (JIKA SUDAH ADA) --}}
+    @if($finalPr)
+        <div class="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/70 dark:bg-indigo-900/20 px-4 py-3 text-xs">
+            <div class="text-indigo-900 dark:text-indigo-200">
+                <span class="font-semibold">PR 2 Terhubung:</span>
+                <span class="font-mono ml-1">{{ $finalPr->final_number }}</span>
+                <span class="ml-2 text-indigo-700 dark:text-indigo-300">({{ strtoupper($finalPr->status ?? 'draft') }})</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <a href="{{ route('procurement.comparisons.index', $procurementRequest) }}" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-medium transition">
+                    Buka Comparison
+                </a>
+                <a href="{{ route('procurement.print.final', $procurementRequest) }}" target="_blank" class="px-2.5 py-1 rounded border border-indigo-300 bg-white text-indigo-800 hover:bg-indigo-50 font-medium transition">
+                    Print PR 2
+                </a>
+            </div>
+        </div>
+    @endif
+
     {{-- FORM EDIT NOMOR PR (AKTIF SAAT PENDING ATAU APPROVED/PENDING NUMBER) --}}
     @if($isAdmin && in_array($currStatus, ['pending', 'approved'], true) && $isDraftNumber)
         <div class="no-print p-4 bg-sky-50 dark:bg-sky-900/20 border border-sky-200 dark:border-sky-800/60 rounded-lg">
@@ -380,7 +406,7 @@
                 <input type="hidden" name="no_suffix" value="{{ $suffix }}">
                 <button type="submit" class="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white text-sm font-medium rounded-md transition shadow-sm whitespace-nowrap">Save Number</button>
             </form>
-            <p class="text-xs text-sky-700 dark:text-sky-400 mt-1.5">Enter the sequence number only (e.g. 15). Once saved and approved, the PR becomes Ready to Print.</p>
+            <p class="text-xs text-sky-700 dark:text-sky-400 mt-1.5">Enter the sequence number only (e.g. 15). Once saved and approved, the PR becomes Ready to Print and button Ubah will lock.</p>
         </div>
     @endif
 
@@ -457,7 +483,6 @@
                         <td colspan="4" class="pr-section-hint">{{ $section['hint'] }}</td>
                     </tr>
                     <tr>
-                        {{-- JIKA BARANG LEBIH DARI 1, TAMPILKAN TABEL DETAIL & REASON --}}
                         @if($section['label'] === 'Required spec' && $itemCount > 1)
                             <td colspan="5" style="padding: 0; border: 1px solid #000;">
                                 <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
@@ -565,7 +590,7 @@
                 </tr>
             </table>
 
-            {{-- ═══ SIGNATURES (DINAMIS TANPA VALIDASI FLAG LAMA) ═══ --}}
+            {{-- ═══ SIGNATURES (DINAMIS) ═══ --}}
             @if($sigCount > 0)
             <table class="pr-sign-table" style="table-layout: fixed; width: 100%;">
                 <tr>

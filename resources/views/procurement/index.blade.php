@@ -73,12 +73,19 @@
                             $currStatus = $r->status ?? 'pending';
                             $rawNo = strtoupper(trim((string) ($r->final_number ?: $r->no)));
                             $hasOfficialNumber = $rawNo !== '' && !str_starts_with($rawNo, 'DRAFT-');
+                            $isDraftNumber = !$hasOfficialNumber;
 
                             $isReadyToPrint = in_array($currStatus, [
                                 'ready_to_print', 'ready_for_vendor', 'processed',
                                 'pending_review_final', 'pending_final_sign', 'final_approved',
                                 'received', 'completed',
                             ], true) || ($currStatus === 'approved' && $hasOfficialNumber);
+
+                            $canOpenComparison = $isReadyToPrint || in_array($currStatus, [
+                                'approved', 'ready_to_print', 'processed',
+                                'pending_review_final', 'pending_final_sign', 'final_approved',
+                                'received', 'completed',
+                            ], true);
 
                             $displayStatus = match (true) {
                                 $currStatus === 'approved' && $hasOfficialNumber => 'ready_to_print',
@@ -227,7 +234,7 @@
                                                     <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
                                                 @endif
 
-                                                @if($isReadyToPrint || in_array($currStatus, ['processed', 'pending_review_final', 'pending_final_sign', 'final_approved', 'received', 'completed'], true))
+                                                @if($canOpenComparison && $isAdmin)
                                                     <a href="{{ route('procurement.comparisons.index', $r) }}" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                                                         <i data-lucide="git-compare" class="w-3.5 h-3.5"></i> Vendor Comparison
                                                     </a>
@@ -247,7 +254,7 @@
                                                     </a>
                                                 @endif
 
-                                                @if(in_array($currStatus, ['pending', 'approved', 'revision'], true) && $isAdmin)
+                                                @if(in_array($currStatus, ['pending', 'approved', 'ready_to_print', 'revision'], true) && $isDraftNumber && $isAdmin)
                                                     <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
                                                     <a href="{{ route('procurement.edit', $r) }}" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition">
                                                         <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit Data
@@ -448,3 +455,4 @@ document.addEventListener('keydown', function(e) {
 });
 </script>
 @endpush
+@endsection
