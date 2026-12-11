@@ -147,6 +147,8 @@
             'active' => request()->routeIs('reports.*'),
             'links'  => [
                 ['route' => 'reports.index', 'label' => 'Purchase & Vendor Report'],
+                ['route' => 'reports.consumable-summary', 'label' => 'Consumable Summary'],
+                ['route' => 'reports.procurement', 'label' => 'Procurement Report'],
             ],
         ])
 
