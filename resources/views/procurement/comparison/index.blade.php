@@ -134,6 +134,7 @@
 
     /* ═══════════════════════════════════════════════════════════════
     CHECKLIST TRACKING BARANG PR AWAL VS HASIL SCAN/COMPARE VENDOR
+    (Minimal 2 vendor berbeda harus cocok agar otomatis tercentang)
     ═══════════════════════════════════════════════════════════════ */
     $prItemsList = ($procurement->items && $procurement->items->count() > 0)
         ? $procurement->items
@@ -216,6 +217,9 @@
             ? 'id_' . $prItem->id
             : 'idx_' . $idx . '_' . md5($rawName);
 
+        $matchedVendorNames     = array_keys($matchedVendors);
+        $isComparedByTwoVendors = count($matchedVendorNames) >= 2;
+
         return [
             'key'             => $uniqueKey,
             'item_name'       => $rawName,
@@ -224,8 +228,8 @@
             'note'            => $prItem->item_requirement_note,
             'quantity'        => $prItem->quantity,
             'unit'            => $prItem->unit ?? '',
-            'auto_compared'   => count($matchedVendors) > 0,
-            'matched_vendors' => array_keys($matchedVendors),
+            'auto_compared'   => $isComparedByTwoVendors,
+            'matched_vendors' => $matchedVendorNames,
         ];
     });
 
@@ -317,7 +321,7 @@
                         Daftar Barang PR Awal yang Harus Dicari &amp; Di-compare
                     </h2>
                     <p class="text-xs text-gray-500 dark:text-gray-400">
-                        Otomatis tercentang saat nama barang cocok, atau centang manual jika istilah produk di vendor berbeda
+                        Otomatis tercentang saat nama barang cocok di minimal 2 vendor, atau centang manual jika istilah produk berbeda
                     </p>
                 </div>
             </div>
@@ -360,7 +364,7 @@
                     </button>
                 </div>
                 <span class="text-[11px] text-gray-400 dark:text-gray-500">
-                    Centang manual di kolom kiri jika istilah nama barang berbeda dengan hasil scan
+                    Otomatis aktif jika terdeteksi di ≥ 2 vendor (atau centang manual jika istilah berbeda)
                 </span>
             </div>
 
@@ -384,7 +388,7 @@
                                     : 'bg-amber-50/25 dark:bg-amber-950/10'">
                                 <td class="px-3 py-2.5 text-center">
                                     <label class="inline-flex items-center justify-center cursor-pointer"
-                                        title="{{ $chk['auto_compared'] ? 'Terdeteksi otomatis dari data vendor' : 'Centang manual jika sudah di-compare' }}">
+                                        title="{{ $chk['auto_compared'] ? 'Terdeteksi otomatis di ≥ 2 vendor' : 'Centang manual jika sudah di-compare' }}">
                                         <input type="checkbox"
                                             :checked="isItemDone('{{ $chk['key'] }}')"
                                             @change="toggleManualCheck('{{ $chk['key'] }}', $event.target.checked)"
@@ -444,12 +448,17 @@
                                 </td>
                                 <td class="px-3.5 py-2.5 text-[11px]">
                                     @if(count($chk['matched_vendors']) > 0)
-                                        <div class="flex flex-wrap gap-1">
+                                        <div class="flex flex-wrap items-center gap-1">
                                             @foreach($chk['matched_vendors'] as $mv)
-                                                <span class="rounded bg-white dark:bg-gray-800 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 font-medium text-emerald-800 dark:text-emerald-300">
+                                                <span class="rounded bg-white dark:bg-gray-800 border {{ $chk['auto_compared'] ? 'border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300' : 'border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300' }} px-2 py-0.5 font-medium">
                                                     {{ $mv }}
                                                 </span>
                                             @endforeach
+                                            @if(!$chk['auto_compared'])
+                                                <span class="text-[10px] text-amber-700 dark:text-amber-400 font-medium">
+                                                    (baru 1 vendor, butuh ≥ 2)
+                                                </span>
+                                            @endif
                                         </div>
                                     @else
                                         <span x-show="isManualChecked('{{ $chk['key'] }}')" x-cloak
