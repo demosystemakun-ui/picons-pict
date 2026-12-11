@@ -43,7 +43,7 @@ class ProcurementRequestController extends Controller
         return $procurementRequest->items->contains(fn ($it) => !empty($it->consumable_request_item_id));
     }
 
-    private function buildConsumableSummaryHistory(ProcurementRequest $currentPr): array
+   private function buildConsumableSummaryHistory(ProcurementRequest $currentPr): array
     {
         if (!$this->isFromConsumableRequest($currentPr)) {
             return [];
@@ -62,72 +62,77 @@ class ProcurementRequestController extends Controller
 
         $records = ProcurementRequest::query()
             ->with($relations)
-            ->where(function ($q) use ($currentPr) {
-                $q->where('id', $currentPr->id)
-                  ->orWhereHas('winnerVendor');
-            })
+            ->where('id', '<', $currentPr->id)
+            ->whereHas('winnerVendor')
             ->where(function ($q) {
                 $q->where('source', 'consumable')
                   ->orWhereHas('items', fn ($iq) => $iq->whereNotNull('consumable_request_item_id'));
             })
-            ->where('id', '<=', $currentPr->id)
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
 
-        return $records->map(function ($pr) use ($currentPr, $hasReceivedAt, $hasDeliveryDate) {
-            $purchase = $pr->purchase
-                ?? (isset($pr->purchases) ? $pr->purchases->sortByDesc('id')->first() : null);
+        return $records
+            ->map(function ($pr) use ($hasReceivedAt, $hasDeliveryDate) {
+                $purchase = $pr->purchase
+                    ?? (isset($pr->purchases) ? $pr->purchases->sortByDesc('id')->first() : null);
 
-            $orderDateRaw = $purchase?->order_date
-                ?? $purchase?->created_at
-                ?? $pr->finalComparison?->request_date
-                ?? $pr->created_at;
-
-            $deliveryDateRaw = null;
-            if ($purchase) {
-                if ($hasReceivedAt && !empty($purchase->received_at)) {
-                    $deliveryDateRaw = $purchase->received_at;
-                } elseif ($hasDeliveryDate && !empty($purchase->delivery_date)) {
-                    $deliveryDateRaw = $purchase->delivery_date;
+                $deliveryDateRaw = null;
+                if ($purchase) {
+                    if ($hasReceivedAt && !empty($purchase->received_at)) {
+                        $deliveryDateRaw = $purchase->received_at;
+                    } elseif ($hasDeliveryDate && !empty($purchase->delivery_date)) {
+                        $deliveryDateRaw = $purchase->delivery_date;
+                    }
                 }
-            }
 
-            $days = ($orderDateRaw && $deliveryDateRaw)
-                ? Carbon::parse($orderDateRaw)->startOfDay()->diffInDays(Carbon::parse($deliveryDateRaw)->startOfDay())
-                : null;
+                // Kecualikan yang delivery date-nya masih Pending / kosong
+                if (is_null($deliveryDateRaw)) {
+                    return null;
+                }
 
-            $items = $pr->items->map(fn ($item) => [
-                'item_name' => $item->item_name ?? '-',
-                'qty'       => (float) ($item->quantity ?? 0),
-                'unit'      => $item->unit ?? '',
-            ])->all();
+                $orderDateRaw = $purchase?->order_date
+                    ?? $purchase?->created_at
+                    ?? $pr->finalComparison?->request_date
+                    ?? $pr->created_at;
 
-            if (empty($items)) {
-                $items = [[
-                    'item_name' => $pr->description ?? '-',
-                    'qty'       => 1,
-                    'unit'      => 'Unit',
-                ]];
-            }
+                $days = $orderDateRaw
+                    ? Carbon::parse($orderDateRaw)->startOfDay()->diffInDays(Carbon::parse($deliveryDateRaw)->startOfDay())
+                    : null;
 
-            return [
-                'id'               => $pr->id,
-                'is_current'       => (int) $pr->id === (int) $currentPr->id,
-                'pr_no'            => ltrim((string) ($pr->finalComparison?->final_number ?: $pr->no), '/'),
-                'pr_date'          => optional($pr->created_at)->format('d-M-y') ?? '-',
-                'division'         => $pr->division ?: '-',
-                'pic'              => $pr->request_by ?: ($pr->prepared_by ?: '-'),
-                'procurement_date' => optional($pr->created_at)->format('d-M-y') ?? '-',
-                'order_date'       => $orderDateRaw ? Carbon::parse($orderDateRaw)->format('d-M-y') : '-',
-                'delivery_date'    => $deliveryDateRaw ? Carbon::parse($deliveryDateRaw)->format('d-M-y') : 'Pending',
-                'is_delivered'     => !is_null($deliveryDateRaw),
-                'lead_time_days'   => $days,
-                'items'            => $items,
-            ];
-        })->all();
+                $items = $pr->items->map(fn ($item) => [
+                    'item_name' => $item->item_name ?? '-',
+                    'qty'       => (float) ($item->quantity ?? 0),
+                    'unit'      => $item->unit ?? '',
+                ])->all();
+
+                if (empty($items)) {
+                    $items = [[
+                        'item_name' => $pr->description ?? '-',
+                        'qty'       => 1,
+                        'unit'      => 'Unit',
+                    ]];
+                }
+
+                return [
+                    'id'               => $pr->id,
+                    'is_current'       => false,
+                    'pr_no'            => ltrim((string) ($pr->finalComparison?->final_number ?: $pr->no), '/'),
+                    'pr_date'          => optional($pr->created_at)->format('d-M-y') ?? '-',
+                    'division'         => $pr->division ?: '-',
+                    'pic'              => $pr->request_by ?: ($pr->prepared_by ?: '-'),
+                    'procurement_date' => optional($pr->created_at)->format('d-M-y') ?? '-',
+                    'order_date'       => $orderDateRaw ? Carbon::parse($orderDateRaw)->format('d-M-y') : '-',
+                    'delivery_date'    => Carbon::parse($deliveryDateRaw)->format('d-M-y'),
+                    'is_delivered'     => true,
+                    'lead_time_days'   => $days,
+                    'items'            => $items,
+                ];
+            })
+            ->filter()
+            ->values()
+            ->all();
     }
-
     private function normalizeCustomSignatures(Request $request): array
     {
         $raw = $request->input('signatures') ?? $request->input('custom_signatures');

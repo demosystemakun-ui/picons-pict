@@ -266,19 +266,6 @@
         font-weight: bold;
         text-align: center;
     }
-    .csum-current-row td {
-        background: #fefce8;
-    }
-    .csum-badge-now {
-        display: inline-block;
-        margin-top: 2px;
-        padding: 1px 5px;
-        border-radius: 4px;
-        background: #0d9488;
-        color: #fff;
-        font-size: 8px;
-        font-weight: bold;
-    }
 </style>
 </head>
 <body>
@@ -574,7 +561,9 @@
     $hasEvidence       = count($evidenceRowsList) > 0;
     $attachmentCount   = $attachments->count();
     $evidencePages     = array_chunk($evidenceRowsList, 3);
-    $consumableSummary = collect($p['consumable_summary'] ?? []);
+    $consumableSummary = collect($p['consumable_summary'] ?? [])
+        ->filter(fn ($grp) => empty($grp['is_current']) && !empty($grp['is_delivered']))
+        ->values();
 @endphp
 
 {{-- ═══ HALAMAN 1: PR 1 (INITIAL PURCHASE REQUEST) ═══ --}}
@@ -1010,7 +999,7 @@
     @endforeach
 @endif
 
-{{-- ═══ LAMPIRAN KE-4: SUMMARY PURCHASE CONSUMABLE OPERATION (SEKARANG & SEBELUMNYA) ═══ --}}
+{{-- ═══ LAMPIRAN KE-4: SUMMARY PURCHASE CONSUMABLE OPERATION (RIWAYAT TERKIRIM SEBELUMNYA) ═══ --}}
 @if(!empty($p['is_consumable']) && $consumableSummary->isNotEmpty())
     <div class="sheet consumable-summary-section">
         @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
@@ -1035,18 +1024,14 @@
                 @php
                     $grpItems = $grp['items'] ?? [];
                     $rowspan  = max(count($grpItems), 1);
-                    $isNow    = !empty($grp['is_current']);
                 @endphp
-                <tbody class="csum-group {{ $isNow ? 'csum-current-row' : '' }}">
+                <tbody class="csum-group">
                     @foreach($grpItems as $i => $it)
                         <tr>
                             @if($i === 0)
                                 <td rowspan="{{ $rowspan }}" style="vertical-align: top;">
                                     <div style="font-weight: bold;">{{ $grp['pr_no'] ?? '-' }}</div>
                                     <div style="color: #374151;">{{ $grp['pr_date'] ?? '-' }}</div>
-                                    @if($isNow)
-                                        <span class="csum-badge-now">PR SAAT INI</span>
-                                    @endif
                                 </td>
                             @endif
 
@@ -1066,13 +1051,7 @@
                                 <td rowspan="{{ $rowspan }}" style="text-align: center;">{{ $grp['pic'] ?? '-' }}</td>
                                 <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;">{{ $grp['procurement_date'] ?? '-' }}</td>
                                 <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;">{{ $grp['order_date'] ?? '-' }}</td>
-                                <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;">
-                                    @if(!empty($grp['is_delivered']))
-                                        {{ $grp['delivery_date'] ?? '-' }}
-                                    @else
-                                        <span style="color: #b45309; font-weight: bold;">Pending</span>
-                                    @endif
-                                </td>
+                                <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;">{{ $grp['delivery_date'] ?? '-' }}</td>
                                 <td rowspan="{{ $rowspan }}" style="text-align: center; font-weight: bold; white-space: nowrap;">
                                     {{ $grp['lead_time_days'] !== null ? $grp['lead_time_days'] : '-' }}
                                 </td>
