@@ -6,6 +6,48 @@
 
 @section('content')
 @php
+    if (! function_exists('pr_form_nl2p')) {
+        function pr_form_nl2p(?string $str): string {
+            $cleaned = preg_replace("/[\r\n]{3,}/", "\n\n", trim($str ?? ''));
+            return nl2br(e($cleaned));
+        }
+    }
+
+    if (! function_exists('pr_form_checkbox')) {
+        function pr_form_checkbox(bool $checked): string {
+            return $checked ? '&#9745;' : '&#9744;';
+        }
+    }
+
+    if (! function_exists('pr_form_detail_text')) {
+        function pr_form_detail_text(?array $it): string {
+            if (!$it) return '';
+
+            $name = trim((string) ($it['item'] ?? $it['item_name'] ?? ''));
+            $d    = [];
+
+            if (!empty($it['brand']) && trim($it['brand']) !== '-')       $d[] = 'Brand: ' . trim($it['brand']);
+            if (!empty($it['type']) && trim($it['type']) !== '-')         $d[] = 'Type: ' . trim($it['type']);
+            if (!empty($it['model']) && trim($it['model']) !== '-')       $d[] = 'Model: ' . trim($it['model']);
+            if (!empty($it['capacity']) && trim($it['capacity']) !== '-') $d[] = 'Capacity: ' . trim($it['capacity']);
+
+            if (!empty($it['specs'])) {
+                foreach (preg_split('/\r\n|\r|\n/', (string) $it['specs']) as $line) {
+                    $line = trim($line);
+                    if ($line !== '' && $line !== '-') {
+                        $d[] = $line;
+                    }
+                }
+            }
+
+            if (!empty($it['requirement']) && trim($it['requirement']) !== '-') {
+                $d[] = 'Reason: ' . trim((string) $it['requirement']);
+            }
+
+            return $name . (count($d) ? ' (' . implode(', ', $d) . ')' : '');
+        }
+    }
+
     $winner = $procurement->winnerVendor;
     $winnerStar = (float) ($winner->rating_star ?? $winner->saw_rating ?? 0);
     $winnerSold = (int) ($winner->sold_count ?? 0);
@@ -193,37 +235,217 @@
         ];
     })->values();
 
-    $initialPrItems = ($procurement->items && $procurement->items->count() > 0)
-        ? $procurement->items
-        : collect([(object) [
-            'item_name' => $procurement->item_name ?? $procurement->description,
-            'quantity'  => $procurement->quantity ?? 1,
-            'unit'      => $procurement->unit ?? 'Pcs',
-        ]]);
+    /* ═══ DATA TEMPLATE SURAT RESMI (SAMA DENGAN show.blade.php) ═══ */
+    $orderType = [
+        'new_order'    => (bool) $procurement->is_new_order,
+        'repeat_order' => (bool) $procurement->is_repeat_order,
+        'goods'        => (bool) $procurement->is_goods,
+        'services'     => (bool) $procurement->is_services,
+    ];
+
+    $orderTypeCells = [
+        ['key' => 'new_order',    'label' => 'New Order',    'width' => '19%'],
+        ['key' => 'repeat_order', 'label' => 'Repeat Order', 'width' => '20%'],
+        ['key' => 'goods',        'label' => 'Goods',        'width' => '17%'],
+        ['key' => 'services',     'label' => 'Services',     'width' => '20%'],
+    ];
+
+    $basicInfoPr1 = [
+        ['label' => 'DATE',         'value' => optional($procurement->date ?? $procurement->created_at)->format('d F Y') ?? ''],
+        ['label' => 'REQUEST BY',   'value' => $procurement->request_by ?? ''],
+        ['label' => 'DIVISION',     'value' => $procurement->division ?? ''],
+        ['label' => 'PREPARED BY',  'value' => $procurement->prepared_by ?? ''],
+        ['label' => 'DESCRIPTIONS', 'value' => $procurement->description ?? ''],
+    ];
+
+    $textSections = [
+        [
+            'label' => 'Background',
+            'hint'  => '(Why you would like to purchase?)',
+            'value' => $procurement->background ?? '',
+        ],
+        [
+            'label' => 'Purpose',
+            'hint'  => '(What is the effect to purchase it? What is if not purchase it?)',
+            'value' => $procurement->purpose ?? '',
+        ],
+        [
+            'label' => 'Required spec',
+            'hint'  => '(Detail and reason of it)',
+            'value' => $procurement->required_spec ?? '',
+        ],
+    ];
+
+    // Normalisasi Purchase Items PR 1
+    $rawItems = [];
+    if ($procurement->items && $procurement->items->isNotEmpty()) {
+        foreach ($procurement->items as $item) {
+            $itemName = trim((string) ($item->item_name ?? ''));
+            if (!empty($item->unit)) {
+                $itemName .= ' (' . trim($item->unit) . ')';
+            }
+
+            $specsText = trim((string) ($item->specs ?? ''));
+            if ($specsText === '' && !empty($item->item_details)) {
+                $specsText = trim((string) $item->item_details);
+            }
+
+            $rawItems[] = [
+                'item'        => $itemName ?: '-',
+                'item_name'   => $itemName ?: '-',
+                'brand'       => $item->brand ?? '',
+                'type'        => $item->type ?? '',
+                'model'       => $item->model ?? '',
+                'capacity'    => $item->capacity ?? '',
+                'specs'       => $specsText,
+                'requirement' => $item->item_requirement_note ?? $item->requirement ?? $item->reason ?? $item->requirement_note ?? '',
+                'quantity'    => $item->quantity ?? 0,
+            ];
+        }
+    } elseif (!empty($procurement->item_name)) {
+        $rawItems[] = [
+            'item'        => $procurement->item_name,
+            'item_name'   => $procurement->item_name,
+            'brand'       => $procurement->brand ?? '',
+            'type'        => $procurement->type ?? '',
+            'model'       => $procurement->model ?? '',
+            'capacity'    => $procurement->capacity ?? '',
+            'specs'       => $procurement->specs ?? '',
+            'requirement' => $procurement->item_requirement_note ?? $procurement->requirement ?? '',
+            'quantity'    => $procurement->quantity ?? 0,
+        ];
+    }
+
+    $itemCount  = count($rawItems);
+    $rowCount   = max((int) ceil($itemCount / 2), 4);
+    $leftItems  = array_slice($rawItems, 0, $rowCount);
+    $rightItems = array_slice($rawItems, $rowCount);
+
+    // Normalisasi Purchase Items PR 2 (Winner Items)
+    $rawWinnerItems = [];
+    foreach ($itemsToShow as $wItem) {
+        $wName = trim((string) ($wItem->product_name ?? $wItem->item_name ?? '-'));
+        $rawWinnerItems[] = [
+            'item'        => $wName,
+            'item_name'   => $wName,
+            'specs'       => trim((string) ($wItem->variant ?? '')),
+            'requirement' => '',
+            'quantity'    => (int) ($wItem->quantity ?? $wItem->qty ?? 1),
+        ];
+    }
+    $winnerItemCount  = count($rawWinnerItems);
+    $winnerRowCount   = max((int) ceil($winnerItemCount / 2), 4);
+    $winnerLeftItems  = array_slice($rawWinnerItems, 0, $winnerRowCount);
+    $winnerRightItems = array_slice($rawWinnerItems, $winnerRowCount);
+
+    // Tanda Tangan PR 1
+    $resolvedPr1Sigs = method_exists($procurement, 'resolvedSignatures')
+        ? $procurement->resolvedSignatures()
+        : ($procurement->custom_signatures ?? [
+            ['role' => 'PIC',         'name' => $procurement->pic_name ?? ''],
+            ['role' => 'Ops Manager', 'name' => $procurement->ops_manager_name ?? ''],
+            ['role' => 'FEM Manager', 'name' => $procurement->fem_manager_name ?? ''],
+            ['role' => 'COO',         'name' => $procurement->coo_name ?? ''],
+        ]);
+
+    $pr1Signatures = array_values(array_filter(is_array($resolvedPr1Sigs) ? $resolvedPr1Sigs : [], function ($sig) {
+        return is_array($sig) && !empty(trim((string) ($sig['name'] ?? '')));
+    }));
+    $pr1SigCount = count($pr1Signatures);
+    $pr1SigWidth = $pr1SigCount > 0 ? (100 / $pr1SigCount) : 100;
 
     $initialNoUpper = strtoupper(trim((string) $defaultFinalNumber));
     $initialIsDraft = $initialNoUpper === '' || str_starts_with($initialNoUpper, 'DRAFT-');
 @endphp
 
 <style>
-    .draft-watermark-layer {
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        overflow: hidden;
-        z-index: 10;
+    /* ═══ FORMAT SURAT RESMI PROCUREMENT REQUEST (SAMA DENGAN show.blade.php) ═══ */
+    .pr-doc-sheet {
+        font-family: Calibri, Arial, Helvetica, sans-serif;
+        font-size: 11px;
+        color: #000;
+        background: #fff;
+        position: relative;
+        min-width: 720px;
+        max-width: 794px;
     }
-    .draft-watermark-text {
-        font-size: 5.5rem;
+    .pr-watermark {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%) rotate(-38deg);
+        font-size: 120px;
         font-weight: 900;
-        letter-spacing: 0.25em;
-        color: rgba(225, 29, 72, 0.10);
-        transform: rotate(-26deg);
-        user-select: none;
+        color: rgba(200, 200, 200, 0.32);
+        z-index: 10;
+        text-align: center;
         white-space: nowrap;
+        pointer-events: none;
+        font-family: sans-serif;
+        letter-spacing: 6px;
+    }
+    .pr-doc-sheet table { width: 100%; border-collapse: collapse; }
+    .pr-main-table { table-layout: fixed; border: 1.5px solid #000; }
+    .pr-main-table td,
+    .pr-main-table th {
+        border: 1px solid #000;
+        padding: 4px 6px;
+        vertical-align: middle;
+        word-wrap: break-word;
+        color: #000;
+    }
+    .pr-title-cell { text-align: center; padding: 6px 0 4px 0 !important; }
+    .pr-bold-underline-title {
+        font-size: 22px;
+        font-weight: bold;
+        display: inline-block;
+        border-bottom: 2px solid #000;
+        padding-bottom: 1px;
+        line-height: 1.1;
+    }
+    .pr-no-cell { text-align: center; padding: 4px 0 !important; font-size: 11px; }
+    .pr-label-col { width: 24%; font-weight: bold; font-size: 10px; }
+    .pr-section-label { font-weight: normal; width: 24%; font-size: 10px; }
+    .pr-section-hint { text-align: center; font-style: italic; font-size: 9px; }
+    .pr-section-body {
+        height: 64px;
+        vertical-align: top !important;
+        padding: 6px !important;
+        font-size: 10px;
+        line-height: 1.25;
+    }
+    .pr-item-cell {
+        vertical-align: middle !important;
+        padding: 4px 6px !important;
+        font-size: 10px;
+        line-height: 1.3;
+        height: 22px;
+    }
+    .pr-target-body {
+        height: 44px;
+        vertical-align: top !important;
+        padding: 6px !important;
+        font-size: 10px;
+        line-height: 1.25;
+    }
+    .pr-qty { text-align: center; vertical-align: middle !important; font-size: 10.5px; }
+    .pr-chk { font-family: 'DejaVu Sans', sans-serif; font-size: 12px; margin-right: 2px; }
+    .pr-sign-table { width: 100%; margin-top: 12px; border-collapse: collapse; border: none !important; page-break-inside: avoid; }
+    .pr-sign-table td { border: none !important; vertical-align: top; padding: 0; }
+    .pr-sig-box { border: 1px solid #000; background-color: #fff; }
+    .pr-sig-space { height: 54px; text-align: center; vertical-align: top; font-size: 9.5px; padding-top: 5px; }
+    .pr-sig-label { border-top: 1px solid #000; text-align: center; font-size: 9.5px; padding: 4px 0; background-color: #fff; }
+
+    /* Bagian Bawah Final PR (Decision by Operation Group + 3 Atas & Final Decision + 3 Bawah) */
+    .pr-decision-wrap { margin-top: 10px; width: 100%; }
+    .pr-decision-table { width: 100%; table-layout: fixed; border-collapse: collapse; border: 1.5px solid #000; }
+    .pr-decision-table td,
+    .pr-decision-table th {
+        border: 1px solid #000;
+        padding: 4px 6px;
+        font-size: 10px;
+        color: #000;
+        word-wrap: break-word;
     }
 
     @media print {
@@ -240,9 +462,9 @@
             width: 100% !important;
             max-width: none !important;
             margin: 0 !important;
-            padding: 12mm !important;
+            padding: 8mm !important;
             background: #ffffff !important;
-            color: #111827 !important;
+            color: #000000 !important;
             overflow: visible !important;
             z-index: 99999 !important;
         }
@@ -258,6 +480,11 @@
             box-shadow: none !important;
             margin: 0 !important;
             padding: 0 !important;
+        }
+        .pr-doc-sheet {
+            min-width: 0 !important;
+            max-width: none !important;
+            width: 100% !important;
         }
     }
 </style>
@@ -776,7 +1003,7 @@
     </form>
 </div>
 
-{{-- MODAL PRINT PREVIEW DRAFT / FINAL + LAMPIRAN --}}
+{{-- MODAL PRINT PREVIEW DRAFT / FINAL + LAMPIRAN (FORMAT SURAT RESMI show.blade.php) --}}
 <div id="printPreviewModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
     <div class="fixed inset-0 bg-gray-900/65 backdrop-blur-sm no-print" onclick="closePrintPreviewModal()"></div>
     <div class="relative z-10 flex items-center justify-center min-h-full p-3 sm:p-6">
@@ -804,146 +1031,408 @@
                 </div>
             </div>
 
-            <div id="printLetterPackage" class="p-6 overflow-y-auto space-y-6 bg-gray-100/70 dark:bg-gray-950/50 text-gray-900">
-                {{-- HALAMAN 1: PR 1 --}}
-                <div class="print-sheet relative bg-white rounded-xl border border-gray-300 p-6 shadow-sm overflow-hidden">
-                    <div class="print-draft-watermark draft-watermark-layer hidden">
-                        <span class="draft-watermark-text">DRAFT</span>
-                    </div>
-                    <div class="relative z-20 space-y-4">
-                        <div class="flex items-start justify-between border-b border-gray-300 pb-3">
-                            <div>
-                                <p class="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Halaman 1 · PR 1 (Initial Purchase Request)</p>
-                                <h4 class="text-lg font-bold font-mono mt-0.5">{{ $procurement->no }}</h4>
-                            </div>
-                            <span class="print-draft-pill rounded-full bg-rose-100 text-rose-700 px-3 py-1 text-xs font-bold hidden">DRAFT</span>
-                        </div>
-                        <dl class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                            <div><dt class="text-gray-500">Divisi</dt><dd class="font-semibold">{{ $procurement->division ?: '-' }}</dd></div>
-                            <div><dt class="text-gray-500">Tanggal</dt><dd class="font-semibold">{{ $procurement->created_at?->format('d/m/Y') ?? '-' }}</dd></div>
-                            <div><dt class="text-gray-500">Request By</dt><dd class="font-semibold">{{ $procurement->request_by ?: '-' }}</dd></div>
-                            <div class="sm:col-span-3"><dt class="text-gray-500">Deskripsi</dt><dd class="font-semibold">{{ $procurement->description ?: '-' }}</dd></div>
-                        </dl>
-                        <table class="w-full text-left text-xs border border-gray-300">
-                            <thead class="bg-gray-100">
+            <div id="printLetterPackage" class="p-6 overflow-y-auto space-y-8 bg-gray-100/70 dark:bg-gray-950/50 text-black">
+                {{-- ══════════════════════════════════════════════════
+                     HALAMAN 1: PR 1 (FORMAT PROCUREMENT REQUEST FORM)
+                ══════════════════════════════════════════════════ --}}
+                <div class="print-sheet overflow-x-auto rounded-xl border border-gray-300 bg-white p-6 shadow-sm">
+                    <div class="pr-doc-sheet mx-auto relative">
+                        <div class="print-draft-watermark pr-watermark hidden">DRAFT</div>
+
+                        <table class="pr-main-table">
+                            <tr>
+                                <td colspan="5" class="pr-title-cell">
+                                    <span class="pr-bold-underline-title">Procurement Request Form</span>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td colspan="5" class="pr-no-cell">
+                                    <strong>No.</strong>
+                                    &nbsp;&nbsp;&nbsp;&nbsp;
+                                    <strong>{{ $procurement->no }}</strong>
+                                </td>
+                            </tr>
+
+                            @foreach($basicInfoPr1 as $row)
                                 <tr>
-                                    <th class="px-3 py-2 border-b border-gray-300 w-12">No</th>
-                                    <th class="px-3 py-2 border-b border-gray-300">Barang Awal</th>
-                                    <th class="px-3 py-2 border-b border-gray-300 text-center">Qty</th>
+                                    <td class="pr-label-col">{{ $row['label'] }}</td>
+                                    <td colspan="4">{{ $row['value'] }}</td>
                                 </tr>
-                            </thead>
-                            <tbody>
-                                @foreach($initialPrItems as $idx => $pi)
-                                    <tr>
-                                        <td class="px-3 py-2 border-b border-gray-200">{{ $idx + 1 }}</td>
-                                        <td class="px-3 py-2 border-b border-gray-200 font-medium">{{ $pi->item_name ?? '-' }}</td>
-                                        <td class="px-3 py-2 border-b border-gray-200 text-center">{{ $pi->quantity ?? 1 }} {{ $pi->unit ?? '' }}</td>
-                                    </tr>
+                            @endforeach
+
+                            <tr>
+                                <td class="pr-label-col">ORDER TYPE</td>
+                                @foreach($orderTypeCells as $cell)
+                                    <td style="width: {{ $cell['width'] }};">
+                                        <span class="pr-chk">{!! pr_form_checkbox($orderType[$cell['key']] ?? false) !!}</span>
+                                        {{ $cell['label'] }}
+                                    </td>
                                 @endforeach
-                            </tbody>
+                            </tr>
+
+                            @foreach($textSections as $section)
+                                <tr>
+                                    <td class="pr-section-label">{{ $section['label'] }}</td>
+                                    <td colspan="4" class="pr-section-hint">{{ $section['hint'] }}</td>
+                                </tr>
+                                <tr>
+                                    @if($section['label'] === 'Required spec' && $itemCount > 1)
+                                        <td colspan="5" style="padding: 0; border: 1px solid #000;">
+                                            <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                                                <colgroup>
+                                                    <col style="width: 5%;">
+                                                    <col style="width: 45%;">
+                                                    <col style="width: 5%;">
+                                                    <col style="width: 45%;">
+                                                </colgroup>
+                                                <tr>
+                                                    <th style="text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
+                                                    <th style="text-align: left; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail &amp; Reason</th>
+                                                    <th style="text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
+                                                    <th style="text-align: left; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail &amp; Reason</th>
+                                                </tr>
+                                                @for($i = 0; $i < $rowCount; $i++)
+                                                    @php
+                                                        $left         = $leftItems[$i] ?? null;
+                                                        $right        = $rightItems[$i] ?? null;
+                                                        $leftDetails  = pr_form_detail_text($left);
+                                                        $rightDetails = pr_form_detail_text($right);
+                                                        $rowBorder    = $i < $rowCount - 1 ? 'border-bottom: 1px solid #000;' : '';
+                                                    @endphp
+                                                    <tr>
+                                                        <td style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 2px; font-size: 10px;">{{ $left ? $i + 1 : '' }}</td>
+                                                        <td style="border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 6px; font-size: 10px; line-height: 1.25; vertical-align: top;">{{ $leftDetails }}</td>
+                                                        <td style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 2px; font-size: 10px;">{{ $right ? $i + $rowCount + 1 : '' }}</td>
+                                                        <td style="{{ $rowBorder }} padding: 4px 6px; font-size: 10px; line-height: 1.25; vertical-align: top;">{{ $rightDetails }}</td>
+                                                    </tr>
+                                                @endfor
+                                            </table>
+                                        </td>
+                                    @else
+                                        <td colspan="5" class="pr-section-body">{!! pr_form_nl2p($section['value']) !!}</td>
+                                    @endif
+                                </tr>
+                            @endforeach
+
+                            {{-- PURCHASE ITEMS PR 1 --}}
+                            <tr>
+                                <td colspan="5" style="padding: 0; border: 1px solid #000;">
+                                    <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                                        <colgroup>
+                                            <col style="width: 5%;">
+                                            <col style="width: 35%;">
+                                            <col style="width: 10%;">
+                                            <col style="width: 5%;">
+                                            <col style="width: 35%;">
+                                            <col style="width: 10%;">
+                                        </colgroup>
+                                        <tr>
+                                            <td colspan="6" style="text-align: center; font-style: italic; font-size: 9px; border: none; border-bottom: 1px solid #000; padding: 3px 6px;">
+                                                (Is it match to our requirement?)
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">No.</th>
+                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
+                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">Quantity</th>
+                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">No.</th>
+                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
+                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-bottom: 1px solid #000; padding: 4px 2px;">Quantity</th>
+                                        </tr>
+                                        @for($i = 0; $i < $rowCount; $i++)
+                                            @php
+                                                $left         = $leftItems[$i] ?? null;
+                                                $right        = $rightItems[$i] ?? null;
+                                                $isLastRow    = ($i === $rowCount - 1);
+                                                $bottomBorder = $isLastRow ? 'border-bottom: none;' : 'border-bottom: 1px solid #000;';
+                                                $leftText     = $left ? ($left['item'] ?? $left['item_name'] ?? '') : '';
+                                                $rightText    = $right ? ($right['item'] ?? $right['item_name'] ?? '') : '';
+                                            @endphp
+                                            <tr>
+                                                <td class="pr-qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">{{ $left ? $i + 1 : '' }}</td>
+                                                <td class="pr-item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">{{ $leftText }}</td>
+                                                <td class="pr-qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">{{ $left !== null ? (int) ($left['quantity'] ?? 0) : '' }}</td>
+                                                <td class="pr-qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">{{ $right ? $i + $rowCount + 1 : '' }}</td>
+                                                <td class="pr-item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">{{ $rightText }}</td>
+                                                <td class="pr-qty" style="border: none; padding: 4px 2px; {{ $bottomBorder }}">{{ $right !== null ? (int) ($right['quantity'] ?? 0) : '' }}</td>
+                                            </tr>
+                                        @endfor
+                                    </table>
+                                </td>
+                            </tr>
+
+                            <tr>
+                                <td class="pr-section-label">Target to purchase</td>
+                                <td colspan="4" class="pr-section-hint">(Consider the install schedule)</td>
+                            </tr>
+                            <tr>
+                                <td colspan="5" class="pr-target-body">{!! pr_form_nl2p($procurement->target_purchase ?? '') !!}</td>
+                            </tr>
+                        </table>
+
+                        @if($pr1SigCount > 0)
+                            <table class="pr-sign-table" style="table-layout: fixed; width: 100%;">
+                                <tr>
+                                    @foreach ($pr1Signatures as $sign)
+                                        <td style="width: {{ $pr1SigWidth }}%; padding: 0 6px;">
+                                            <div class="pr-sig-box">
+                                                <div class="pr-sig-space">
+                                                    <div>{{ $sign['name'] }}</div>
+                                                </div>
+                                                <div class="pr-sig-label">{{ $sign['role'] }}</div>
+                                            </div>
+                                        </td>
+                                    @endforeach
+                                </tr>
+                            </table>
+                        @endif
+                    </div>
+                </div>
+
+                {{-- ══════════════════════════════════════════════════
+                     HALAMAN 2: FINAL PR (FORMAT PROCUREMENT REQUEST FORM + DECISION)
+                ══════════════════════════════════════════════════ --}}
+                <div class="print-sheet print-page-break overflow-x-auto rounded-xl border border-gray-300 bg-white p-6 shadow-sm">
+                    <div class="pr-doc-sheet mx-auto relative">
+                        <div class="print-draft-watermark pr-watermark hidden">DRAFT</div>
+
+                        <table class="pr-main-table">
+                            <tr>
+                                <td colspan="5" class="pr-title-cell">
+                                    <span class="pr-bold-underline-title">Procurement Request Form</span>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td colspan="5" class="pr-no-cell">
+                                    <strong>No.</strong>
+                                    &nbsp;&nbsp;&nbsp;&nbsp;
+                                    <strong id="printFinalNumber">-</strong>
+                                </td>
+                            </tr>
+
+                            <tr>
+                                <td class="pr-label-col">DATE</td>
+                                <td colspan="4" id="printDate">-</td>
+                            </tr>
+                            <tr>
+                                <td class="pr-label-col">REQUEST BY</td>
+                                <td colspan="4" id="printRequestBy">-</td>
+                            </tr>
+                            <tr>
+                                <td class="pr-label-col">DIVISION</td>
+                                <td colspan="4" id="printDivision">-</td>
+                            </tr>
+                            <tr>
+                                <td class="pr-label-col">PREPARED BY</td>
+                                <td colspan="4" id="printPreparedBy">-</td>
+                            </tr>
+                            <tr>
+                                <td class="pr-label-col">DESCRIPTIONS</td>
+                                <td colspan="4" id="printDescription">-</td>
+                            </tr>
+
+                            {{-- ORDER TYPE + BUDGET TYPE --}}
+                            <tr>
+                                <td class="pr-label-col">ORDER TYPE</td>
+                                @foreach($orderTypeCells as $cell)
+                                    <td style="width: {{ $cell['width'] }};">
+                                        <span class="pr-chk">{!! pr_form_checkbox($orderType[$cell['key']] ?? false) !!}</span>
+                                        {{ $cell['label'] }}
+                                    </td>
+                                @endforeach
+                            </tr>
+                            <tr>
+                                <td class="pr-label-col">BUDGET TYPE</td>
+                                <td colspan="2">
+                                    <span class="pr-chk" id="printChkBudgeted">&#9744;</span> Budgeted
+                                </td>
+                                <td colspan="2">
+                                    <span class="pr-chk" id="printChkNonBudgeted">&#9744;</span> Non Budgeted
+                                </td>
+                            </tr>
+
+                            @foreach($textSections as $section)
+                                <tr>
+                                    <td class="pr-section-label">{{ $section['label'] }}</td>
+                                    <td colspan="4" class="pr-section-hint">{{ $section['hint'] }}</td>
+                                </tr>
+                                <tr>
+                                    @if($section['label'] === 'Required spec' && $itemCount > 1)
+                                        <td colspan="5" style="padding: 0; border: 1px solid #000;">
+                                            <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                                                <colgroup>
+                                                    <col style="width: 5%;">
+                                                    <col style="width: 45%;">
+                                                    <col style="width: 5%;">
+                                                    <col style="width: 45%;">
+                                                </colgroup>
+                                                <tr>
+                                                    <th style="text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
+                                                    <th style="text-align: left; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail &amp; Reason</th>
+                                                    <th style="text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
+                                                    <th style="text-align: left; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail &amp; Reason</th>
+                                                </tr>
+                                                @for($i = 0; $i < $rowCount; $i++)
+                                                    @php
+                                                        $left         = $leftItems[$i] ?? null;
+                                                        $right        = $rightItems[$i] ?? null;
+                                                        $leftDetails  = pr_form_detail_text($left);
+                                                        $rightDetails = pr_form_detail_text($right);
+                                                        $rowBorder    = $i < $rowCount - 1 ? 'border-bottom: 1px solid #000;' : '';
+                                                    @endphp
+                                                    <tr>
+                                                        <td style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 2px; font-size: 10px;">{{ $left ? $i + 1 : '' }}</td>
+                                                        <td style="border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 6px; font-size: 10px; line-height: 1.25; vertical-align: top;">{{ $leftDetails }}</td>
+                                                        <td style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 2px; font-size: 10px;">{{ $right ? $i + $rowCount + 1 : '' }}</td>
+                                                        <td style="{{ $rowBorder }} padding: 4px 6px; font-size: 10px; line-height: 1.25; vertical-align: top;">{{ $rightDetails }}</td>
+                                                    </tr>
+                                                @endfor
+                                            </table>
+                                        </td>
+                                    @else
+                                        <td colspan="5" class="pr-section-body">{!! pr_form_nl2p($section['value']) !!}</td>
+                                    @endif
+                                </tr>
+                            @endforeach
+
+                            {{-- PURCHASE ITEMS FINAL PR (WINNER ITEMS) --}}
+                            <tr>
+                                <td colspan="5" style="padding: 0; border: 1px solid #000;">
+                                    <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                                        <colgroup>
+                                            <col style="width: 5%;">
+                                            <col style="width: 35%;">
+                                            <col style="width: 10%;">
+                                            <col style="width: 5%;">
+                                            <col style="width: 35%;">
+                                            <col style="width: 10%;">
+                                        </colgroup>
+                                        <tr>
+                                            <td colspan="6" style="text-align: center; font-style: italic; font-size: 9px; border: none; border-bottom: 1px solid #000; padding: 3px 6px;">
+                                                (Is it match to our requirement?)
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">No.</th>
+                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
+                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">Quantity</th>
+                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">No.</th>
+                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
+                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-bottom: 1px solid #000; padding: 4px 2px;">Quantity</th>
+                                        </tr>
+                                        @for($i = 0; $i < $winnerRowCount; $i++)
+                                            @php
+                                                $left         = $winnerLeftItems[$i] ?? null;
+                                                $right        = $winnerRightItems[$i] ?? null;
+                                                $isLastRow    = ($i === $winnerRowCount - 1);
+                                                $bottomBorder = $isLastRow ? 'border-bottom: none;' : 'border-bottom: 1px solid #000;';
+                                                $leftText     = $left ? ($left['item'] ?? '') : '';
+                                                $rightText    = $right ? ($right['item'] ?? '') : '';
+                                            @endphp
+                                            <tr>
+                                                <td class="pr-qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">{{ $left ? $i + 1 : '' }}</td>
+                                                <td class="pr-item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">{{ $leftText }}</td>
+                                                <td class="pr-qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">{{ $left !== null ? (int) ($left['quantity'] ?? 0) : '' }}</td>
+                                                <td class="pr-qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">{{ $right ? $i + $winnerRowCount + 1 : '' }}</td>
+                                                <td class="pr-item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">{{ $rightText }}</td>
+                                                <td class="pr-qty" style="border: none; padding: 4px 2px; {{ $bottomBorder }}">{{ $right !== null ? (int) ($right['quantity'] ?? 0) : '' }}</td>
+                                            </tr>
+                                        @endfor
+                                    </table>
+                                </td>
+                            </tr>
+
+                            <tr>
+                                <td class="pr-section-label">Target to purchase</td>
+                                <td colspan="4" class="pr-section-hint">(Consider the install schedule)</td>
+                            </tr>
+                            <tr>
+                                <td colspan="5" class="pr-target-body">{!! pr_form_nl2p($procurement->target_purchase ?? '') !!}</td>
+                            </tr>
+                        </table>
+
+                        {{-- BLOK DECISION BY OPERATION GROUP + 3 PENANDATANGAN ATAS (Ops. MGR -> FEM. MGR -> COO) --}}
+                        <div class="pr-decision-wrap">
+                            <table style="width: 100%; border-collapse: collapse; border: none;">
+                                <tr>
+                                    <td style="width: 74%; vertical-align: top; padding: 0 8px 0 0; border: none;">
+                                        <table class="pr-decision-table">
+                                            <tr>
+                                                <th colspan="2" style="text-align: center; font-weight: bold;">Decision by Operation group</th>
+                                            </tr>
+                                            <tr>
+                                                <th style="width: 55%; text-align: center; font-weight: normal;">Vendor/Supplier name</th>
+                                                <th style="width: 45%; text-align: center; font-weight: normal;">Total Price</th>
+                                            </tr>
+                                            <tr>
+                                                <td style="height: 62px; text-align: center; vertical-align: middle; font-weight: bold;">
+                                                    {{ $winner?->vendor_name ?? '-' }}
+                                                </td>
+                                                <td style="height: 62px; text-align: center; vertical-align: middle;">
+                                                    <div style="font-weight: bold;">Total : {{ number_format((float) ($winner?->total_price ?? 0), 0, ',', '.') }}</div>
+                                                    <div style="font-size: 9px;">Including Tax</div>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <th colspan="2" style="text-align: center; font-weight: normal;">Reason why choose this vendor/supplier</th>
+                                            </tr>
+                                            <tr>
+                                                <td colspan="2" id="printReason" style="height: 78px; text-align: center; vertical-align: middle; padding: 6px;">-</td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                    <td style="width: 26%; vertical-align: top; padding: 0; border: none;">
+                                        <table class="pr-decision-table" id="printTopSignersTable">
+                                            <tr>
+                                                <th style="text-align: center; font-weight: bold;">Approved by</th>
+                                            </tr>
+                                            <tbody id="printTopSignersCol"></tbody>
+                                        </table>
+                                    </td>
+                                </tr>
+                            </table>
+                        </div>
+
+                        {{-- BLOK FINAL DECISION --}}
+                        <div class="pr-decision-wrap">
+                            <table class="pr-decision-table">
+                                <tr>
+                                    <th colspan="2" style="text-align: center; font-weight: bold;">Final decision</th>
+                                </tr>
+                                <tr>
+                                    <th style="width: 55%; text-align: center; font-weight: normal;">Vendor/Supplier name</th>
+                                    <th style="width: 45%; text-align: center; font-weight: normal;">Total Price</th>
+                                </tr>
+                                <tr>
+                                    <td style="height: 58px; text-align: center; vertical-align: middle; font-weight: bold;">
+                                        {{ $winner?->vendor_name ?? '-' }}
+                                    </td>
+                                    <td style="height: 58px; text-align: center; vertical-align: middle;">
+                                        <div style="font-weight: bold;">Total : {{ number_format((float) ($winner?->total_price ?? 0), 0, ',', '.') }}</div>
+                                        <div style="font-size: 9px;">Including Tax</div>
+                                    </td>
+                                </tr>
+                            </table>
+                        </div>
+
+                        {{-- 3 PENANDATANGAN BAWAH (Accounting MGR -> CFO -> CEO) --}}
+                        <table class="pr-sign-table" style="table-layout: fixed; width: 100%; margin-top: 12px;">
+                            <tr id="printBottomSignersRow"></tr>
                         </table>
                     </div>
                 </div>
 
-                {{-- HALAMAN 2: FINAL PR (FORMAT DECISION + 3 ATAS & 3 BAWAH) --}}
+                {{-- ══════════════════════════════════════════════════
+                     HALAMAN 3+: LAMPIRAN SURAT
+                ══════════════════════════════════════════════════ --}}
                 <div class="print-sheet print-page-break relative bg-white rounded-xl border border-gray-300 p-6 shadow-sm overflow-hidden">
-                    <div class="print-draft-watermark draft-watermark-layer hidden">
-                        <span class="draft-watermark-text">DRAFT</span>
-                    </div>
-                    <div class="relative z-20 space-y-4">
-                        <div class="flex items-start justify-between border-b border-gray-300 pb-3">
-                            <div>
-                                <p class="text-[11px] font-bold uppercase tracking-wider text-teal-700">Halaman 2 · Final Purchase Request</p>
-                                <h4 id="printFinalNumber" class="text-lg font-bold font-mono mt-0.5">-</h4>
-                            </div>
-                            <span class="print-draft-pill rounded-full bg-rose-100 text-rose-700 px-3 py-1 text-xs font-bold hidden">DRAFT</span>
-                        </div>
-
-                        <dl class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                            <div><dt class="text-gray-500">Tanggal</dt><dd id="printDate" class="font-semibold">-</dd></div>
-                            <div><dt class="text-gray-500">Budget Type</dt><dd id="printBudgetType" class="font-semibold">-</dd></div>
-                            <div><dt class="text-gray-500">Divisi</dt><dd id="printDivision" class="font-semibold">-</dd></div>
-                            <div><dt class="text-gray-500">Request By</dt><dd id="printRequestBy" class="font-semibold">-</dd></div>
-                            <div><dt class="text-gray-500">Prepared By</dt><dd id="printPreparedBy" class="font-semibold">-</dd></div>
-                            <div><dt class="text-gray-500">Deskripsi Final</dt><dd id="printDescription" class="font-semibold">-</dd></div>
-                        </dl>
-
-                        {{-- BLOK DECISION BY OPERATION GROUP + 3 PENANDATANGAN ATAS (Ops. MGR, FEM. MGR, COO) --}}
-                        <div class="grid grid-cols-12 gap-3 items-stretch text-xs">
-                            <div class="col-span-12 sm:col-span-9 border border-gray-900 flex flex-col">
-                                <div class="border-b border-gray-900 text-center font-bold py-1 bg-gray-50">
-                                    Decision by Operation group
-                                </div>
-                                <div class="grid grid-cols-2 border-b border-gray-900 text-center font-semibold">
-                                    <div class="border-r border-gray-900 py-1">Vendor/Supplier name</div>
-                                    <div class="py-1">Total Price</div>
-                                </div>
-                                <div class="grid grid-cols-2 border-b border-gray-900 min-h-[84px]">
-                                    <div class="border-r border-gray-900 p-3 flex items-center justify-center text-center font-semibold">
-                                        {{ $winner?->vendor_name ?? '-' }}
-                                    </div>
-                                    <div class="p-3 flex flex-col items-center justify-center text-center">
-                                        <span class="font-bold">Total : {{ number_format((float) ($winner?->total_price ?? 0), 0, ',', '.') }}</span>
-                                        <span class="text-[11px] text-gray-600">Including Tax</span>
-                                    </div>
-                                </div>
-                                <div class="border-b border-gray-900 text-center font-semibold py-1 bg-gray-50">
-                                    Reason why choose this vendor/supplier
-                                </div>
-                                <div id="printReason" class="p-4 flex-1 flex items-center justify-center text-center text-gray-800 min-h-[110px]">
-                                    -
-                                </div>
-                            </div>
-
-                            <div class="col-span-12 sm:col-span-3 border border-gray-900 flex flex-col">
-                                <div class="border-b border-gray-900 text-center font-bold py-1 bg-gray-50">
-                                    Approved by
-                                </div>
-                                <div id="printTopSignersCol" class="flex-1 flex flex-col divide-y divide-gray-900">
-                                    {{-- Diisi JS sesuai urutan Ops. MGR -> FEM. MGR -> COO --}}
-                                </div>
-                            </div>
-                        </div>
-
-                        {{-- BLOK FINAL DECISION --}}
-                        <div class="border border-gray-900 text-xs">
-                            <div class="border-b border-gray-900 text-center font-bold py-1 bg-gray-50">
-                                Final decision
-                            </div>
-                            <div class="grid grid-cols-2 border-b border-gray-900 text-center font-semibold">
-                                <div class="border-r border-gray-900 py-1">Vendor/Supplier name</div>
-                                <div class="py-1">Total Price</div>
-                            </div>
-                            <div class="grid grid-cols-2 min-h-[78px]">
-                                <div class="border-r border-gray-900 p-3 flex items-center justify-center text-center font-semibold">
-                                    {{ $winner?->vendor_name ?? '-' }}
-                                </div>
-                                <div class="p-3 flex flex-col items-center justify-center text-center">
-                                    <span class="font-bold">Total : {{ number_format((float) ($winner?->total_price ?? 0), 0, ',', '.') }}</span>
-                                    <span class="text-[11px] text-gray-600">Including Tax</span>
-                                </div>
-                            </div>
-                        </div>
-
-                        {{-- 3 PENANDATANGAN BAWAH (Accounting MGR -> CFO -> CEO) --}}
-                        <div id="printBottomSignersRow" class="grid grid-cols-3 gap-6 pt-3 text-xs">
-                            {{-- Diisi JS sesuai urutan Accounting MGR -> CFO -> CEO --}}
-                        </div>
-                    </div>
-                </div>
-
-                {{-- HALAMAN 3+: LAMPIRAN SURAT --}}
-                <div class="print-sheet print-page-break relative bg-white rounded-xl border border-gray-300 p-6 shadow-sm overflow-hidden">
-                    <div class="print-draft-watermark draft-watermark-layer hidden">
-                        <span class="draft-watermark-text">DRAFT</span>
-                    </div>
+                    <div class="print-draft-watermark pr-watermark hidden">DRAFT</div>
                     <div class="relative z-20 space-y-4">
                         <div class="flex items-center justify-between border-b border-gray-300 pb-3">
                             <div>
-                                <p class="text-[11px] font-bold uppercase tracking-wider text-amber-700">Halaman 3+ · Lampiran Bukti Vendor</p>
+                                <p class="text-[11px] font-bold uppercase tracking-wider text-amber-700">Lampiran Bukti Vendor</p>
                                 <h4 class="text-base font-bold mt-0.5">Total Lampiran: {{ $resolvedAttachments->count() }} file</h4>
                             </div>
-                            <span class="print-draft-pill rounded-full bg-rose-100 text-rose-700 px-3 py-1 text-xs font-bold hidden">DRAFT</span>
                         </div>
 
                         @if($resolvedAttachments->count() > 0)
@@ -1040,6 +1529,19 @@
             .replace(/"/g, '&quot;');
     }
 
+    function formatIndoDate(isoStr) {
+        const clean = String(isoStr ?? '').trim();
+        const m = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return clean || '-';
+        const months = [
+            'January', 'February', 'March', 'April', 'May', 'June',
+            'July', 'August', 'September', 'October', 'November', 'December'
+        ];
+        const day = String(parseInt(m[3], 10)).padStart(2, '0');
+        const monthName = months[parseInt(m[2], 10) - 1] || m[2];
+        return `${day} ${monthName} ${m[1]}`;
+    }
+
     function isDraftLetterNumber(val) {
         const clean = String(val ?? '').trim().toUpperCase();
         return clean === '' || clean.startsWith('DRAFT-');
@@ -1081,7 +1583,7 @@
             if (el) el.textContent = labelText;
         });
 
-        document.querySelectorAll('.print-draft-watermark, .print-draft-pill').forEach(el => {
+        document.querySelectorAll('.print-draft-watermark').forEach(el => {
             el.classList.toggle('hidden', !isDraft);
         });
 
@@ -1211,48 +1713,55 @@
         };
 
         setText('printFinalNumber', val('final_number'));
-        setText('printDate', val('request_date'));
-        setText('printBudgetType', val('budget_type'));
+        setText('printDate', formatIndoDate(val('request_date', '')));
         setText('printRequestBy', val('request_by'));
         setText('printPreparedBy', val('prepared_by'));
         setText('printDivision', val('division'));
         setText('printDescription', val('final_description'));
         setText('printReason', val('reason_choose_vendor', 'Otomatis oleh sistem'));
 
+        const budgetVal = val('budget_type', '');
+        const chkBudget = document.getElementById('printChkBudgeted');
+        const chkNonBudget = document.getElementById('printChkNonBudgeted');
+        if (chkBudget) chkBudget.innerHTML = budgetVal === 'Budgeted' ? '&#9745;' : '&#9744;';
+        if (chkNonBudget) chkNonBudget.innerHTML = budgetVal === 'Non Budgeted' ? '&#9745;' : '&#9744;';
+
         const selected = getOrderedSelectedSigners();
 
-        // 3 Atas: Ops. MGR -> FEM. MGR -> COO (selalu urutan ini)
+        // 3 Atas di kolom Approved by: Ops. MGR -> FEM. MGR -> COO
         const topCol = document.getElementById('printTopSignersCol');
         if (topCol) {
             topCol.innerHTML = TOP_SLOTS.map(slot => {
                 const found = selected.find(s => s.slot_group === 'top' && s.slot_order === slot.order);
                 return `
-                    <div class="flex-1 flex flex-col justify-between min-h-[76px]">
-                        <div class="flex-1 flex items-end justify-center px-2 pt-4 pb-1 text-[11px] font-semibold text-gray-800 text-center">
+                    <tr>
+                        <td style="height: 44px; text-align: center; vertical-align: top; padding-top: 4px; font-size: 9.5px;">
                             ${found ? escapeHtml(found.name) : '&nbsp;'}
-                        </div>
-                        <div class="border-t border-gray-900 text-center font-semibold py-0.5 text-[11px]">
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="text-align: center; font-size: 9.5px; padding: 2px 4px;">
                             ${escapeHtml(slot.label)}
-                        </div>
-                    </div>
+                        </td>
+                    </tr>
                 `;
             }).join('');
         }
 
-        // 3 Bawah: Accounting MGR -> CFO -> CEO (selalu urutan ini)
+        // 3 Bawah di bawah Final decision: Accounting MGR -> CFO -> CEO
         const bottomRow = document.getElementById('printBottomSignersRow');
         if (bottomRow) {
             bottomRow.innerHTML = BOTTOM_SLOTS.map(slot => {
                 const found = selected.find(s => s.slot_group === 'bottom' && s.slot_order === slot.order);
                 return `
-                    <div class="border border-gray-900 flex flex-col min-h-[82px]">
-                        <div class="flex-1 flex items-end justify-center px-2 pt-5 pb-1 text-[11px] font-semibold text-gray-800 text-center">
-                            ${found ? escapeHtml(found.name) : '&nbsp;'}
+                    <td style="width: 33.333%; padding: 0 8px;">
+                        <div class="pr-sig-box">
+                            <div class="pr-sig-space">
+                                <div>${found ? escapeHtml(found.name) : '&nbsp;'}</div>
+                            </div>
+                            <div class="pr-sig-label">${escapeHtml(slot.label)}</div>
                         </div>
-                        <div class="border-t border-gray-900 text-center font-semibold py-0.5 text-[11px]">
-                            ${escapeHtml(slot.label)}
-                        </div>
-                    </div>
+                    </td>
                 `;
             }).join('');
         }
