@@ -213,6 +213,9 @@ Route::middleware(['auth'])->group(function () {
 
     /* ── REPORTS ── */
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
+    Route::get('/reports/consumable-summary', [ReportController::class, 'consumableSummary'])
+        ->name('reports.consumable-summary')
+        ->middleware('role:Super Admin|Admin');
 });
 
 /* ═══════════════════════════════════════════════════════════════════
