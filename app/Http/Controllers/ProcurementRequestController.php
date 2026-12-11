@@ -274,6 +274,103 @@ class ProcurementRequestController extends Controller
         return view('procurement.index', compact('requests'));
     }
 
+    public function approveFinalFormat(Request $request, ProcurementRequest $procurementRequest)
+    {
+        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
+            abort(403, 'You cannot approve this final PR format.');
+        }
+
+        $validated = $request->validate([
+            'stage'        => 'nullable|string|max:100',
+            'role'         => 'nullable|string|max:100',
+            'notes'        => 'nullable|string|max:1000',
+            'review_notes' => 'nullable|string|max:1000',
+        ]);
+
+        $user = auth()->user();
+        $roleOrStage = strtolower(trim((string) ($validated['role'] ?? $validated['stage'] ?? '')));
+
+        DB::beginTransaction();
+        try {
+            $updates = [];
+
+            if ($roleOrStage !== '') {
+                $flagMap = [
+                    'ops'        => 'is_final_ops_approved',
+                    'fem'        => 'is_final_fem_approved',
+                    'coo'        => 'is_final_coo_approved',
+                    'accounting' => 'is_accounting_approved',
+                    'cfo'        => 'is_cfo_approved',
+                    'ceo'        => 'is_ceo_approved',
+                ];
+
+                foreach ($flagMap as $keyword => $column) {
+                    if (str_contains($roleOrStage, $keyword) && Schema::hasColumn('procurement_requests', $column)) {
+                        $updates[$column] = true;
+                        break;
+                    }
+                }
+            }
+
+            if (empty($updates) && $user) {
+                $roleFlagMap = [
+                    'Accounting Manager' => 'is_accounting_approved',
+                    'CFO'                => 'is_cfo_approved',
+                    'CEO'                => 'is_ceo_approved',
+                ];
+
+                foreach ($roleFlagMap as $roleName => $column) {
+                    if ($user->hasRole($roleName) && Schema::hasColumn('procurement_requests', $column)) {
+                        $updates[$column] = true;
+                        break;
+                    }
+                }
+            }
+
+            $notes = $validated['notes'] ?? $validated['review_notes'] ?? null;
+            if ($notes !== null && Schema::hasColumn('procurement_requests', 'review_notes')) {
+                $updates['review_notes'] = $notes;
+            }
+
+            $final = $this->resolveFinalComparisonRecord($procurementRequest);
+            if ($final) {
+                $finalUpdates = ['is_selected' => 1];
+                if (in_array($final->status, ['draft', 'pending_review_final', null, ''], true)) {
+                    $finalUpdates['status'] = $this->isDraftNumber($final->final_number)
+                        ? 'approved'
+                        : 'ready_to_print';
+                }
+                $final->update($finalUpdates);
+            }
+
+            if (!empty($updates)) {
+                $procurementRequest->update($updates);
+            }
+
+            DB::commit();
+
+            $this->sendWhatsAppNotification($procurementRequest, 'approved');
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'message' => 'Final PR format approved.',
+                    'data'    => $procurementRequest->fresh(),
+                ]);
+            }
+
+            return back()->with('success', 'Final PR format berhasil di-approve.');
+        } catch (Throwable $e) {
+            DB::rollBack();
+            Log::error('approveFinalFormat error for PR #' . $procurementRequest->id . ': ' . $e->getMessage());
+
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Failed to approve final PR format.'], 500);
+            }
+
+            return back()->with('error', 'Gagal approve Final PR format: ' . $e->getMessage());
+        }
+    }
+
     public function create()
     {
         $suggestedNo = 'DRAFT-PR1-' . now()->format('Ymd') . '-NEW';
