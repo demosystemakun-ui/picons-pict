@@ -33,8 +33,43 @@
         $itemsToShow = collect();
     }
 
-    $resolvedSignerOptions = $signerOptions ?? [];
     $existingFinal = $procurement->finalComparison;
+
+    // Normalisasi Master Data Signature (mendukung $masterSignatures / $signers / $signerOptions)
+    $rawMasterSigners = collect($masterSignatures ?? $signers ?? $signerOptions ?? []);
+    $masterSignatureItems = $rawMasterSigners->map(function ($item, $idx) {
+        if (is_array($item)) {
+            $name = trim((string) ($item['name'] ?? $item['signer_name'] ?? ''));
+            $pos  = trim((string) ($item['position'] ?? $item['role'] ?? $item['title'] ?? ''));
+            $key  = trim((string) ($item['key'] ?? $item['slug'] ?? \Illuminate\Support\Str::slug($pos ?: $name ?: 'signer-' . $idx, '_')));
+        } elseif (is_object($item)) {
+            $name = trim((string) ($item->name ?? $item->signer_name ?? ''));
+            $pos  = trim((string) ($item->position ?? $item->role ?? $item->title ?? ''));
+            $key  = trim((string) ($item->key ?? $item->slug ?? \Illuminate\Support\Str::slug($pos ?: $name ?: 'signer-' . $idx, '_')));
+        } else {
+            $name = trim((string) $item);
+            $pos  = '';
+            $key  = \Illuminate\Support\Str::slug($name ?: 'signer-' . $idx, '_');
+        }
+
+        if ($name === '' && $pos === '') {
+            return null;
+        }
+
+        return [
+            'key'      => $key !== '' ? $key : ('signer_' . $idx),
+            'label'    => $pos !== '' ? $pos : $name,
+            'name'     => $name,
+            'position' => $pos,
+        ];
+    })->filter()->values();
+
+    $resolvedSignerOptions = $masterSignatureItems
+        ->pluck('name')
+        ->filter(fn ($n) => $n !== '')
+        ->unique()
+        ->values()
+        ->all();
 
     $rawPrNo = trim((string) $procurement->no);
     $fallbackSuffix = preg_match('/^[0-9]+\/PR\/(.+)$/', $rawPrNo, $mPr)
@@ -71,6 +106,23 @@
         ['key' => 'ceo',            'name_field' => 'ceo_name',            'label' => 'CEO',                'short' => 'CEO',            'placeholder' => 'Cari / pilih CEO...'],
     ];
 
+    // Gabungkan Master Signature yang belum ada di 6 peran standar
+    $knownKeys = collect($signerDefs)->pluck('key')->all();
+    $extraMasterDefs = $masterSignatureItems
+        ->filter(fn ($m) => !in_array($m['key'], $knownKeys, true))
+        ->map(fn ($m) => [
+            'key'          => $m['key'],
+            'name_field'   => null,
+            'label'        => $m['label'],
+            'short'        => $m['label'],
+            'placeholder'  => 'Cari / pilih ' . $m['label'] . '...',
+            'default_name' => $m['name'],
+        ])
+        ->values()
+        ->all();
+
+    $allSignerDefs = array_merge($signerDefs, $extraMasterDefs);
+
     $oldEnabledKeys = old('enabled_signers');
     $defaultEnabledKeys = collect($signerDefs)->filter(function ($def) use ($existingFinal, $procurement) {
         $nameVal = $existingFinal?->{$def['name_field']} ?? ($procurement->{$def['name_field']} ?? '');
@@ -78,7 +130,7 @@
     })->pluck('key')->values()->all();
 
     if (empty($defaultEnabledKeys)) {
-        $defaultEnabledKeys = ['ops_mgr', 'fem_mgr', 'coo', 'accounting_mgr', 'cfo', 'ceo'];
+        $defaultEnabledKeys = ['ops_mgr', 'fem_mgr', 'coo'];
     }
 
     $enabledSignerKeys = is_array($oldEnabledKeys) ? $oldEnabledKeys : $defaultEnabledKeys;
@@ -255,6 +307,7 @@
     {{-- ═══ FORM FINAL PR ═══ --}}
     <form id="finalPrForm" action="{{ route('procurement.comparisons.final-pr.store', $procurement) }}" method="POST" class="space-y-6">
         @csrf
+        <input type="hidden" name="custom_signatures_json" id="customSignaturesJsonInput" value="[]">
 
         <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-visible">
             <header class="px-6 py-4 rounded-t-2xl border-b border-gray-100 dark:border-gray-700 bg-gradient-to-r from-teal-50 to-emerald-50/50 dark:from-teal-900/20 dark:to-emerald-900/10 flex items-center gap-3">
@@ -411,88 +464,126 @@
                     @error('reason_choose_vendor')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                 </div>
 
-                {{-- SERTAKAN PENANDATANGAN (CEKLIS / CHIP PILIH SIAPA SAJA YANG IKUT TTD) --}}
-                <div class="pt-3 border-t border-gray-100 dark:border-gray-700 space-y-3">
+                {{-- DROPDOWN MULTI-CEKLIS MASTER SIGNATURE + APPROVER NAMES AKTIF --}}
+                <div class="pt-3 border-t border-gray-100 dark:border-gray-700 space-y-4">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <h3 class="text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wide">
-                                Sertakan Penandatangan
+                                Penandatangan (Master Signature)
                             </h3>
                             <p class="text-[11px] text-gray-500 dark:text-gray-400">
-                                Klik / centang peran yang ikut TTD pada Final PR ini. Peran yang tidak aktif tidak ikut disubmit.
+                                Pilih &amp; centang jabatan/signer dari dropdown master agar hemat tempat. Hanya yang dicentang yang ikut disubmit.
                             </p>
                         </div>
-                        <div class="flex items-center gap-1.5">
-                            <button type="button" onclick="setAllSigners(true)"
-                                    class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                                Pilih Semua
+
+                        <div class="relative" id="masterSignerPickerWrapper">
+                            <button type="button"
+                                    onclick="toggleMasterSignerPicker()"
+                                    class="inline-flex items-center gap-2 rounded-lg border border-teal-500/60 bg-teal-50 dark:bg-teal-900/30 px-3.5 py-2 text-xs font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition">
+                                <span>Pilih Signer</span>
+                                <span id="selectedSignerCountBadge"
+                                      class="inline-flex items-center justify-center rounded-full bg-teal-600 text-white text-[10px] font-bold px-1.5 py-0.5">
+                                    {{ count($enabledSignerKeys) }}
+                                </span>
+                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                                </svg>
                             </button>
-                            <button type="button" onclick="setAllSigners(false)"
-                                    class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                                Kosongkan
-                            </button>
+
+                            <div id="masterSignerPickerDropdown"
+                                 class="hidden absolute right-0 z-50 mt-1.5 w-80 max-w-[90vw] rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-xl overflow-hidden">
+                                <div class="p-2.5 border-b border-gray-100 dark:border-gray-700 space-y-2">
+                                    <input type="text"
+                                           id="masterSignerSearch"
+                                           placeholder="Cari jabatan / nama di master..."
+                                           oninput="filterMasterSignerPicker()"
+                                           class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-3 py-1.5 text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
+                                    <div class="flex items-center justify-between text-[11px]">
+                                        <button type="button" onclick="setAllSigners(true)" class="text-teal-600 dark:text-teal-400 font-semibold hover:underline">Pilih Semua</button>
+                                        <button type="button" onclick="setAllSigners(false)" class="text-gray-500 hover:text-rose-600 font-medium hover:underline">Kosongkan</button>
+                                    </div>
+                                </div>
+
+                                <div class="max-h-64 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-700/70">
+                                    @foreach($allSignerDefs as $def)
+                                        @php $isEnabled = in_array($def['key'], $enabledSignerKeys, true); @endphp
+                                        <label data-master-signer-item="{{ strtolower($def['label'] . ' ' . ($def['default_name'] ?? '')) }}"
+                                               class="flex items-center justify-between gap-2.5 px-3 py-2 text-xs cursor-pointer hover:bg-teal-50/70 dark:hover:bg-teal-900/20 transition">
+                                            <div class="flex items-center gap-2 min-w-0">
+                                                <input type="checkbox"
+                                                       name="enabled_signers[]"
+                                                       value="{{ $def['key'] }}"
+                                                       data-signer-toggle="{{ $def['key'] }}"
+                                                       {{ $isEnabled ? 'checked' : '' }}
+                                                       onchange="toggleSignerSection('{{ $def['key'] }}', this.checked)"
+                                                       class="rounded border-gray-300 text-teal-600 focus:ring-teal-500">
+                                                <div class="truncate">
+                                                    <div class="font-semibold text-gray-800 dark:text-gray-100 truncate">{{ $def['label'] }}</div>
+                                                    @if(!empty($def['default_name']))
+                                                        <div class="text-[10px] text-gray-500 dark:text-gray-400 truncate">{{ $def['default_name'] }}</div>
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        </label>
+                                    @endforeach
+                                </div>
+                            </div>
                         </div>
                     </div>
 
-                    <div class="flex flex-wrap gap-2" id="signerRoleChips">
-                        @foreach($signerDefs as $def)
-                            @php $isEnabled = in_array($def['key'], $enabledSignerKeys, true); @endphp
-                            <label class="signer-chip inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition select-none {{ $isEnabled ? 'border-teal-500 bg-teal-50 text-teal-700 dark:bg-teal-900/30 dark:text-teal-300' : 'border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 hover:border-teal-400' }}">
-                                <input type="checkbox"
-                                       name="enabled_signers[]"
-                                       value="{{ $def['key'] }}"
-                                       data-signer-toggle="{{ $def['key'] }}"
-                                       {{ $isEnabled ? 'checked' : '' }}
-                                       onchange="toggleSignerSection('{{ $def['key'] }}', this.checked)"
-                                       class="rounded border-gray-300 text-teal-600 focus:ring-teal-500">
-                                <span>{{ $def['label'] }}</span>
-                            </label>
-                        @endforeach
-                    </div>
-                </div>
-
-                {{-- APPROVER NAMES (SEARCHABLE SELECT, DEFAULT DARI PR 1 JIKA ADA) --}}
-                <div class="pt-3 border-t border-gray-100 dark:border-gray-700">
-                    <div class="flex items-center justify-between gap-2 mb-3">
-                        <h3 class="text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wide">Approver Names (Searchable Select)</h3>
-                        <span class="text-[11px] text-gray-400">Ketik untuk mencari atau pilih signer</span>
+                    {{-- Daftar Approver Aktif (Compact) --}}
+                    <div id="activeSignersEmptyState"
+                         class="{{ count($enabledSignerKeys) > 0 ? 'hidden' : '' }} rounded-xl border border-dashed border-gray-300 dark:border-gray-600 px-4 py-3 text-xs text-gray-500 dark:text-gray-400 text-center">
+                        Belum ada penandatangan dipilih. Klik <strong>Pilih Signer</strong> untuk mencentang dari Master Signature.
                     </div>
 
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        @foreach($signerDefs as $signerField)
+                        @foreach($allSignerDefs as $signerField)
                             @php
                                 $sigKey = $signerField['key'];
-                                $fieldName = $signerField['name_field'];
-                                $oldVal = old($fieldName, $existingFinal?->{$fieldName} ?? ($procurement->{$fieldName} ?? ''));
-                                $dropdownId = 'signerDropdown_' . $fieldName;
-                                $inputId = 'signerInput_' . $fieldName;
+                                $fieldName = $signerField['name_field'] ?? null;
+                                $oldVal = $fieldName
+                                    ? old($fieldName, $existingFinal?->{$fieldName} ?? ($procurement->{$fieldName} ?? ''))
+                                    : ($signerField['default_name'] ?? '');
+                                $dropdownId = 'signerDropdown_' . $sigKey;
+                                $inputId = 'signerInput_' . $sigKey;
                                 $isEnabled = in_array($sigKey, $enabledSignerKeys, true);
                             @endphp
                             <div data-signer-card="{{ $sigKey }}"
-                                 class="relative signer-search-wrapper {{ $isEnabled ? '' : 'hidden' }}"
-                                 data-field="{{ $fieldName }}">
-                                <label for="{{ $inputId }}" class="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1.5">{{ $signerField['label'] }}</label>
+                                 data-signer-key="{{ $sigKey }}"
+                                 data-signer-label="{{ $signerField['label'] }}"
+                                 class="relative signer-search-wrapper {{ $isEnabled ? '' : 'hidden' }}">
+                                <div class="flex items-center justify-between gap-1 mb-1.5">
+                                    <label for="{{ $inputId }}" class="block text-xs font-medium text-gray-600 dark:text-gray-300 truncate">{{ $signerField['label'] }}</label>
+                                    <button type="button"
+                                            onclick="uncheckSigner('{{ $sigKey }}')"
+                                            class="text-[10px] text-gray-400 hover:text-rose-600 font-medium"
+                                            title="Hapus dari daftar TTD">
+                                        Hapus
+                                    </button>
+                                </div>
+
                                 <div class="relative flex items-center">
                                     <input type="text"
                                            id="{{ $inputId }}"
-                                           name="{{ $fieldName }}"
+                                           @if($fieldName) name="{{ $fieldName }}" @endif
                                            value="{{ $oldVal }}"
                                            autocomplete="off"
                                            placeholder="{{ $signerField['placeholder'] }}"
                                            class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm pl-3 pr-14 py-2 focus:border-teal-500 focus:ring-1 focus:ring-teal-500"
-                                           onfocus="openSignerDropdown('{{ $fieldName }}')"
-                                           oninput="filterSignerDropdown('{{ $fieldName }}')">
+                                           onfocus="openSignerDropdown('{{ $sigKey }}')"
+                                           oninput="filterSignerDropdown('{{ $sigKey }}')">
 
                                     <button type="button"
-                                            id="signerClear_{{ $fieldName }}"
-                                            onclick="clearSignerInput('{{ $fieldName }}')"
+                                            id="signerClear_{{ $sigKey }}"
+                                            onclick="clearSignerInput('{{ $sigKey }}')"
                                             class="{{ $oldVal !== '' ? '' : 'hidden' }} absolute right-8 text-gray-400 hover:text-gray-600 px-1 text-xs font-bold"
                                             title="Clear">
                                         ×
                                     </button>
 
                                     <button type="button"
-                                            onclick="toggleSignerDropdown('{{ $fieldName }}')"
+                                            onclick="toggleSignerDropdown('{{ $sigKey }}')"
                                             class="absolute right-2.5 text-gray-400 hover:text-gray-600"
                                             title="Toggle options">
                                         <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -506,10 +597,10 @@
                                     @forelse($resolvedSignerOptions as $optName)
                                         <button type="button"
                                                 data-signer-option="{{ strtolower($optName) }}"
-                                                onclick="selectSignerOption('{{ $fieldName }}', @js($optName))"
+                                                onclick="selectSignerOption('{{ $sigKey }}', @js($optName))"
                                                 class="w-full text-left px-3 py-2 text-xs text-gray-700 dark:text-gray-200 hover:bg-teal-50 dark:hover:bg-teal-900/30 hover:text-teal-700 dark:hover:text-teal-300 transition flex items-center justify-between">
                                             <span class="font-medium">{{ $optName }}</span>
-                                            <span class="text-[10px] text-gray-400">Signer</span>
+                                            <span class="text-[10px] text-gray-400">Master</span>
                                         </button>
                                     @empty
                                         <div class="px-3 py-2 text-xs text-gray-400">
@@ -637,7 +728,7 @@
     </form>
 </div>
 
-{{-- SAVE FINAL PR DRAFT PREVIEW MODAL (HAL 1: PR 1 · HAL 2: PR 2 · HAL 3: LAMPIRAN) --}}
+{{-- SAVE FINAL PR DRAFT PREVIEW MODAL --}}
 <div id="saveFinalPrModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
     <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeSaveFinalPrModal()"></div>
     <div class="relative z-10 flex items-center justify-center min-h-full p-4">
@@ -721,14 +812,7 @@
                         <div class="sm:col-span-3"><dt class="text-gray-500">Final Description</dt><dd id="previewDescription" class="font-semibold text-gray-900 dark:text-white">-</dd></div>
                         <div class="sm:col-span-3"><dt class="text-gray-500">Reason Choose Vendor</dt><dd id="previewReason" class="text-gray-700 dark:text-gray-300 italic">-</dd></div>
                     </dl>
-                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs bg-gray-50 dark:bg-gray-800/70 rounded-lg p-3 border border-gray-200 dark:border-gray-700">
-                        @foreach($signerDefs as $pSig)
-                            <div id="previewSignerCard_{{ $pSig['key'] }}" class="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-2 space-y-0.5">
-                                <span class="text-gray-500 block text-[11px]">{{ $pSig['short'] }}</span>
-                                <span id="previewSigner_{{ $pSig['key'] }}_name" class="font-medium text-gray-900 dark:text-white block">-</span>
-                            </div>
-                        @endforeach
-                    </div>
+                    <div id="previewSignersList" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs bg-gray-50 dark:bg-gray-800/70 rounded-lg p-3 border border-gray-200 dark:border-gray-700"></div>
                     <div class="flex items-center justify-end gap-6 text-xs pt-2 border-t border-gray-200 dark:border-gray-700">
                         <span class="text-gray-500">Subtotal: <strong class="text-gray-900 dark:text-white">Rp {{ number_format((float) ($winner?->subtotal ?? 0), 0, ',', '.') }}</strong></span>
                         <span class="text-gray-500">PPN: <strong class="text-gray-900 dark:text-white">Rp {{ number_format((float) ($winner?->tax_ppn ?? 0), 0, ',', '.') }}</strong></span>
@@ -851,122 +935,145 @@
 
 @push('scripts')
 <script>
-    const SIGNER_META = [
-        { key: 'ops_mgr',        nameField: 'ops_mgr_name' },
-        { key: 'fem_mgr',        nameField: 'fem_mgr_name' },
-        { key: 'coo',            nameField: 'coo_name' },
-        { key: 'accounting_mgr', nameField: 'accounting_mgr_name' },
-        { key: 'cfo',            nameField: 'cfo_name' },
-        { key: 'ceo',            nameField: 'ceo_name' },
-    ];
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
 
-    function syncSignerChipStyle(key, checked) {
-        const checkbox = document.querySelector(`[data-signer-toggle="${key}"]`);
-        const label = checkbox?.closest('.signer-chip');
-        if (!label) return;
-        label.classList.toggle('border-teal-500', checked);
-        label.classList.toggle('bg-teal-50', checked);
-        label.classList.toggle('text-teal-700', checked);
-        label.classList.toggle('dark:bg-teal-900/30', checked);
-        label.classList.toggle('dark:text-teal-300', checked);
-        label.classList.toggle('border-gray-300', !checked);
-        label.classList.toggle('dark:border-gray-600', !checked);
-        label.classList.toggle('bg-white', !checked);
-        label.classList.toggle('dark:bg-gray-900', !checked);
-        label.classList.toggle('text-gray-600', !checked);
-        label.classList.toggle('dark:text-gray-300', !checked);
+    function toggleMasterSignerPicker() {
+        const dd = document.getElementById('masterSignerPickerDropdown');
+        if (!dd) return;
+        dd.classList.toggle('hidden');
+        if (!dd.classList.contains('hidden')) {
+            document.getElementById('masterSignerSearch')?.focus();
+        }
+    }
+
+    function filterMasterSignerPicker() {
+        const q = (document.getElementById('masterSignerSearch')?.value || '').trim().toLowerCase();
+        document.querySelectorAll('[data-master-signer-item]').forEach(el => {
+            const hay = el.getAttribute('data-master-signer-item') || '';
+            el.classList.toggle('hidden', q !== '' && !hay.includes(q));
+        });
+    }
+
+    function refreshSignerCounterAndPayload() {
+        const checkedBoxes = Array.from(document.querySelectorAll('[data-signer-toggle]:checked'));
+        const badge = document.getElementById('selectedSignerCountBadge');
+        if (badge) badge.textContent = String(checkedBoxes.length);
+
+        const emptyEl = document.getElementById('activeSignersEmptyState');
+        if (emptyEl) emptyEl.classList.toggle('hidden', checkedBoxes.length > 0);
+
+        const payload = checkedBoxes.map(cb => {
+            const key = cb.getAttribute('data-signer-toggle');
+            const card = document.querySelector(`[data-signer-card="${key}"]`);
+            const label = card?.getAttribute('data-signer-label') || key;
+            const name = (document.getElementById(`signerInput_${key}`)?.value || '').trim();
+            return { key, role: label, name };
+        });
+
+        const hiddenJson = document.getElementById('customSignaturesJsonInput');
+        if (hiddenJson) hiddenJson.value = JSON.stringify(payload);
     }
 
     function toggleSignerSection(key, checked) {
-        syncSignerChipStyle(key, checked);
         document.querySelectorAll(`[data-signer-card="${key}"]`).forEach(el => {
             el.classList.toggle('hidden', !checked);
         });
 
         if (!checked) {
-            const meta = SIGNER_META.find(m => m.key === key);
-            if (meta) {
-                const nameInput = document.getElementById(`signerInput_${meta.nameField}`);
-                const clearBtn  = document.getElementById(`signerClear_${meta.nameField}`);
-                if (nameInput) nameInput.value = '';
-                if (clearBtn) clearBtn.classList.add('hidden');
-            }
+            const input = document.getElementById(`signerInput_${key}`);
+            const clearBtn = document.getElementById(`signerClear_${key}`);
+            if (input) input.value = '';
+            if (clearBtn) clearBtn.classList.add('hidden');
         }
+
+        refreshSignerCounterAndPayload();
+    }
+
+    function uncheckSigner(key) {
+        const cb = document.querySelector(`[data-signer-toggle="${key}"]`);
+        if (cb) cb.checked = false;
+        toggleSignerSection(key, false);
     }
 
     function setAllSigners(checked) {
-        SIGNER_META.forEach(meta => {
-            const cb = document.querySelector(`[data-signer-toggle="${meta.key}"]`);
-            if (cb) cb.checked = checked;
-            toggleSignerSection(meta.key, checked);
+        document.querySelectorAll('[data-signer-toggle]').forEach(cb => {
+            cb.checked = checked;
+            toggleSignerSection(cb.getAttribute('data-signer-toggle'), checked);
         });
     }
 
-    function openSignerDropdown(fieldName) {
+    function openSignerDropdown(key) {
         document.querySelectorAll('[id^="signerDropdown_"]').forEach(el => {
-            if (el.id !== `signerDropdown_${fieldName}`) {
-                el.classList.add('hidden');
-            }
+            if (el.id !== `signerDropdown_${key}`) el.classList.add('hidden');
         });
-        const dd = document.getElementById(`signerDropdown_${fieldName}`);
+        const dd = document.getElementById(`signerDropdown_${key}`);
         if (dd) {
             dd.classList.remove('hidden');
-            filterSignerDropdown(fieldName);
+            filterSignerDropdown(key);
         }
     }
 
-    function toggleSignerDropdown(fieldName) {
-        const dd = document.getElementById(`signerDropdown_${fieldName}`);
+    function toggleSignerDropdown(key) {
+        const dd = document.getElementById(`signerDropdown_${key}`);
         if (!dd) return;
         const willOpen = dd.classList.contains('hidden');
         document.querySelectorAll('[id^="signerDropdown_"]').forEach(el => el.classList.add('hidden'));
         if (willOpen) {
             dd.classList.remove('hidden');
-            filterSignerDropdown(fieldName);
-            document.getElementById(`signerInput_${fieldName}`)?.focus();
+            filterSignerDropdown(key);
+            document.getElementById(`signerInput_${key}`)?.focus();
         }
     }
 
-    function filterSignerDropdown(fieldName) {
-        const input = document.getElementById(`signerInput_${fieldName}`);
-        const dd = document.getElementById(`signerDropdown_${fieldName}`);
-        const clearBtn = document.getElementById(`signerClear_${fieldName}`);
+    function filterSignerDropdown(key) {
+        const input = document.getElementById(`signerInput_${key}`);
+        const dd = document.getElementById(`signerDropdown_${key}`);
+        const clearBtn = document.getElementById(`signerClear_${key}`);
         if (!input || !dd) return;
 
         const q = (input.value || '').trim().toLowerCase();
-        if (clearBtn) {
-            clearBtn.classList.toggle('hidden', q.length === 0);
-        }
+        if (clearBtn) clearBtn.classList.toggle('hidden', q.length === 0);
 
         dd.querySelectorAll('[data-signer-option]').forEach(btn => {
             const label = btn.getAttribute('data-signer-option') || '';
             btn.classList.toggle('hidden', q.length > 0 && !label.includes(q));
         });
+        refreshSignerCounterAndPayload();
     }
 
-    function selectSignerOption(fieldName, value) {
-        const input = document.getElementById(`signerInput_${fieldName}`);
-        const dd = document.getElementById(`signerDropdown_${fieldName}`);
-        const clearBtn = document.getElementById(`signerClear_${fieldName}`);
+    function selectSignerOption(key, value) {
+        const input = document.getElementById(`signerInput_${key}`);
+        const dd = document.getElementById(`signerDropdown_${key}`);
+        const clearBtn = document.getElementById(`signerClear_${key}`);
         if (input) input.value = value;
         if (clearBtn) clearBtn.classList.toggle('hidden', !value);
         if (dd) dd.classList.add('hidden');
+        refreshSignerCounterAndPayload();
     }
 
-    function clearSignerInput(fieldName) {
-        const input = document.getElementById(`signerInput_${fieldName}`);
-        const clearBtn = document.getElementById(`signerClear_${fieldName}`);
+    function clearSignerInput(key) {
+        const input = document.getElementById(`signerInput_${key}`);
+        const clearBtn = document.getElementById(`signerClear_${key}`);
         if (input) {
             input.value = '';
             input.focus();
         }
         if (clearBtn) clearBtn.classList.add('hidden');
-        filterSignerDropdown(fieldName);
+        filterSignerDropdown(key);
     }
 
     document.addEventListener('click', (e) => {
         if (!e.target.closest('.signer-search-wrapper')) {
             document.querySelectorAll('[id^="signerDropdown_"]').forEach(el => el.classList.add('hidden'));
+        }
+        if (!e.target.closest('#masterSignerPickerWrapper')) {
+            document.getElementById('masterSignerPickerDropdown')?.classList.add('hidden');
         }
     });
 
@@ -990,9 +1097,7 @@
         if (!prefixInput || !fullInput) return;
 
         const match = fullInput.value.trim().match(/^(\d{1,2})/);
-        if (match) {
-            prefixInput.value = match[1].padStart(2, '0');
-        }
+        if (match) prefixInput.value = match[1].padStart(2, '0');
     }
 
     function switchPreviewTab(tab) {
@@ -1008,6 +1113,7 @@
     }
 
     function populateSaveFinalPrPreview() {
+        refreshSignerCounterAndPayload();
         const form = document.getElementById('finalPrForm');
         if (!form) return;
 
@@ -1031,12 +1137,22 @@
         setText('previewDescription', val('final_description'));
         setText('previewReason', val('reason_choose_vendor', 'Otomatis oleh sistem'));
 
-        SIGNER_META.forEach(meta => {
-            const enabled = Boolean(document.querySelector(`[data-signer-toggle="${meta.key}"]`)?.checked);
-            const card = document.getElementById(`previewSignerCard_${meta.key}`);
-            if (card) card.classList.toggle('hidden', !enabled);
-            setText(`previewSigner_${meta.key}_name`, enabled ? val(meta.nameField) : '-');
-        });
+        let signers = [];
+        try {
+            signers = JSON.parse(document.getElementById('customSignaturesJsonInput')?.value || '[]');
+        } catch (_) {}
+
+        const listEl = document.getElementById('previewSignersList');
+        if (listEl) {
+            listEl.innerHTML = signers.length
+                ? signers.map(s => `
+                    <div class="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-2 space-y-0.5">
+                        <span class="text-gray-500 block text-[11px]">${escapeHtml(s.role)}</span>
+                        <span class="font-medium text-gray-900 dark:text-white block">${escapeHtml(s.name || '-')}</span>
+                    </div>
+                `).join('')
+                : '<div class="col-span-full text-gray-400 italic text-center">Tidak ada penandatangan dipilih</div>';
+        }
     }
 
     let isSubmittingFinalPr = false;
@@ -1069,6 +1185,7 @@
     function submitFinalPrForm(btn) {
         const form = document.getElementById('finalPrForm');
         if (!form || isSubmittingFinalPr) return;
+        refreshSignerCounterAndPayload();
         if (!form.reportValidity()) {
             closeSaveFinalPrModal();
             return;
@@ -1093,9 +1210,7 @@
         const isReject = type === 'rejected';
         typeInput.value = isReject ? 'rejected' : 'revision';
 
-        if (titleEl) {
-            titleEl.textContent = isReject ? 'Reject Final PR' : 'Revisi Final PR';
-        }
+        if (titleEl) titleEl.textContent = isReject ? 'Reject Final PR' : 'Revisi Final PR';
         if (descEl) {
             descEl.textContent = isReject
                 ? 'Tolak pengajuan Final PR ini. Catatan penolakan akan disimpan ke riwayat PR.'
@@ -1123,6 +1238,8 @@
         document.body.style.overflow = '';
     }
 
+    document.addEventListener('DOMContentLoaded', refreshSignerCounterAndPayload);
+
     @if($showScanSection)
     (function () {
         const dropzone  = document.getElementById('aiDropzone');
@@ -1144,9 +1261,7 @@
         function syncInputFiles(newFiles) {
             const dt = new DataTransfer();
             [...aiFiles, ...newFiles].forEach(file => {
-                if (file && file.type.startsWith('image/')) {
-                    dt.items.add(file);
-                }
+                if (file && file.type.startsWith('image/')) dt.items.add(file);
             });
             aiFiles = Array.from(dt.files);
             if (fileInput) fileInput.files = dt.files;
@@ -1158,15 +1273,8 @@
             renderAiFileLabel();
         });
 
-        dropzone?.addEventListener('dragover', (e) => {
-            e.preventDefault();
-            dropzone.classList.add('ring-2', 'ring-teal-500');
-        });
-
-        dropzone?.addEventListener('dragleave', () => {
-            dropzone.classList.remove('ring-2', 'ring-teal-500');
-        });
-
+        dropzone?.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('ring-2', 'ring-teal-500'); });
+        dropzone?.addEventListener('dragleave', () => dropzone.classList.remove('ring-2', 'ring-teal-500'));
         dropzone?.addEventListener('drop', (e) => {
             e.preventDefault();
             dropzone.classList.remove('ring-2', 'ring-teal-500');
@@ -1229,9 +1337,7 @@
                 if (!res.ok) throw new Error(data.message || 'Scan failed');
                 return data;
             })
-            .then(() => {
-                window.location.reload();
-            })
+            .then(() => window.location.reload())
             .catch(err => {
                 if (btnEl) {
                     btnEl.disabled = false;
@@ -1247,6 +1353,7 @@
         if (e.key === 'Escape') {
             closeSaveFinalPrModal();
             closeFinalPrDecisionModal();
+            document.getElementById('masterSignerPickerDropdown')?.classList.add('hidden');
             document.querySelectorAll('[id^="signerDropdown_"]').forEach(el => el.classList.add('hidden'));
         }
     });
