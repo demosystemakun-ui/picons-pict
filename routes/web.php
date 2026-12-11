@@ -41,14 +41,9 @@ Route::post('/logout', [LoginController::class, 'destroy'])
 ═══════════════════════════════════════════════════════════════════ */
 Route::middleware(['auth'])->group(function () {
 
-    /* ─────────────────────────────────────────────
-       DASHBOARD
-    ───────────────────────────────────────────── */
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
-    /* ─────────────────────────────────────────────
-       MASTER DATA
-    ───────────────────────────────────────────── */
+    /* ── MASTER DATA ── */
     Route::resource('items', ItemController::class);
     Route::resource('categories', CategoryController::class)->only(['index', 'store', 'update', 'destroy']);
     Route::resource('units', UnitController::class)->only(['index', 'store', 'update', 'destroy']);
@@ -60,36 +55,26 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/users/nonaktif', [UserController::class, 'nonaktifIndex'])->name('users.nonaktif.index');
         Route::get('/users/{user}/nonaktif', [UserController::class, 'nonaktif'])->name('users.nonaktif');
         Route::resource('users', UserController::class)->except(['show']);
-
-        // Backup Database (.SQL) — Khusus Super Admin
         Route::get('/system/backup-sql', [DatabaseBackupController::class, 'download'])->name('system.backup.sql');
     });
 
-    Route::middleware('auth')->group(function () {
-        Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-        Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-        Route::put('/profile', [ProfileController::class, 'update']);
-    });
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::put('/profile', [ProfileController::class, 'update']);
 
-    /* ─────────────────────────────────────────────
-       CASH ADVANCE
-    ───────────────────────────────────────────── */
+    /* ── CASH ADVANCE ── */
     Route::resource('cash-advances', CashAdvanceController::class);
     Route::post('cash-advances/{cashAdvance}/approve', [CashAdvanceController::class, 'approve'])->name('cash-advances.approve');
     Route::get('cash-advances/{cashAdvance}/print', [CashAdvanceController::class, 'print'])->name('cash-advances.print');
     Route::get('cash-advances/{cashAdvance}/pdf', [CashAdvanceController::class, 'pdf'])->name('cash-advances.pdf');
 
-    /* ─────────────────────────────────────────────
-       LIQUIDATION
-    ───────────────────────────────────────────── */
+    /* ── LIQUIDATION ── */
     Route::resource('liquidations', LiquidationController::class);
     Route::post('liquidations/{liquidation}/approve', [LiquidationController::class, 'approve'])->name('liquidations.approve');
     Route::get('liquidations/{liquidation}/print', [LiquidationController::class, 'print'])->name('liquidations.print');
     Route::get('liquidations/{liquidation}/pdf', [LiquidationController::class, 'pdf'])->name('liquidations.pdf');
 
-    /* ─────────────────────────────────────────────
-       INVENTORY STOCK (HANYA ADMIN & ADMIN DEPT)
-    ───────────────────────────────────────────── */
+    /* ── INVENTORY STOCK ── */
     Route::middleware(['role:Super Admin|Admin|Admin Departemen'])->group(function () {
         Route::get('/inventory/stock', [InventoryStockController::class, 'index'])->name('inventory.stock.index');
         Route::get('/inventory/stock/export-usage', [InventoryStockController::class, 'exportUsage'])->name('inventory.stock.export-usage');
@@ -103,7 +88,6 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/inventory/department/{id}/print-qr', [InventoryStockController::class, 'printDepartmentQr'])->name('inventory.department.print-qr');
     });
 
-    // Rute Super Admin (seperti Import)
     Route::middleware(['role:Super Admin'])->group(function () {
         Route::get('/inventory/stock/create', [InventoryStockController::class, 'create'])->name('inventory.stock.create');
         Route::post('/inventory/stock', [InventoryStockController::class, 'store'])->name('inventory.stock.store');
@@ -111,18 +95,12 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/inventory/stock/import-process', [InventoryStockController::class, 'importProcess'])->name('inventory.stock.import-process');
     });
 
-    /* ─────────────────────────────────────────────
-       INVENTORY SCAN QR (BISA DIAKSES SEMUA USER)
-    ───────────────────────────────────────────── */
     Route::get('/inventory/scan/{id}', [InventoryStockController::class, 'scanForm'])->name('inventory.scan.form');
     Route::post('/inventory/scan/{id}', [InventoryStockController::class, 'processScan'])->name('inventory.scan.submit');
-
     Route::get('/inventory/scan-dept/{department_id}', [InventoryStockController::class, 'scanDepartment'])->name('inventory.scan.dept');
     Route::post('/inventory/scan-item/{stock_id}', [InventoryStockController::class, 'processScanDepartment'])->name('inventory.scan.item');
 
-    /* ─────────────────────────────────────────────
-       CONSUMABLE REQUEST
-    ───────────────────────────────────────────── */
+    /* ── CONSUMABLE REQUEST ── */
     Route::get('/my-consumable-requests', [ConsumableRequestController::class, 'myRequests'])->name('consumable-requests.my-index');
     Route::get('/consumable-requests/create-form', [ConsumableRequestController::class, 'createForm'])->name('consumable-requests.create-form');
     Route::get('/consumable-requests/create', [ConsumableRequestController::class, 'create'])->name('consumable-requests.create');
@@ -143,17 +121,14 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/consumable-requests/{consumableRequest}/reject', [ConsumableRequestController::class, 'reject'])->name('consumable-requests.reject');
     });
 
-    /* ─────────────────────────────────────────────
-       API — Item Lookup & Search
-    ───────────────────────────────────────────── */
+    /* ── API ── */
     Route::get('/api/items/lookup/{barcode}', [ItemLookupController::class, 'byBarcode'])->name('items.lookup');
-
     Route::get('/api/items/search', function (Request $request) {
-        $q = $request->query('q');
+        $q =$request->query('q');
 
         return \App\Models\Item::with('unit')
             ->where(function ($w) use ($q) {
-                $w->where('item_name', 'like', "%{$q}%")
+                $w->where('item_name', 'like', "\%{$q}%")
                   ->orWhere('item_code', 'like', "%{$q}%");
             })
             ->limit(10)
@@ -166,25 +141,15 @@ Route::middleware(['auth'])->group(function () {
             ]);
     })->name('items.search');
 
-    /* ─────────────────────────────────────────────
-       PROCUREMENT & VENDOR COMPARISON
-    ───────────────────────────────────────────── */
+    /* ── PROCUREMENT & VENDOR COMPARISON ── */
     Route::prefix('procurement')->name('procurement.')->group(function () {
-
         Route::get('/', [ProcurementRequestController::class, 'index'])->name('index');
-
-        Route::get('/comparisons-list', [VendorComparisonController::class, 'globalIndex'])
-            ->name('comparisons.global');
-
+        Route::get('/comparisons-list', [VendorComparisonController::class, 'globalIndex'])->name('comparisons.global');
         Route::get('/create', [ProcurementRequestController::class, 'create'])->name('create');
         Route::post('/', [ProcurementRequestController::class, 'store'])->name('store');
 
         Route::patch('/{procurementRequest}/update-number', [ProcurementRequestController::class, 'updateNumber'])
             ->name('update-number')
-            ->middleware('role:Super Admin|Admin');
-
-        Route::patch('/{procurementRequest}/approve-all-signatures', [ProcurementRequestController::class, 'approveAllSignatures'])
-            ->name('approve-all-signatures')
             ->middleware('role:Super Admin|Admin');
 
         Route::prefix('/{procurement}/comparisons')->name('comparisons.')->group(function () {
@@ -201,11 +166,8 @@ Route::middleware(['auth'])->group(function () {
 
             Route::get('/final-pr/create', [VendorComparisonController::class, 'createFinalPr'])->name('final-pr.create');
             Route::post('/final-pr/store', [VendorComparisonController::class, 'storeFinalPr'])->name('final-pr.store');
-            Route::post('/final-pr/decision', [VendorComparisonController::class, 'decideFinalPr'])
-                ->name('final-pr.decision');
-
-            Route::patch('/update-final-number', [VendorComparisonController::class, 'updateFinalNumber'])
-                ->name('update-final-number');
+            Route::post('/final-pr/decision', [VendorComparisonController::class, 'decideFinalPr'])->name('final-pr.decision');
+            Route::patch('/update-final-number', [VendorComparisonController::class, 'updateFinalNumber'])->name('update-final-number');
         });
 
         Route::get('/{procurementRequest}/pdf-final',    [ProcurementRequestController::class, 'pdfFinal'])->name('pdf.final');
@@ -230,25 +192,20 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('/{procurementRequest}',   [ProcurementRequestController::class, 'destroy'])->name('destroy');
     });
 
-    /* ─────────────────────────────────────────────
-       REIMBURSEMENT
-    ───────────────────────────────────────────── */
+    /* ── REIMBURSEMENT ── */
     Route::get('reimbursement/{reimbursement}/print', [ReimbursementController::class, 'print'])->name('reimbursement.print');
     Route::get('reimbursement/{reimbursement}/pdf', [ReimbursementController::class, 'pdf'])->name('reimbursement.pdf');
     Route::resource('reimbursement', ReimbursementController::class);
     Route::post('reimbursement/{reimbursement}/approve', [ReimbursementController::class, 'approve'])->name('reimbursement.approve');
 
-    /* ─────────────────────────────────────────────
-       REPORTS
-    ───────────────────────────────────────────── */
+    /* ── REPORTS ── */
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
 });
 
-/* ═══════════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════════════════════════
    RUTE SEMENTARA — HANYA UNTUK LOCAL / STAGING / DEBUG
 ═══════════════════════════════════════════════════════════════════ */
 if (app()->environment('local', 'staging')) {
-
     Route::get('/jalankan-migrasi-baru', function () {
         try {
             \Illuminate\Support\Facades\Schema::dropIfExists('purchase_items');
@@ -260,8 +217,7 @@ if (app()->environment('local', 'staging')) {
                 ->delete();
 
             \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
-
-            return '<h3>Berhasil!</h3><p>Migrasi baru sudah berjalan.</p><pre>' . \Illuminate\Support\Facades\Artisan::output() . '</pre>';
+            return '<h3>Berhasil!</h3><pre>' . \Illuminate\Support\Facades\Artisan::output() . '</pre>';
         } catch (\Exception $e) {
             return '<h3>Error:</h3> ' . $e->getMessage();
         }
@@ -271,24 +227,16 @@ if (app()->environment('local', 'staging')) {
         \Illuminate\Support\Facades\Artisan::call('route:clear');
         \Illuminate\Support\Facades\Artisan::call('config:clear');
         \Illuminate\Support\Facades\Artisan::call('view:clear');
-        return 'Cache (Route, Config, View) berhasil dibersihkan!';
+        return 'Cache berhasil dibersihkan!';
     });
 
     Route::get('/tes-wa', function () {
         try {
             $wa = new \App\Services\WhatsAppService();
-            $nomorSaya = '6283894100924';
-            $pesan = 'Halo! Ini pesan tes dari sistem PAMASESA pada ' . now()->format('d-m-Y H:i:s');
-
-            $sukses = $wa->send($nomorSaya, $pesan);
-
-            if ($sukses) {
-                return 'Pesan sudah dikirim ke Fonnte. Cek HP Anda!';
-            } else {
-                return 'Pesan tidak dikirim ke Fonnte. Cek file <b>storage/logs/laravel.log</b> untuk melihat respons aslinya.';
-            }
+            $sukses =$wa->send('6283894100924', 'Tes PAMASESA ' . now()->format('d-m-Y H:i:s'));
+            return $sukses ? 'Pesan terkirim.' : 'Gagal kirim, cek storage/logs/laravel.log.';
         } catch (\Throwable $e) {
-            return 'Terjadi Error: ' . $e->getMessage();
+            return 'Error: ' . $e->getMessage();
         }
     });
 }

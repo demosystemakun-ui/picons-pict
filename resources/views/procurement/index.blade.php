@@ -5,7 +5,6 @@
 
 @section('content')
 <div class="max-w-7xl mx-auto space-y-6 pb-12">
-    {{-- Flash Message --}}
     @if(session('success'))
         <div class="flex items-center gap-3 p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-800/50 dark:text-emerald-300 shadow-sm transition">
             <div class="p-1 rounded-md bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400">
@@ -24,42 +23,34 @@
         </div>
     @endif
 
-    {{-- Page Header --}}
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
             <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-white">Procurement Request</h1>
-            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Manage approvals and track the status of goods &amp; services procurement documents.</p>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Manage format approvals, document numbers, and print status.</p>
         </div>
         <a href="{{ route('procurement.create') }}" class="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-gray-100 rounded-md shadow-sm transition-all">
             <i data-lucide="plus" class="w-4 h-4"></i> Create New PR
         </a>
     </div>
 
-    {{-- TAB FILTER --}}
     <div class="border-b border-gray-200 dark:border-gray-700">
         <nav class="-mb-px flex space-x-6 overflow-x-auto" aria-label="Tabs">
             <a href="{{ route('procurement.index') }}"
-               class="whitespace-nowrap pb-3 px-1 border-b-2 text-sm font-medium transition-colors
-                      {{ !request('stage') ? 'border-slate-900 text-slate-900 dark:border-white dark:text-white' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300' }}">
+               class="whitespace-nowrap pb-3 px-1 border-b-2 text-sm font-medium transition-colors {{ !request('stage') ? 'border-slate-900 text-slate-900 dark:border-white dark:text-white' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300' }}">
                 All PRs
             </a>
-
             <a href="{{ route('procurement.index', ['stage' => 'tahap1']) }}"
-               class="whitespace-nowrap pb-3 px-1 border-b-2 text-sm font-medium transition-colors flex items-center gap-2
-                      {{ request('stage') == 'tahap1' ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300' }}">
+               class="whitespace-nowrap pb-3 px-1 border-b-2 text-sm font-medium transition-colors flex items-center gap-2 {{ request('stage') == 'tahap1' ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300' }}">
                 PR Tahap 1
             </a>
-
             <a href="{{ route('procurement.index', ['stage' => 'final']) }}"
-               class="whitespace-nowrap pb-3 px-1 border-b-2 text-sm font-medium transition-colors flex items-center gap-2
-                      {{ request('stage') == 'final' ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300' }}">
+               class="whitespace-nowrap pb-3 px-1 border-b-2 text-sm font-medium transition-colors flex items-center gap-2 {{ request('stage') == 'final' ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300' }}">
                 Vendor Comparison (Tahap 2)
                 <span class="bg-indigo-100 text-indigo-700 text-[10px] px-2 py-0.5 rounded-full dark:bg-indigo-900/50 dark:text-indigo-300">Vendor</span>
             </a>
         </nav>
     </div>
 
-    {{-- Data Table --}}
     <div class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm overflow-hidden">
         <div class="overflow-x-auto">
             <table class="w-full text-left text-sm whitespace-nowrap">
@@ -80,48 +71,39 @@
                     @forelse ($requests as $r)
                         @php
                             $currStatus = $r->status ?? 'pending';
+                            $rawNo = strtoupper(trim((string) ($r->final_number ?: $r->no)));
+                            $hasOfficialNumber = $rawNo !== '' && !str_starts_with($rawNo, 'DRAFT-');
 
-                            // Resolve custom signatures tanpa bergantung pada kolom is_*_approved yang sudah dihapus
-                            $resolvedSigs = [];
-                            if (method_exists($r, 'resolvedSignatures')) {
-                                $resolvedSigs = $r->resolvedSignatures();
-                            } elseif (!empty($r->custom_signatures)) {
-                                $decoded = is_string($r->custom_signatures)
-                                    ? json_decode($r->custom_signatures, true)
-                                    : $r->custom_signatures;
-                                $resolvedSigs = is_array($decoded) ? $decoded : [];
-                            }
+                            $isReadyToPrint = in_array($currStatus, [
+                                'ready_to_print', 'ready_for_vendor', 'processed',
+                                'pending_review_final', 'pending_final_sign', 'final_approved',
+                                'received', 'completed',
+                            ], true) || ($currStatus === 'approved' && $hasOfficialNumber);
 
-                            $activeSigners = collect($resolvedSigs)
-                                ->filter(fn ($s) => is_array($s) && filled(trim((string) ($s['name'] ?? ''))))
-                                ->values();
-
-                            $hasActiveSigners = $activeSigners->isNotEmpty();
-                            $signerRolesLabel = $activeSigners->pluck('role')->filter()->implode(', ');
-
-                            // Di alur baru: dianggap siap vendor jika sudah approved & memiliki minimal 1 signer terpasang
-                            // (atau sudah melewati tahap approved ke processed/final)
-                            $isAllSigned = in_array($currStatus, [
-                                'processed', 'pending_review_final', 'pending_final_sign', 'final_approved', 'received', 'completed'
-                            ]) || ($currStatus === 'approved' && $hasActiveSigners && (bool) ($r->signatures_validated_at ?? $r->ttd_approved_at ?? false));
+                            $displayStatus = match (true) {
+                                $currStatus === 'approved' && $hasOfficialNumber => 'ready_to_print',
+                                $currStatus === 'ready_for_vendor'               => 'ready_to_print',
+                                default                                          => $currStatus,
+                            };
 
                             $isAdmin = auth()->user()->hasAnyRole(['Super Admin', 'Admin']);
                             $isOwner = auth()->id() === $r->user_id
                                 || (filled(auth()->user()->name) && mb_strtolower(trim((string) auth()->user()->name)) === mb_strtolower(trim((string) $r->request_by)));
                             $canAccessDoc = $isAdmin || ($currStatus === 'pending' && $isOwner);
 
-                            $displayStatus = $currStatus;
-                            if ($currStatus === 'approved' && $isAllSigned) {
-                                $displayStatus = 'ready_for_vendor';
-                            }
+                            $resolvedSigs = method_exists($r, 'resolvedSignatures') ? $r->resolvedSignatures() : ($r->custom_signatures ?? []);
+                            $signerRolesLabel = collect(is_array($resolvedSigs) ? $resolvedSigs : [])
+                                ->filter(fn ($s) => is_array($s) && filled(trim((string) ($s['name'] ?? ''))))
+                                ->pluck('role')
+                                ->implode(', ');
 
                             $statusColors = [
                                 'pending'              => 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-800/50',
-                                'approved'             => 'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800/50',
-                                'ready_for_vendor'     => 'bg-indigo-100 text-indigo-800 border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-400 dark:border-indigo-800/50',
+                                'approved'             => 'bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-900/30 dark:text-sky-400 dark:border-sky-800/50',
+                                'ready_to_print'       => 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800/50',
                                 'rejected'             => 'bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-900/30 dark:text-rose-400 dark:border-rose-800/50',
                                 'revision'             => 'bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-900/30 dark:text-orange-400 dark:border-orange-800/50',
-                                'processed'            => 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800/50',
+                                'processed'            => 'bg-indigo-100 text-indigo-800 border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-400 dark:border-indigo-800/50',
                                 'pending_review_final' => 'bg-indigo-100 text-indigo-800 border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-400 dark:border-indigo-800/50',
                                 'pending_final_sign'   => 'bg-indigo-100 text-indigo-800 border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-400 dark:border-indigo-800/50',
                                 'final_approved'       => 'bg-indigo-100 text-indigo-800 border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-400 dark:border-indigo-800/50',
@@ -131,11 +113,11 @@
 
                             $statusLabels = [
                                 'pending'              => 'Pending Review',
-                                'approved'             => 'Pending TTD',
-                                'ready_for_vendor'     => 'Ready for Vendor',
+                                'approved'             => 'Pending Number',
+                                'ready_to_print'       => 'Ready to Print',
                                 'rejected'             => 'Rejected',
                                 'revision'             => 'Needs Revision',
-                                'processed'            => 'Processed (Purchased)',
+                                'processed'            => 'Processed',
                                 'pending_review_final' => 'Pending Review Final',
                                 'pending_final_sign'   => 'Pending Final Sign',
                                 'final_approved'       => 'Final Approved',
@@ -156,33 +138,19 @@
                                 'reimbursement' => 'Reimbursement',
                             ];
                             $currMethod = $r->procurement_method ?? 'po';
-
-                            $isFinalPR = $r->final_number && in_array($currStatus, ['processed', 'pending_review_final', 'pending_final_sign', 'final_approved', 'received', 'completed']);
+                            $isFinalPR = $r->final_number && in_array($currStatus, ['processed', 'pending_review_final', 'pending_final_sign', 'final_approved', 'received', 'completed'], true);
                         @endphp
                         <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
                             <td class="px-4 py-3">
                                 <div class="flex flex-col gap-1">
-                                    <div class="font-medium text-gray-900 dark:text-white font-mono">
-                                        {{ $r->final_number ?? $r->no }}
-                                    </div>
-
+                                    <div class="font-medium text-gray-900 dark:text-white font-mono">{{ $r->final_number ?? $r->no }}</div>
                                     @if($r->final_number)
-                                        <div class="text-[10px] text-gray-500 dark:text-gray-400">
-                                            Initial PR: {{ $r->no }}
-                                        </div>
+                                        <div class="text-[10px] text-gray-500 dark:text-gray-400">Initial PR: {{ $r->no }}</div>
                                     @endif
-
                                     <div class="mt-1 flex items-center gap-1.5 flex-wrap">
-                                        @if($r->source === 'consumable')
-                                            <span class="inline-flex items-center rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800/50">
-                                                CONSUMABLE
-                                            </span>
-                                        @else
-                                            <span class="inline-flex items-center rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-700">
-                                                MANUAL
-                                            </span>
-                                        @endif
-
+                                        <span class="inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold {{ $r->source === 'consumable' ? 'border-blue-200 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800/50' : 'border-gray-200 bg-gray-50 text-gray-600 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-700' }}">
+                                            {{ $r->source === 'consumable' ? 'CONSUMABLE' : 'MANUAL' }}
+                                        </span>
                                         @if($signerRolesLabel)
                                             <span class="text-[10px] text-gray-400 dark:text-gray-500" title="TTD: {{ $signerRolesLabel }}">
                                                 {{ \Illuminate\Support\Str::limit($signerRolesLabel, 24) }}
@@ -191,13 +159,11 @@
                                     </div>
                                 </div>
                             </td>
-
                             <td class="px-4 py-3">
                                 <span class="inline-flex items-center rounded border px-2 py-0.5 text-xs font-medium {{ $methodColors[$currMethod] ?? $methodColors['po'] }}">
                                     {{ $methodLabels[$currMethod] ?? 'PO' }}
                                 </span>
                             </td>
-
                             <td class="px-4 py-3 text-gray-600 dark:text-gray-300">{{ $r->date->format('d/m/Y') }}</td>
                             <td class="px-4 py-3 text-gray-600 dark:text-gray-300">{{ $r->request_by }}</td>
                             <td class="px-4 py-3">
@@ -207,66 +173,26 @@
                             </td>
                             <td class="px-4 py-3 text-gray-600 dark:text-gray-300 max-w-xs truncate" title="{{ $r->description }}">{{ $r->description }}</td>
                             <td class="px-4 py-3 text-center font-medium text-gray-900 dark:text-white">{{ $r->quantity + 0 }}</td>
-
                             <td class="px-4 py-3 text-center">
                                 <span class="inline-flex items-center px-2.5 py-1 rounded-md border text-xs font-semibold cursor-help {{ $statusColors[$displayStatus] ?? $statusColors['pending'] }}"
                                       @if($currStatus === 'revision' && $r->review_notes) title="Revision Note: {{ $r->review_notes }}" @endif>
                                     {{ $statusLabel }}
-                                    @if($currStatus === 'revision')
-                                        <i data-lucide="info" class="w-3 h-3 ml-1"></i>
-                                    @endif
                                 </span>
                             </td>
-
-                            {{-- KOLOM ACTIONS --}}
                             <td class="px-4 py-3 text-right">
                                 <div class="flex items-center justify-end gap-1">
-
-                                    {{-- ═══ TAB VENDOR COMPARISON (TAHAP 2) ═══ --}}
                                     @if(request('stage') == 'final')
-                                        <a href="{{ route('procurement.pdf.final', $r) }}" target="_blank" class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded border border-teal-600 bg-white text-teal-700 hover:bg-teal-50 transition" title="View PDF Document">
+                                        <a href="{{ route('procurement.pdf.final', $r) }}" target="_blank" class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded border border-teal-600 bg-white text-teal-700 hover:bg-teal-50 transition">
                                             <i data-lucide="file-text" class="w-3.5 h-3.5"></i> View Document
                                         </a>
-
-                                        @if($isAdmin)
-                                            @if($currStatus === 'pending_review_final')
-                                                <button type="button"
-                                                        data-confirm-url="{{ route('procurement.approve-final-format', $r) }}"
-                                                        data-doc-no="{{ $r->final_number ?? $r->no }}"
-                                                        data-modal-title="Approve Final PR Format"
-                                                        data-modal-message="Are you sure this Final PR format is accurate and ready to proceed?"
-                                                        data-modal-btn="Approve"
-                                                        data-modal-theme="emerald"
-                                                        onclick="openConfirmModal(this.dataset)"
-                                                        class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
-                                                    <i data-lucide="check-check" class="w-3.5 h-3.5"></i> Approve
-                                                </button>
-                                            @elseif($currStatus === 'pending_final_sign')
-                                                <button type="button"
-                                                        data-confirm-url="{{ route('procurement.validate-final-signature', $r) }}"
-                                                        data-final-number="{{ $r->final_number }}"
-                                                        data-doc-no="{{ $r->final_number ?? $r->no }}"
-                                                        data-modal-title="Validate Final PR Signature"
-                                                        data-modal-message="Has the Manager signed this Final PR document?"
-                                                        data-modal-btn="Validate"
-                                                        data-modal-theme="indigo"
-                                                        onclick="openConfirmModal(this.dataset)"
-                                                        class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">
-                                                    <i data-lucide="pen-tool" class="w-3.5 h-3.5"></i> Validate
-                                                </button>
-                                            @endif
-                                        @endif
-
-                                        @if(in_array($currStatus, ['final_approved', 'received', 'completed']))
+                                        @if(in_array($currStatus, ['final_approved', 'received', 'completed'], true))
                                             <a href="{{ route('procurement.comparisons.index', $r) }}" class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded bg-slate-600 hover:bg-slate-700 text-white shadow-sm transition">
                                                 <i data-lucide="git-compare" class="w-3.5 h-3.5"></i> Detail
                                             </a>
                                         @endif
-
-                                    {{-- ═══ TAB ALL PR & TAHAP 1 ═══ --}}
                                     @else
                                         @if($currStatus === 'revision' && $isOwner)
-                                            <a href="{{ route('procurement.edit', $r) }}" class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-md bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition animate-pulse" title="Fix Data Based on Admin Notes">
+                                            <a href="{{ route('procurement.edit', $r) }}" class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-md bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition animate-pulse">
                                                 <i data-lucide="edit" class="w-3.5 h-3.5"></i> Fix Revision
                                             </a>
                                         @else
@@ -276,12 +202,15 @@
                                         @endif
 
                                         @if($currStatus === 'pending' && $isAdmin)
-                                            <button type="button" data-action-url="{{ route('procurement.status', $r) }}" data-action-type="approved" data-doc-no="{{ $r->no }}" onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)" class="px-2 py-1 text-[11px] font-semibold rounded bg-emerald-50 text-emerald-600 hover:bg-emerald-100 border border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800/50 transition" title="Approve Request">
-                                                Approve
+                                            <button type="button" data-action-url="{{ route('procurement.status', $r) }}" data-action-type="approved" data-doc-no="{{ $r->no }}" onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)" class="px-2 py-1 text-[11px] font-semibold rounded bg-emerald-50 text-emerald-600 hover:bg-emerald-100 border border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800/50 transition">
+                                                Approve Format
                                             </button>
+                                        @elseif($currStatus === 'approved' && !$hasOfficialNumber && $isAdmin)
+                                            <a href="{{ route('procurement.show', $r) }}" class="px-2 py-1 text-[11px] font-semibold rounded bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200 dark:bg-sky-900/30 dark:text-sky-300 dark:border-sky-800/50 transition">
+                                                Set No.
+                                            </a>
                                         @endif
 
-                                        {{-- Dropdown Menu --}}
                                         <div class="inline-block">
                                             <button type="button" onclick="toggleDropdown('dropdown-{{ $r->id }}', this)" class="p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded transition" title="More Actions">
                                                 <i data-lucide="more-vertical" class="w-4 h-4"></i>
@@ -289,48 +218,26 @@
 
                                             <div id="dropdown-{{ $r->id }}" class="hidden fixed w-48 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl z-[100] py-1 text-left">
                                                 @if($currStatus === 'pending' && $isAdmin)
-                                                    <button type="button"
-                                                            data-action-url="{{ route('procurement.status', $r) }}"
-                                                            data-action-type="revision"
-                                                            data-doc-no="{{ $r->no }}"
-                                                            onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)"
-                                                            class="w-full flex items-center gap-2 px-4 py-2 text-xs text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition">
+                                                    <button type="button" data-action-url="{{ route('procurement.status', $r) }}" data-action-type="revision" data-doc-no="{{ $r->no }}" onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition">
                                                         <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Request Revision
                                                     </button>
-                                                    <button type="button"
-                                                            data-action-url="{{ route('procurement.status', $r) }}"
-                                                            data-action-type="rejected"
-                                                            data-doc-no="{{ $r->no }}"
-                                                            onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)"
-                                                            class="w-full flex items-center gap-2 px-4 py-2 text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition">
+                                                    <button type="button" data-action-url="{{ route('procurement.status', $r) }}" data-action-type="rejected" data-doc-no="{{ $r->no }}" onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition">
                                                         <i data-lucide="x-circle" class="w-3.5 h-3.5"></i> Reject Request
                                                     </button>
                                                     <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
                                                 @endif
 
-                                                @if($currStatus === 'approved' && !$isAllSigned && $isAdmin)
-                                                    <button type="button"
-                                                            data-signature-url="{{ route('procurement.approve-all-signatures', $r) }}"
-                                                            data-doc-no="{{ $r->no }}"
-                                                            onclick="openSignatureModal(this.dataset.signatureUrl, this.dataset.docNo)"
-                                                            class="w-full flex items-center gap-2 px-4 py-2 text-xs text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition">
-                                                        <i data-lucide="pen-tool" class="w-3.5 h-3.5"></i> Approve TTD
-                                                    </button>
-                                                    <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
-                                                @endif
-
-                                                @if(in_array($currStatus, ['processed', 'pending_review_final', 'pending_final_sign', 'final_approved', 'received', 'completed']) || ($currStatus === 'approved' && $isAllSigned))
+                                                @if($isReadyToPrint || in_array($currStatus, ['processed', 'pending_review_final', 'pending_final_sign', 'final_approved', 'received', 'completed'], true))
                                                     <a href="{{ route('procurement.comparisons.index', $r) }}" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                                                         <i data-lucide="git-compare" class="w-3.5 h-3.5"></i> Vendor Comparison
                                                     </a>
                                                 @endif
 
-                                                {{-- PRINT & PDF: Admin semua status; User saat Pending Review (Draft) atau Pending TTD (Approved) --}}
-                                                @if($canAccessDoc || ($currStatus === 'approved' && $isOwner))
+                                                @if($canAccessDoc || ($isReadyToPrint && $isOwner))
                                                     @php
-                                                        $isDraftDoc = (!$isAdmin && $currStatus === 'pending');
+                                                        $isDraftDoc = (!$isAdmin && $currStatus === 'pending') || !$hasOfficialNumber;
                                                         $printRoute = $isFinalPR ? route('procurement.print.final', $r) : route('procurement.print', $r);
-                                                        $pdfRoute = $isFinalPR ? route('procurement.pdf.final', $r) : route('procurement.pdf', $r);
+                                                        $pdfRoute   = $isFinalPR ? route('procurement.pdf.final', $r) : route('procurement.pdf', $r);
                                                     @endphp
                                                     <button type="button" data-print-url="{{ $printRoute }}" onclick="printDirect(this.dataset.printUrl)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                                                         <i data-lucide="printer" class="w-3.5 h-3.5"></i> {{ $isDraftDoc ? 'Print Draft' : 'Print Form' }}
@@ -340,7 +247,7 @@
                                                     </a>
                                                 @endif
 
-                                                @if(in_array($currStatus, ['pending', 'revision']) && $isAdmin)
+                                                @if(in_array($currStatus, ['pending', 'approved', 'revision'], true) && $isAdmin)
                                                     <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
                                                     <a href="{{ route('procurement.edit', $r) }}" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition">
                                                         <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit Data
@@ -373,7 +280,7 @@
 </div>
 
 {{-- Approval & Review Modal --}}
-<div id="actionModal" class="fixed inset-0 z-50 hidden overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+<div id="actionModal" class="fixed inset-0 z-50 hidden overflow-y-auto" role="dialog" aria-modal="true">
     <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:p-0">
         <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity" onclick="closeActionModal()"></div>
         <div class="relative inline-block align-bottom bg-white dark:bg-gray-800 rounded-xl text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full border border-gray-200 dark:border-gray-700">
@@ -413,79 +320,6 @@
         </div>
     </div>
 </div>
-
-{{-- Generic Confirmation Modal --}}
-<div id="confirmModal" class="fixed inset-0 z-50 hidden overflow-y-auto" aria-labelledby="confirm-modal-title" role="dialog" aria-modal="true">
-    <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:p-0">
-        <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity" onclick="closeConfirmModal()"></div>
-        <div class="relative inline-block align-bottom bg-white dark:bg-gray-800 rounded-xl text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-md sm:w-full border border-gray-200 dark:border-gray-700">
-            <form id="confirmModalForm" action="" method="POST" class="p-6">
-                @csrf
-                @method('PATCH')
-                <input type="hidden" name="final_number" id="confirmFinalNumberInput" value="">
-
-                <div class="flex items-start gap-4">
-                    <div id="confirmModalIconWrap" class="flex-shrink-0 flex items-center justify-center h-10 w-10 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400">
-                        <i id="confirmModalIcon" data-lucide="check-check" class="w-5 h-5"></i>
-                    </div>
-                    <div class="flex-1 mt-0.5">
-                        <h3 id="confirm-modal-title" class="text-base font-semibold text-gray-900 dark:text-white leading-6">Confirm Action</h3>
-                        <p id="confirmModalDocNumber" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5"></p>
-                    </div>
-                </div>
-
-                <p id="confirmModalMessage" class="mt-4 text-sm text-gray-600 dark:text-gray-300 leading-relaxed"></p>
-
-                <div class="mt-6 flex items-center justify-end gap-3">
-                    <button type="button" onclick="closeConfirmModal()" class="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                        Cancel
-                    </button>
-                    <button type="submit" id="confirmModalSubmitBtn" class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition">
-                        Confirm
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-{{-- Validate All Signatures Modal --}}
-<div id="signatureModal" class="fixed inset-0 z-50 hidden overflow-y-auto" aria-labelledby="signature-modal-title" role="dialog" aria-modal="true">
-    <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:p-0">
-        <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity" onclick="closeSignatureModal()"></div>
-        <div class="relative inline-block align-bottom bg-white dark:bg-gray-800 rounded-xl text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-md sm:w-full border border-gray-200 dark:border-gray-700">
-            <form id="signatureModalForm" action="" method="POST" class="p-6">
-                @csrf
-                @method('PATCH')
-
-                <div class="flex items-start gap-4">
-                    <div class="flex-shrink-0 flex items-center justify-center h-10 w-10 rounded-full bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400">
-                        <i data-lucide="pen-tool" class="w-5 h-5"></i>
-                    </div>
-                    <div class="flex-1 mt-0.5">
-                        <h3 id="signature-modal-title" class="text-base font-semibold text-gray-900 dark:text-white leading-6">
-                            Validate All Signatures
-                        </h3>
-                        <p id="signatureDocNumber" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5"></p>
-                    </div>
-                </div>
-
-                <p class="mt-4 text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
-                    Are you sure all signatures on this document have been validated and are ready to proceed to the next stage?
-                </p>
-
-                <div class="mt-6 flex items-center justify-end gap-3">
-                    <button type="button" onclick="closeSignatureModal()" class="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                        Cancel
-                    </button>
-                    <button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition">
-                        <i data-lucide="check" class="w-4 h-4"></i> Yes, Validate Signatures
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
 @endsection
 
 @push('scripts')
@@ -510,13 +344,8 @@ function toggleDropdown(id, btnElement) {
     let top = rect.bottom + 4;
     let left = rect.right - dropdownRect.width;
 
-    if (top + dropdownRect.height > window.innerHeight) {
-        top = rect.top - dropdownRect.height - 4;
-    }
-
-    if (left < 10) {
-        left = rect.left;
-    }
+    if (top + dropdownRect.height > window.innerHeight) top = rect.top - dropdownRect.height - 4;
+    if (left < 10) left = rect.left;
 
     dropdown.style.top = `${top}px`;
     dropdown.style.left = `${left}px`;
@@ -524,24 +353,17 @@ function toggleDropdown(id, btnElement) {
 
 document.addEventListener('click', function(event) {
     if (!event.target.closest('.inline-block') && !event.target.closest('[id^="dropdown-"]')) {
-        document.querySelectorAll('[id^="dropdown-"]').forEach(el => {
-            el.classList.add('hidden');
-        });
+        document.querySelectorAll('[id^="dropdown-"]').forEach(el => el.classList.add('hidden'));
     }
 });
 
 window.addEventListener('scroll', function() {
-    document.querySelectorAll('[id^="dropdown-"]').forEach(el => {
-        el.classList.add('hidden');
-    });
+    document.querySelectorAll('[id^="dropdown-"]').forEach(el => el.classList.add('hidden'));
 }, true);
 
 function printDirect(url) {
     let iframe = document.getElementById('printFrame');
-
-    if (iframe) {
-        iframe.remove();
-    }
+    if (iframe) iframe.remove();
 
     iframe = document.createElement('iframe');
     iframe.id = 'printFrame';
@@ -558,17 +380,16 @@ function printDirect(url) {
         setTimeout(function() {
             iframe.contentWindow.focus();
             iframe.contentWindow.print();
-
             setTimeout(() => {
-                if (document.getElementById('printFrame')) {
-                    document.getElementById('printFrame').remove();
-                }
+                if (document.getElementById('printFrame')) document.getElementById('printFrame').remove();
             }, 1000);
         }, 300);
     };
 }
 
 function openActionModal(actionUrl, actionType, docNo) {
+    document.querySelectorAll('[id^="dropdown-"]').forEach(el => el.classList.add('hidden'));
+
     const modal      = document.getElementById('actionModal');
     const form       = document.getElementById('actionModalForm');
     const title      = document.getElementById('modalTitle');
@@ -586,11 +407,11 @@ function openActionModal(actionUrl, actionType, docNo) {
     modal.classList.remove('hidden');
 
     if (actionType === 'approved') {
-        title.innerText = 'Approve Request';
+        title.innerText = 'Approve Format';
         iconCont.className = 'flex-shrink-0 flex items-center justify-center h-10 w-10 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400';
         icon.setAttribute('data-lucide', 'check');
         btn.className = 'inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition';
-        btn.innerText = 'Approve';
+        btn.innerText = 'Approve Format';
         notesLabel.innerHTML = 'Additional Notes <span class="text-xs text-gray-400 font-normal">(Optional)</span>';
         notesInput.required = false;
         notesInput.placeholder = 'Add a note if necessary...';
@@ -622,67 +443,8 @@ function closeActionModal() {
     document.getElementById('review_notes').value = '';
 }
 
-function openConfirmModal(dataset) {
-    const modal = document.getElementById('confirmModal');
-    const form = document.getElementById('confirmModalForm');
-    const finalNumberInput = document.getElementById('confirmFinalNumberInput');
-    const title = document.getElementById('confirm-modal-title');
-    const docText = document.getElementById('confirmModalDocNumber');
-    const msg = document.getElementById('confirmModalMessage');
-    const submitBtn = document.getElementById('confirmModalSubmitBtn');
-    const iconWrap = document.getElementById('confirmModalIconWrap');
-    const icon = document.getElementById('confirmModalIcon');
-
-    form.action = dataset.confirmUrl;
-    finalNumberInput.value = dataset.finalNumber || '';
-    title.innerText = dataset.modalTitle || 'Confirm Action';
-    docText.innerText = 'Document: ' + (dataset.docNo || '');
-    msg.innerText = dataset.modalMessage || 'Are you sure you want to proceed?';
-    submitBtn.innerText = dataset.modalBtn || 'Confirm';
-
-    if (dataset.modalTheme === 'indigo') {
-        iconWrap.className = 'flex-shrink-0 flex items-center justify-center h-10 w-10 rounded-full bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400';
-        icon.setAttribute('data-lucide', 'pen-tool');
-        submitBtn.className = 'inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition';
-    } else {
-        iconWrap.className = 'flex-shrink-0 flex items-center justify-center h-10 w-10 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400';
-        icon.setAttribute('data-lucide', 'check-check');
-        submitBtn.className = 'inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition';
-    }
-
-    modal.classList.remove('hidden');
-    if (window.lucide) lucide.createIcons();
-}
-
-function closeConfirmModal() {
-    document.getElementById('confirmModal').classList.add('hidden');
-    document.getElementById('confirmFinalNumberInput').value = '';
-}
-
-function openSignatureModal(actionUrl, docNo) {
-    document.querySelectorAll('[id^="dropdown-"]').forEach(el => el.classList.add('hidden'));
-
-    const modal = document.getElementById('signatureModal');
-    const form = document.getElementById('signatureModalForm');
-    const docText = document.getElementById('signatureDocNumber');
-
-    form.action = actionUrl;
-    docText.innerText = 'Document: ' + docNo;
-    modal.classList.remove('hidden');
-
-    if (window.lucide) lucide.createIcons();
-}
-
-function closeSignatureModal() {
-    document.getElementById('signatureModal').classList.add('hidden');
-}
-
 document.addEventListener('keydown', function(e) {
-    if (e.key === 'Escape') {
-        closeActionModal();
-        closeConfirmModal();
-        closeSignatureModal();
-    }
+    if (e.key === 'Escape') closeActionModal();
 });
 </script>
 @endpush

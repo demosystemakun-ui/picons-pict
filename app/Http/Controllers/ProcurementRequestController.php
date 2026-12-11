@@ -52,7 +52,6 @@ class ProcurementRequestController extends Controller
                 ->all();
         }
 
-        // Fallback jika form masih mengirim 4 field lama (hanya yang diisi yang ikut)
         return collect([
             ['role' => 'PIC',         'name' => $request->input('pic_name')],
             ['role' => 'Ops Manager', 'name' => $request->input('ops_manager_name')],
@@ -76,38 +75,24 @@ class ProcurementRequestController extends Controller
         }
 
         return Signer::query()
-            ->when(
-                Schema::hasColumn('signers', 'is_active'),
-                fn ($q) => $q->where('is_active', true)
-            )
+            ->when(Schema::hasColumn('signers', 'is_active'), fn ($q) => $q->where('is_active', true))
             ->orderBy('name')
             ->get();
     }
 
     private function userOptions()
     {
-        return User::with('department')
-            ->orderBy('name')
-            ->get();
+        return User::with('department')->orderBy('name')->get();
     }
 
     private function canAccessProcurement(ProcurementRequest $procurementRequest, User $user): bool
     {
-        if ($user->hasAnyRole(['Super Admin', 'Admin'])) {
-            return true;
-        }
-
-        if ($user->hasRole('Admin Departemen')) {
-            return (int) $procurementRequest->department_id === (int) $user->department_id;
-        }
-
-        if ((int) $procurementRequest->user_id === (int) $user->id) {
-            return true;
-        }
+        if ($user->hasAnyRole(['Super Admin', 'Admin'])) return true;
+        if ($user->hasRole('Admin Departemen')) return (int) $procurementRequest->department_id === (int) $user->department_id;
+        if ((int) $procurementRequest->user_id === (int) $user->id) return true;
 
         $cleanUserName = mb_strtolower(trim((string) $user->name));
         $cleanReqBy    = mb_strtolower(trim((string) $procurementRequest->request_by));
-
         return $cleanUserName !== '' && $cleanUserName === $cleanReqBy;
     }
 
@@ -122,7 +107,6 @@ class ProcurementRequestController extends Controller
         }
 
         $rawRequestBy = trim((string) $request->input('request_by', ''));
-
         if (!$selectedUser && $rawRequestBy !== '') {
             $selectedUser = User::whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($rawRequestBy)])->first();
         }
@@ -153,14 +137,13 @@ class ProcurementRequestController extends Controller
         $query = ProcurementRequest::with('finalComparison')->latest();
 
         if ($user->hasAnyRole(['Super Admin', 'Admin'])) {
-            // Lihat semua
+            // Semua data
         } elseif ($user->hasRole('Admin Departemen')) {
             $query->where('department_id', $user->department_id);
         } else {
             $cleanName = trim((string) $user->name);
             $query->where(function ($sub) use ($user, $cleanName) {
                 $sub->where('user_id', $user->id);
-
                 if ($cleanName !== '') {
                     $sub->orWhereRaw('LOWER(TRIM(request_by)) = ?', [mb_strtolower($cleanName)]);
                 }
@@ -170,7 +153,7 @@ class ProcurementRequestController extends Controller
         if ($request->filled('stage')) {
             if ($request->stage === 'tahap1') {
                 $query->whereDoesntHave('finalComparison')
-                      ->whereIn('status', ['pending', 'approved', 'revision', 'processed']);
+                      ->whereIn('status', ['pending', 'approved', 'ready_to_print', 'revision', 'processed']);
             } elseif ($request->stage === 'final') {
                 $query->whereHas('finalComparison', function ($q) {
                     $q->whereIn('status', ['draft', 'pending_review_final', 'ready_to_print', 'received', 'completed']);
@@ -195,7 +178,7 @@ class ProcurementRequestController extends Controller
 
     public function store(Request $request)
     {
-        $rules = [
+        $validated = $request->validate([
             'create_mode' => 'nullable|in:single,bundle',
             'date' => 'required|date',
             'department_id' => 'required|exists:departments,id',
@@ -212,7 +195,6 @@ class ProcurementRequestController extends Controller
             'vendor_suggestion' => 'nullable|string',
             'target_purchase' => 'nullable|string',
 
-            // Custom TTD dinamis & fallback field lama
             'signatures' => 'nullable|array',
             'signatures.*.role' => 'nullable|string|max:100',
             'signatures.*.name' => 'nullable|string|max:255',
@@ -240,10 +222,9 @@ class ProcurementRequestController extends Controller
             'items.*.department_id' => 'nullable|integer',
             'consumable_request_ids' => 'nullable|array',
             'consumable_request_ids.*' => 'exists:consumable_requests,id',
-        ];
+        ]);
 
-        $validated = $request->validate($rules);
-        $isBundle  = ($request->input('create_mode') === 'bundle') || $request->boolean('with_final_pr');
+        $isBundle = ($request->input('create_mode') === 'bundle') || $request->boolean('with_final_pr');
 
         DB::beginTransaction();
         try {
@@ -356,7 +337,6 @@ class ProcurementRequestController extends Controller
             }
 
             $this->notifyAdminsNewPr($procurementRequest);
-
             DB::commit();
 
             if ($isBundle) {
@@ -397,41 +377,10 @@ class ProcurementRequestController extends Controller
             ],
         ], ['no_prefix.required' => 'Nomor urut PR wajib diisi.']);
 
-        $procurementRequest->update(['no' => $fullNumber]);
-        return back()->with('success', 'Nomor PR berhasil diperbarui menjadi ' . $fullNumber);
-    }
+        $nextStatus = $procurementRequest->status === 'approved' ? 'ready_to_print' : $procurementRequest->status;
+        $procurementRequest->update(['no' => $fullNumber, 'status' => $nextStatus]);
 
-    public function approveAllSignatures(Request $request, ProcurementRequest $procurementRequest)
-    {
-        if (!auth()->user()->hasAnyRole(['Super Admin', 'Admin'])) {
-            abort(403, 'Only Admin can validate signatures.');
-        }
-
-        $signatures = method_exists($procurementRequest, 'resolvedSignatures')
-            ? $procurementRequest->resolvedSignatures()
-            : ($procurementRequest->custom_signatures ?? []);
-
-        $hasSigner = collect($signatures)->contains(
-            fn ($row) => is_array($row) && trim((string) ($row['name'] ?? '')) !== ''
-        );
-
-        if (!$hasSigner) {
-            return back()->with('error', 'Tidak ada penandatangan (TTD) yang terpasang pada PR ini.');
-        }
-
-        $payload = [];
-        if (Schema::hasColumn('procurement_requests', 'signatures_validated_at')) {
-            $payload['signatures_validated_at'] = now();
-        }
-        if (Schema::hasColumn('procurement_requests', 'ttd_approved_at')) {
-            $payload['ttd_approved_at'] = now();
-        }
-
-        if (!empty($payload)) {
-            $procurementRequest->update($payload);
-        }
-
-        return back()->with('success', 'Semua tanda tangan pada PR ' . $procurementRequest->no . ' berhasil divalidasi.');
+        return back()->with('success', 'Nomor PR berhasil diperbarui menjadi ' . $fullNumber . ($nextStatus === 'ready_to_print' ? ' (Ready to Print).' : '.'));
     }
 
     public function show(ProcurementRequest $procurementRequest)
@@ -555,7 +504,11 @@ class ProcurementRequestController extends Controller
             }
 
             if ($isAdmin && isset($validated['no'])) {
-                $validated['no'] = trim((string) $validated['no']);
+                $newNo = trim((string) $validated['no']);
+                $validated['no'] = $newNo;
+                if ($procurementRequest->status === 'approved' && !$this->isDraftNumber($newNo)) {
+                    $validated['status'] = 'ready_to_print';
+                }
             } else {
                 unset($validated['no']);
             }
@@ -580,7 +533,6 @@ class ProcurementRequestController extends Controller
                     Storage::disk('r2')->delete($oldItem->picture);
                 }
             }
-
             $procurementRequest->items()->delete();
 
             foreach ($request->items as $index => $itemData) {
@@ -668,9 +620,7 @@ class ProcurementRequestController extends Controller
         }
 
         $direct = $procurementRequest->finalComparison()->first();
-        if ($direct) {
-            return $direct;
-        }
+        if ($direct) return $direct;
 
         return ProcurementComparison::where('procurement_request_id', $procurementRequest->id)
             ->orderByDesc('is_selected')
@@ -681,23 +631,15 @@ class ProcurementRequestController extends Controller
     private function resolveAttachmentPublicUrl(array $att): ?string
     {
         $path = $att['file_path'] ?? $att['path'] ?? $att['image_path'] ?? $att['url'] ?? null;
-        if (!$path) {
-            return null;
-        }
-
-        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
-            return $path;
-        }
-
+        if (!$path) return null;
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) return $path;
         return Storage::disk('r2')->url(ltrim($path, '/'));
     }
 
     private function resolveAttachmentDataUri(array $att): ?string
     {
         $path = $att['file_path'] ?? $att['path'] ?? $att['image_path'] ?? $att['url'] ?? null;
-        if (!$path) {
-            return null;
-        }
+        if (!$path) return null;
 
         try {
             if (!str_starts_with($path, 'http://') && !str_starts_with($path, 'https://')) {
@@ -708,7 +650,6 @@ class ProcurementRequestController extends Controller
                     return 'data:' . $mime . ';base64,' . base64_encode($binary);
                 }
             }
-
             if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
                 $binary = @file_get_contents($path);
                 if ($binary !== false) {
@@ -718,7 +659,7 @@ class ProcurementRequestController extends Controller
                 }
             }
         } catch (Throwable $e) {
-            Log::warning('Gagal memuat gambar lampiran dari R2 untuk PDF Final PR: ' . $e->getMessage());
+            Log::warning('Gagal memuat gambar lampiran dari R2: ' . $e->getMessage());
         }
 
         return null;
@@ -869,9 +810,7 @@ class ProcurementRequestController extends Controller
         $pdf = Pdf::loadView('procurement.pdf', compact('procurement', 'isDraft'))->setPaper('a4', 'portrait');
         $cleanNo = preg_replace('/[^A-Za-z0-9_\-]/', '-', $procurementRequest->no);
         $filename = 'PR-' . $cleanNo . '.pdf';
-        $folder = 'procurement_documents/' . date('Y/m');
-        $filePath = $folder . '/' . $filename;
-
+        $filePath = 'procurement_documents/' . date('Y/m') . '/' . $filename;
         $pdfContent = $pdf->output();
 
         try {
@@ -899,9 +838,7 @@ class ProcurementRequestController extends Controller
         $pdf = Pdf::loadView('procurement.pdf-final', compact('procurement', 'isDraft'))->setPaper('a4', 'portrait');
         $cleanNo = preg_replace('/[^A-Za-z0-9_\-]/', '-', $procurement['no'] ?? $procurementRequest->no);
         $filename = 'PR-FINAL-' . $cleanNo . '.pdf';
-        $folder = 'procurement_documents/' . date('Y/m');
-        $filePath = $folder . '/' . $filename;
-
+        $filePath = 'procurement_documents/' . date('Y/m') . '/' . $filename;
         $pdfContent = $pdf->output();
 
         try {
@@ -927,18 +864,26 @@ class ProcurementRequestController extends Controller
             'review_notes' => 'nullable|string|max:1000',
         ]);
 
+        $targetStatus = $validated['status'];
+        if ($targetStatus === 'approved' && !$this->isDraftNumber($procurementRequest->no)) {
+            $targetStatus = 'ready_to_print';
+        }
+
         $comparison = $this->resolveFinalComparisonRecord($procurementRequest);
 
-        if ($comparison && in_array($validated['status'], ['ready_to_print', 'received', 'completed'], true)) {
-            $comparison->update(['status' => $validated['status'], 'is_selected' => 1]);
+        if ($comparison && in_array($targetStatus, ['ready_to_print', 'received', 'completed'], true)) {
+            $comparison->update(['status' => $targetStatus, 'is_selected' => 1]);
+            if ($procurementRequest->status === 'pending') {
+                $procurementRequest->update(['status' => $targetStatus]);
+            }
         } else {
             $procurementRequest->update([
-                'status'       => $validated['status'],
+                'status'       => $targetStatus,
                 'review_notes' => $validated['review_notes'] ?? null,
             ]);
         }
 
-        $this->sendWhatsAppNotification($procurementRequest, $validated['status']);
+        $this->sendWhatsAppNotification($procurementRequest, $targetStatus);
         return back()->with('success', 'Status updated successfully.');
     }
 
@@ -946,19 +891,17 @@ class ProcurementRequestController extends Controller
     {
         try {
             $user = $pr->user;
-            if (!$user || empty($user->phone_number)) {
-                return;
-            }
+            if (!$user || empty($user->phone_number)) return;
 
             $wa   = new WhatsAppService();
             $prNo = $this->resolveFinalComparisonRecord($pr)?->final_number ?? $pr->no;
 
             $messages = [
-                'approved'       => "Halo {$user->name}, PR Anda ({$prNo}) telah *disetujui* oleh Admin.",
+                'approved'       => "Halo {$user->name}, PR Anda ({$prNo}) telah *disetujui* (menunggu nomor surat).",
+                'ready_to_print' => "Halo {$user->name}, PR Anda ({$prNo}) sudah *siap dicetak*.",
                 'rejected'       => "Halo {$user->name}, PR Anda ({$prNo}) telah *ditolak*. Catatan: {$pr->review_notes}",
                 'revision'       => "Halo {$user->name}, PR Anda ({$prNo}) *perlu revisi*. Catatan: {$pr->review_notes}",
                 'processed'      => "Halo {$user->name}, PR Anda ({$prNo}) telah *diproses*.",
-                'ready_to_print' => "Halo {$user->name}, PR Final Anda ({$prNo}) sudah *siap dicetak*.",
                 'received'       => "Halo {$user->name}, barang untuk PR ({$prNo}) telah *diterima*.",
                 'completed'      => "Halo {$user->name}, PR Anda ({$prNo}) telah *selesai*.",
             ];
@@ -992,14 +935,10 @@ class ProcurementRequestController extends Controller
     private function generateReasonText(ProcurementRequest $procurementRequest): string
     {
         $final = $this->resolveFinalComparisonRecord($procurementRequest);
-        if (!empty($final?->reason_choose_vendor)) {
-            return $final->reason_choose_vendor;
-        }
+        if (!empty($final?->reason_choose_vendor)) return $final->reason_choose_vendor;
 
         $winner = $procurementRequest->winnerVendor;
-        if (!$winner) {
-            return '—';
-        }
+        if (!$winner) return '—';
 
         $allVendors = $procurementRequest->vendors()->orderBy('total_price')->get();
         $winnerPrice = $winner->total_price;
@@ -1022,7 +961,7 @@ class ProcurementRequestController extends Controller
         $isMultiItem = $itemCount > 1;
 
         if ($isMultiItem) {
-            $requiredSpec     = '';
+            $requiredSpec = '';
             $requiredSpecMode = 'table';
         } else {
             $requiredSpecMode = 'text';
