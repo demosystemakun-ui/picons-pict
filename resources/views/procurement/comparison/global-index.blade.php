@@ -40,19 +40,31 @@
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse($procurements as $procurement)
+                        @php
+                            $finalNo = $procurement->finalComparison?->final_number;
+                            $draftRefNo = $procurement->draft_no
+                                ?? $procurement->draft_number
+                                ?? (str_starts_with((string) $procurement->no, 'DRAFT-') ? $procurement->no : null);
+                            $refNo = $finalNo ?: $draftRefNo;
+                            $isDraftRef = !$finalNo && !empty($draftRefNo);
+                        @endphp
                         <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
                             <td class="px-5 py-4">
                                 <div class="flex flex-col gap-1">
-                                    {{-- Nomor PR Awal --}}
+                                    {{-- Nomor PR Awal / Draft --}}
                                     <span class="font-mono font-semibold text-gray-900 dark:text-white">
                                         {{ $procurement->no }}
                                     </span>
 
-                                    {{-- Nomor PR Final (Ambil dari finalComparison) --}}
-                                    @if($procurement->finalComparison?->final_number)
+                                    {{-- Nomor PR Final; jika belum ada, pakai nomor Draft sebagai referensi --}}
+                                    @if($finalNo)
                                         <span class="inline-flex items-center gap-1 text-xs font-mono text-indigo-600 dark:text-indigo-400 font-semibold bg-indigo-50 dark:bg-indigo-900/30 px-1.5 py-0.5 rounded w-max">
                                             <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" /></svg>
-                                            {{ $procurement->finalComparison->final_number }}
+                                            {{ $finalNo }}
+                                        </span>
+                                    @elseif($isDraftRef)
+                                        <span class="inline-flex items-center gap-1 text-[11px] font-mono text-amber-700 dark:text-amber-300 font-medium bg-amber-50 dark:bg-amber-900/30 px-1.5 py-0.5 rounded w-max">
+                                            Ref Draft: {{ $draftRefNo }}
                                         </span>
                                     @else
                                         <span class="text-[10px] text-gray-400 italic">No Final PR yet</span>
