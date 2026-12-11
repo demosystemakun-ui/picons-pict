@@ -235,7 +235,7 @@
         ];
     })->values();
 
-    /* ═══ DATA TEMPLATE SURAT RESMI (SAMA DENGAN show.blade.php) ═══ */
+    /* ═══ DATA TEMPLATE SURAT RESMI ═══ */
     $orderType = [
         'new_order'    => (bool) $procurement->is_new_order,
         'repeat_order' => (bool) $procurement->is_repeat_order,
@@ -276,7 +276,6 @@
         ],
     ];
 
-    // Normalisasi Purchase Items PR 1
     $rawItems = [];
     if ($procurement->items && $procurement->items->isNotEmpty()) {
         foreach ($procurement->items as $item) {
@@ -321,7 +320,6 @@
     $leftItems  = array_slice($rawItems, 0, $rowCount);
     $rightItems = array_slice($rawItems, $rowCount);
 
-    // Normalisasi Purchase Items PR 2 (Winner Items)
     $rawWinnerItems = [];
     foreach ($itemsToShow as $wItem) {
         $wName = trim((string) ($wItem->product_name ?? $wItem->item_name ?? '-'));
@@ -338,7 +336,6 @@
     $winnerLeftItems  = array_slice($rawWinnerItems, 0, $winnerRowCount);
     $winnerRightItems = array_slice($rawWinnerItems, $winnerRowCount);
 
-    // Tanda Tangan PR 1
     $resolvedPr1Sigs = method_exists($procurement, 'resolvedSignatures')
         ? $procurement->resolvedSignatures()
         : ($procurement->custom_signatures ?? [
@@ -359,7 +356,6 @@
 @endphp
 
 <style>
-    /* ═══ FORMAT SURAT RESMI PROCUREMENT REQUEST (SAMA DENGAN show.blade.php) ═══ */
     .pr-doc-sheet {
         font-family: Calibri, Arial, Helvetica, sans-serif;
         font-size: 11px;
@@ -436,7 +432,6 @@
     .pr-sig-space { height: 54px; text-align: center; vertical-align: top; font-size: 9.5px; padding-top: 5px; }
     .pr-sig-label { border-top: 1px solid #000; text-align: center; font-size: 9.5px; padding: 4px 0; background-color: #fff; }
 
-    /* Bagian Bawah Final PR (Decision by Operation Group + 3 Atas & Final Decision + 3 Bawah) */
     .pr-decision-wrap { margin-top: 10px; width: 100%; }
     .pr-decision-table { width: 100%; table-layout: fixed; border-collapse: collapse; border: 1.5px solid #000; }
     .pr-decision-table td,
@@ -448,43 +443,97 @@
         word-wrap: break-word;
     }
 
+    @page {
+        size: A4 portrait;
+        margin: 8mm;
+    }
+
     @media print {
-        body * {
-            visibility: hidden !important;
-        }
-        #printLetterPackage,
-        #printLetterPackage * {
-            visibility: visible !important;
-        }
-        #printLetterPackage {
-            position: fixed !important;
-            inset: 0 !important;
-            width: 100% !important;
-            max-width: none !important;
-            margin: 0 !important;
-            padding: 8mm !important;
+        html, body {
             background: #ffffff !important;
-            color: #000000 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            height: auto !important;
             overflow: visible !important;
-            z-index: 99999 !important;
         }
+
+        body > *:not(#printPreviewModal) {
+            display: none !important;
+        }
+
+        #printPreviewModal,
+        #printPreviewModal > div {
+            position: static !important;
+            inset: auto !important;
+            display: block !important;
+            height: auto !important;
+            max-height: none !important;
+            overflow: visible !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            background: #ffffff !important;
+            box-shadow: none !important;
+            border: none !important;
+        }
+
         .no-print {
             display: none !important;
         }
-        .print-page-break {
-            page-break-before: always;
-            break-before: page;
+
+        #printLetterPackage {
+            position: static !important;
+            width: 100% !important;
+            max-width: none !important;
+            height: auto !important;
+            max-height: none !important;
+            overflow: visible !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            background: #ffffff !important;
+            color: #000000 !important;
+            display: block !important;
         }
+
         .print-sheet {
+            display: block !important;
+            width: 100% !important;
             border: none !important;
             box-shadow: none !important;
             margin: 0 !important;
             padding: 0 !important;
+            overflow: visible !important;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
+
+        .print-sheet + .print-sheet {
+            break-before: page;
+            page-break-before: always;
+        }
+
         .pr-doc-sheet {
             min-width: 0 !important;
             max-width: none !important;
             width: 100% !important;
+            font-size: 9.5px !important;
+        }
+
+        .pr-section-body {
+            height: 44px !important;
+            padding: 4px 6px !important;
+        }
+
+        .pr-target-body {
+            height: 32px !important;
+            padding: 4px 6px !important;
+        }
+
+        .pr-sig-space {
+            height: 38px !important;
+        }
+
+        .pr-decision-wrap {
+            margin-top: 6px !important;
         }
     }
 </style>
@@ -1003,7 +1052,7 @@
     </form>
 </div>
 
-{{-- MODAL PRINT PREVIEW DRAFT / FINAL + LAMPIRAN (FORMAT SURAT RESMI show.blade.php) --}}
+{{-- MODAL PRINT PREVIEW DRAFT / FINAL + LAMPIRAN --}}
 <div id="printPreviewModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
     <div class="fixed inset-0 bg-gray-900/65 backdrop-blur-sm no-print" onclick="closePrintPreviewModal()"></div>
     <div class="relative z-10 flex items-center justify-center min-h-full p-3 sm:p-6">
@@ -1032,9 +1081,7 @@
             </div>
 
             <div id="printLetterPackage" class="p-6 overflow-y-auto space-y-8 bg-gray-100/70 dark:bg-gray-950/50 text-black">
-                {{-- ══════════════════════════════════════════════════
-                     HALAMAN 1: PR 1 (FORMAT PROCUREMENT REQUEST FORM)
-                ══════════════════════════════════════════════════ --}}
+                {{-- HALAMAN 1: PR 1 --}}
                 <div class="print-sheet overflow-x-auto rounded-xl border border-gray-300 bg-white p-6 shadow-sm">
                     <div class="pr-doc-sheet mx-auto relative">
                         <div class="print-draft-watermark pr-watermark hidden">DRAFT</div>
@@ -1114,7 +1161,6 @@
                                 </tr>
                             @endforeach
 
-                            {{-- PURCHASE ITEMS PR 1 --}}
                             <tr>
                                 <td colspan="5" style="padding: 0; border: 1px solid #000;">
                                     <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
@@ -1189,10 +1235,8 @@
                     </div>
                 </div>
 
-                {{-- ══════════════════════════════════════════════════
-                     HALAMAN 2: FINAL PR (FORMAT PROCUREMENT REQUEST FORM + DECISION)
-                ══════════════════════════════════════════════════ --}}
-                <div class="print-sheet print-page-break overflow-x-auto rounded-xl border border-gray-300 bg-white p-6 shadow-sm">
+                {{-- HALAMAN 2: FINAL PR --}}
+                <div class="print-sheet overflow-x-auto rounded-xl border border-gray-300 bg-white p-6 shadow-sm">
                     <div class="pr-doc-sheet mx-auto relative">
                         <div class="print-draft-watermark pr-watermark hidden">DRAFT</div>
 
@@ -1231,7 +1275,6 @@
                                 <td colspan="4" id="printDescription">-</td>
                             </tr>
 
-                            {{-- ORDER TYPE + BUDGET TYPE --}}
                             <tr>
                                 <td class="pr-label-col">ORDER TYPE</td>
                                 @foreach($orderTypeCells as $cell)
@@ -1295,7 +1338,6 @@
                                 </tr>
                             @endforeach
 
-                            {{-- PURCHASE ITEMS FINAL PR (WINNER ITEMS) --}}
                             <tr>
                                 <td colspan="5" style="padding: 0; border: 1px solid #000;">
                                     <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
@@ -1351,7 +1393,7 @@
                             </tr>
                         </table>
 
-                        {{-- BLOK DECISION BY OPERATION GROUP + 3 PENANDATANGAN ATAS (Ops. MGR -> FEM. MGR -> COO) --}}
+                        {{-- 3 ATAS (Ops. MGR -> FEM. MGR -> COO) --}}
                         <div class="pr-decision-wrap">
                             <table style="width: 100%; border-collapse: collapse; border: none;">
                                 <tr>
@@ -1393,7 +1435,6 @@
                             </table>
                         </div>
 
-                        {{-- BLOK FINAL DECISION --}}
                         <div class="pr-decision-wrap">
                             <table class="pr-decision-table">
                                 <tr>
@@ -1415,17 +1456,15 @@
                             </table>
                         </div>
 
-                        {{-- 3 PENANDATANGAN BAWAH (Accounting MGR -> CFO -> CEO) --}}
+                        {{-- 3 BAWAH (Accounting MGR -> CFO -> CEO) --}}
                         <table class="pr-sign-table" style="table-layout: fixed; width: 100%; margin-top: 12px;">
                             <tr id="printBottomSignersRow"></tr>
                         </table>
                     </div>
                 </div>
 
-                {{-- ══════════════════════════════════════════════════
-                     HALAMAN 3+: LAMPIRAN SURAT
-                ══════════════════════════════════════════════════ --}}
-                <div class="print-sheet print-page-break relative bg-white rounded-xl border border-gray-300 p-6 shadow-sm overflow-hidden">
+                {{-- HALAMAN 3+: LAMPIRAN SURAT --}}
+                <div class="print-sheet relative bg-white rounded-xl border border-gray-300 p-6 shadow-sm overflow-hidden">
                     <div class="print-draft-watermark pr-watermark hidden">DRAFT</div>
                     <div class="relative z-20 space-y-4">
                         <div class="flex items-center justify-between border-b border-gray-300 pb-3">
@@ -1728,7 +1767,6 @@
 
         const selected = getOrderedSelectedSigners();
 
-        // 3 Atas di kolom Approved by: Ops. MGR -> FEM. MGR -> COO
         const topCol = document.getElementById('printTopSignersCol');
         if (topCol) {
             topCol.innerHTML = TOP_SLOTS.map(slot => {
@@ -1748,7 +1786,6 @@
             }).join('');
         }
 
-        // 3 Bawah di bawah Final decision: Accounting MGR -> CFO -> CEO
         const bottomRow = document.getElementById('printBottomSignersRow');
         if (bottomRow) {
             bottomRow.innerHTML = BOTTOM_SLOTS.map(slot => {
