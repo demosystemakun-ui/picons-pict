@@ -6,6 +6,7 @@ use App\Models\ProcurementRequest;
 use App\Models\Purchase;
 use App\Models\PurchaseItem;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -19,7 +20,7 @@ class ReportController extends Controller
         $endDate   = $request->input('end_date', now()->format('Y-m-d'));
 
         /* ═══════════════════════════════════════════════════════
-         1. BARANG PALING SERING DIBELI (Berdasarkan PO)
+           1. BARANG PALING SERING DIBELI (Berdasarkan PO)
         ═══════════════════════════════════════════════════════ */
         $topItems = PurchaseItem::query()
             ->join('purchases', 'purchase_items.purchase_id', '=', 'purchases.id')
@@ -36,7 +37,7 @@ class ReportController extends Controller
             ->get();
 
         /* ═══════════════════════════════════════════════════════
-         2. VENDOR PALING AKTIF (Berdasarkan PO)
+           2. VENDOR PALING AKTIF (Berdasarkan PO)
         ═══════════════════════════════════════════════════════ */
         $topVendors = Purchase::query()
             ->join('procurement_vendors', 'purchases.vendor_id', '=', 'procurement_vendors.id')
@@ -56,6 +57,22 @@ class ReportController extends Controller
         return view('reports.index', compact('topItems', 'topVendors', 'startDate', 'endDate'));
     }
 
+    /**
+     * Scope ketat: hanya PR yang berasal dari form Consumable Request
+     * dan sudah lolos pemilihan vendor (winnerVendor).
+     */
+    private function consumableProcurementBaseQuery(): Builder
+    {
+        return ProcurementRequest::query()
+            ->whereHas('winnerVendor')
+            ->where(function (Builder $q) {
+                $q->where('source', 'consumable')
+                    ->orWhereHas('items', function (Builder $itemQ) {
+                        $itemQ->whereNotNull('consumable_request_item_id');
+                    });
+            });
+    }
+
     public function consumableSummary(Request $request)
     {
         $division  = trim((string) $request->query('division', ''));
@@ -71,18 +88,17 @@ class ReportController extends Controller
             $relations[] = 'purchases';
         }
 
-        $procurements = ProcurementRequest::query()
+        $procurements = $this->consumableProcurementBaseQuery()
             ->with($relations)
-            ->whereHas('winnerVendor')
-            ->when($division !== '', fn ($q) => $q->where('division', $division))
-            ->when($pic !== '', function ($q) use ($pic) {
-                $q->where(function ($w) use ($pic) {
+            ->when($division !== '', fn (Builder $q) => $q->where('division', $division))
+            ->when($pic !== '', function (Builder $q) use ($pic) {
+                $q->where(function (Builder $w) use ($pic) {
                     $w->where('request_by', 'like', "%{$pic}%")
                       ->orWhere('prepared_by', 'like', "%{$pic}%");
                 });
             })
-            ->when($startDate !== '', fn ($q) => $q->whereDate('created_at', '>=', $startDate))
-            ->when($endDate !== '', fn ($q) => $q->whereDate('created_at', '<=', $endDate))
+            ->when($startDate !== '', fn (Builder $q) => $q->whereDate('created_at', '>=', $startDate))
+            ->when($endDate !== '', fn (Builder $q) => $q->whereDate('created_at', '<=', $endDate))
             ->orderByDesc('created_at')
             ->get();
 
@@ -152,7 +168,7 @@ class ReportController extends Controller
             $groups = $groups->where('is_delivered', false)->values();
         }
 
-        $divisions = ProcurementRequest::query()
+        $divisions = $this->consumableProcurementBaseQuery()
             ->whereNotNull('division')
             ->where('division', '!=', '')
             ->distinct()
