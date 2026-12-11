@@ -26,7 +26,10 @@
         && (bool) $procurement->is_cfo_approved
         && (bool) $procurement->is_ceo_approved;
 
-    $canShowInputForms = in_array($statusPR1, ['approved', 'revision'], true);
+    $canShowInputForms = in_array($statusPR1, [
+        'approved', 'ready_to_print', 'ready_for_vendor',
+        'revision', 'processed', 'pending_review_final', 'pending_final_sign',
+    ], true) && !$isFinalApproved && !$isRejected;
     $isAdmin = auth()->user()?->hasAnyRole(['Super Admin', 'Admin']) ?? false;
 
     $rawPrSuffix = preg_replace('/^[0-9]+\/PR\//', '', trim((string) $procurement->no));
@@ -768,7 +771,7 @@
                             <td class="px-4 py-4 text-center">
                                 @if($isSelected)
                                     <span class="rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">SAW Recommended</span>
-                                @elseif(in_array($statusPR1, ['approved', 'revision'], true))
+                                @elseif($canShowInputForms)
                                     <form action="{{ route('procurement.comparisons.select', [$procurement, $vendor]) }}" method="POST">
                                         @csrf @method('PATCH')
                                         <button type="submit" class="rounded-md px-2.5 py-1 text-xs font-semibold text-teal-600 hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-900/30">Select</button>
@@ -778,7 +781,7 @@
                                 @endif
                             </td>
                             <td class="px-4 py-4 text-right">
-                                @if(in_array($statusPR1, ['approved', 'revision'], true))
+                                @if($canShowInputForms)
                                     <button type="button"
                                             data-delete-url="{{ route('procurement.comparisons.destroy', [$procurement, $vendor]) }}"
                                             data-vendor-name="{{ $vendor->vendor_name }}"
@@ -1075,8 +1078,6 @@
                 </div>
 
                 <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 w-full lg:w-auto justify-end">
-                    
-                    {{-- PERBAIKAN: HANYA MUNCUL SAAT PENDING_FINAL_SIGN ATAU FINAL_APPROVED --}}
                     @if($isAdmin && !$isAllFinalSignaturesApproved && ($isPendingFinalSign || $isFinalApproved))
                         <button type="button"
                                 data-confirm-url="{{ route('procurement.approve-all-final-signatures', $procurement) }}"

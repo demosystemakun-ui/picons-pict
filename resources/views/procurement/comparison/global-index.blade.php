@@ -70,25 +70,35 @@
                                 @php
                                     $statusPR1 = $procurement->status;
                                     $statusPR2 = $procurement->finalComparison?->status;
-                                    $currentStatus = (string) ($statusPR2 ?? $statusPR1 ?? 'draft');
+                                    $currentStatus = (string) ($statusPR2 ?: $statusPR1 ?: 'draft');
 
                                     $statusColors = [
+                                        'draft'                => 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
                                         'approved'             => 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
+                                        'ready_to_print'       => 'bg-teal-50 text-teal-700 dark:bg-teal-900/30 dark:text-teal-400',
+                                        'ready_for_vendor'     => 'bg-teal-50 text-teal-700 dark:bg-teal-900/30 dark:text-teal-400',
                                         'processed'            => 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
                                         'pending_review_final' => 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
                                         'pending_final_sign'   => 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
                                         'final_approved'       => 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400',
                                         'received'             => 'bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400',
                                         'completed'            => 'bg-slate-50 text-slate-700 dark:bg-slate-900/30 dark:text-slate-400',
+                                        'revision'             => 'bg-orange-50 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
+                                        'rejected'             => 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400',
                                     ];
                                     $statusLabels = [
-                                        'approved'             => 'Approved',
+                                        'draft'                => 'Draft',
+                                        'approved'             => 'PR Awal Approved',
+                                        'ready_to_print'       => 'Ready for Vendor',
+                                        'ready_for_vendor'     => 'Ready for Vendor',
                                         'processed'            => 'PR Awal Validated',
                                         'pending_review_final' => 'Pending Review Final',
                                         'pending_final_sign'   => 'Pending Final Sign',
                                         'final_approved'       => 'Final Approved',
                                         'received'             => 'Received',
                                         'completed'            => 'Completed',
+                                        'revision'             => 'Needs Revision',
+                                        'rejected'             => 'Rejected',
                                     ];
                                     $colorClass = $statusColors[$currentStatus] ?? 'bg-gray-50 text-gray-700 dark:bg-gray-800 dark:text-gray-300';
                                     $label = $statusLabels[$currentStatus] ?? ucfirst(str_replace('_', ' ', $currentStatus));
@@ -99,10 +109,13 @@
                             </td>
                             <td class="px-5 py-4">
                                 @if($procurement->winnerVendor)
+                                    @php
+                                        $winnerRating = (float) ($procurement->winnerVendor->rating_star ?? $procurement->winnerVendor->saw_rating ?? 0);
+                                    @endphp
                                     <div class="font-semibold text-emerald-700 dark:text-emerald-400">{{ $procurement->winnerVendor->vendor_name }}</div>
                                     <div class="text-xs text-gray-500 dark:text-gray-400">
-                                        Rp {{ number_format($procurement->winnerVendor->total_price, 0, ',', '.') }}
-                                        <span class="ml-1 text-amber-600 dark:text-amber-400 font-medium">· ★ {{ number_format($procurement->winnerVendor->saw_rating, 1) }}</span>
+                                        Rp {{ number_format((float) $procurement->winnerVendor->total_price, 0, ',', '.') }}
+                                        <span class="ml-1 text-amber-600 dark:text-amber-400 font-medium">· ★ {{ number_format($winnerRating, 1) }}</span>
                                     </div>
                                 @else
                                     <span class="text-xs text-gray-400 italic">Not selected</span>
