@@ -854,8 +854,9 @@
         ['start' => 17, 'end' => $daysInMonth,          'show_summary' => true],
     ];
 
+    // Hanya PR consumable yang delivery date-nya sudah terisi
     $consumableSummary = collect($p['consumable_summary'] ?? [])
-        ->filter(fn ($grp) => empty($grp['is_current']) && !empty($grp['is_delivered']))
+        ->filter(fn ($grp) => !empty($grp['is_delivered']) && !empty($grp['delivery_date']))
         ->values();
 @endphp
 
@@ -1276,7 +1277,7 @@
 
         @if($consumableSummary->isEmpty())
             <p style="text-align:center; color:#6b7280; font-style:italic; margin-top:40px;">
-                Belum ada riwayat pembelian consumable yang sudah diterima.
+                Belum ada pembelian consumable dengan delivery date terisi.
             </p>
         @else
         <table class="csum-table">
@@ -1290,7 +1291,7 @@
                     <th style="width: 8%;">Procurement<br>Date</th>
                     <th style="width: 8%;">Date of<br>Order</th>
                     <th style="width: 7%;">Delivery<br>Date</th>
-                    <th style="width: 5%;">Lead Time<br>(Days)</th>
+                    <th style="width: 5%;">Order to<br>Delivery<br>(Days)</th>
                 </tr>
             </thead>
             @foreach($consumableSummary as $grp)
@@ -1322,7 +1323,7 @@
                                 <td rowspan="{{ $rowspan }}" style="text-align: center;">{{ $grp['pic'] ?? '-' }}</td>
                                 <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;">{{ $grp['procurement_date'] ?? '-' }}</td>
                                 <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;">{{ $grp['order_date'] ?? '-' }}</td>
-                                <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;">{{ $grp['delivery_date'] ?? '-' }}</td>
+                                <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;{{ empty($grp['is_delivered']) ? ' color:#b45309; font-weight:bold;' : '' }}">{{ !empty($grp['is_delivered']) ? ($grp['delivery_date'] ?? '-') : 'Pending' }}</td>
                                 <td rowspan="{{ $rowspan }}" style="text-align: center; font-weight: bold; white-space: nowrap;">
                                     {{ $grp['lead_time_days'] !== null ? $grp['lead_time_days'] : '-' }}
                                 </td>
