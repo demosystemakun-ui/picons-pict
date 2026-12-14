@@ -103,10 +103,11 @@ class ReportController extends Controller
             ->get();
 
         $purchaseTable   = (new Purchase())->getTable();
+        $hasReceivedDate = Schema::hasColumn($purchaseTable, 'received_date');
         $hasReceivedAt   = Schema::hasColumn($purchaseTable, 'received_at');
         $hasDeliveryDate = Schema::hasColumn($purchaseTable, 'delivery_date');
 
-        $groups = $procurements->map(function ($pr) use ($hasReceivedAt, $hasDeliveryDate) {
+        $groups = $procurements->map(function ($pr) use ($hasReceivedDate, $hasReceivedAt, $hasDeliveryDate) {
             $purchase = $pr->purchase
                 ?? (isset($pr->purchases) ? $pr->purchases->sortByDesc('id')->first() : null);
 
@@ -117,10 +118,14 @@ class ReportController extends Controller
 
             $deliveryDateRaw = null;
             if ($purchase) {
-                if ($hasReceivedAt && !empty($purchase->received_at)) {
+                if ($hasReceivedDate && !empty($purchase->received_date)) {
+                    $deliveryDateRaw = $purchase->received_date;
+                } elseif ($hasReceivedAt && !empty($purchase->received_at)) {
                     $deliveryDateRaw = $purchase->received_at;
                 } elseif ($hasDeliveryDate && !empty($purchase->delivery_date)) {
                     $deliveryDateRaw = $purchase->delivery_date;
+                } elseif ($purchase->status === 'completed') {
+                    $deliveryDateRaw = $purchase->updated_at;
                 }
             }
 
