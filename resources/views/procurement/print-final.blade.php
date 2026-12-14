@@ -164,6 +164,7 @@
     .fpr .final-body { height: 5.2em; }
 
     .fpr .approved-col { padding: 0 !important; vertical-align: top; }
+    .fpr table.inner { height: 100%; }
     .fpr table.inner td { border: none !important; border-bottom: 1px solid #000 !important; padding: .35em .55em; }
     .fpr table.inner tr.last td { border-bottom: none !important; }
 
@@ -432,8 +433,17 @@
     $comparisonVendorsList = $comparisonVendorsCol->all();
     $vendorSummariesList   = $vendorSummariesCol->all();
 
-    $topSignatures    = $p['signatures'] ?? [];
-    $bottomSignatures = $p['bottom_signatures'] ?? [];
+    $topSignatures = array_values(array_filter($p['signatures'] ?? [], function ($sig) {
+        $role = strtolower(trim((string) ($sig['role'] ?? '')));
+        $name = trim((string) ($sig['name'] ?? ''));
+        return $name !== '' && !str_contains($role, 'fem');
+    }));
+    $topCount = count($topSignatures);
+    $approvedRowspan = max(3, 1 + ($topCount * 2));
+
+    $bottomSignatures = array_values(array_filter($p['bottom_signatures'] ?? [], function ($sig) {
+        return trim((string) ($sig['name'] ?? '')) !== '';
+    }));
 
     $isSigApproved = function (array $sig) use ($p): bool {
         if (!empty($sig['approved'])) return true;
@@ -677,34 +687,35 @@
         </tr>
 
         <tr>
-            <td colspan="9" class="hdr">Decision by Operation group</td>
-            <td colspan="3" rowspan="5" class="approved-col">
-                <table class="inner">
-                    <tr><td class="center bold">Approved by</td></tr>
-                    @php $topCount = count($topSignatures); @endphp
-                    @foreach($topSignatures as $sIdx => $sig)
-                        <tr>
-                            <td class="sig-space">
-                                {{ $sig['name'] ?? '' }}
-                                @if($isSigApproved($sig))
-                                    <div class="sig-ok">[ APPROVED ]</div>
-                                @endif
-                            </td>
-                        </tr>
-                        <tr class="{{ $sIdx === $topCount - 1 ? 'last' : '' }}">
-                            <td class="sig-label">{{ $sig['role'] ?? '' }}</td>
-                        </tr>
-                    @endforeach
-                </table>
-            </td>
+            <td colspan="{{ $topCount > 0 ? 9 : 12 }}" class="hdr">Decision by Operation group</td>
+            @if($topCount > 0)
+                <td colspan="3" rowspan="{{ $approvedRowspan }}" class="approved-col">
+                    <table class="inner">
+                        <tr><td class="center bold">Approved by</td></tr>
+                        @foreach($topSignatures as $sIdx => $sig)
+                            <tr>
+                                <td class="sig-space">
+                                    {{ $sig['name'] ?? '' }}
+                                    @if($isSigApproved($sig))
+                                        <div class="sig-ok">[ APPROVED ]</div>
+                                    @endif
+                                </td>
+                            </tr>
+                            <tr class="{{ $sIdx === $topCount - 1 ? 'last' : '' }}">
+                                <td class="sig-label">{{ $sig['role'] ?? '' }}</td>
+                            </tr>
+                        @endforeach
+                    </table>
+                </td>
+            @endif
         </tr>
         <tr>
-            <td colspan="5" class="center bold">Vendor/Supplier name</td>
-            <td colspan="4" class="center bold">Total Price</td>
+            <td colspan="{{ $topCount > 0 ? 5 : 6 }}" class="center bold">Vendor/Supplier name</td>
+            <td colspan="{{ $topCount > 0 ? 4 : 6 }}" class="center bold">Total Price</td>
         </tr>
         <tr>
-            <td colspan="5" class="center final-body">{{ $winner ? $vName($winner) : '-' }}</td>
-            <td colspan="4" class="center">
+            <td colspan="{{ $topCount > 0 ? 5 : 6 }}" class="center final-body">{{ $winner ? $vName($winner) : '-' }}</td>
+            <td colspan="{{ $topCount > 0 ? 4 : 6 }}" class="center">
                 @if($winner)
                     <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
                     <strong>{{ $taxLabel($winner) }}</strong>
@@ -713,9 +724,9 @@
                 @endif
             </td>
         </tr>
-        <tr><td colspan="9" class="hdr">Reason why choose this vendor/supplier</td></tr>
+        <tr><td colspan="{{ $topCount > 0 ? 9 : 12 }}" class="hdr">Reason why choose this vendor/supplier</td></tr>
         <tr>
-            <td colspan="9" class="reason-body">{!! nl2br(e($p['reason_choose_vendor'] ?? '-')) !!}</td>
+            <td colspan="{{ $topCount > 0 ? 9 : 12 }}" class="reason-body">{!! nl2br(e($p['reason_choose_vendor'] ?? '-')) !!}</td>
         </tr>
 
         <tr><td colspan="12" class="hdr">Final decision</td></tr>
@@ -736,32 +747,34 @@
         </tr>
     </table>
 
-    <table class="sign-table">
-        <tr>
-            @php $botCount = count($bottomSignatures); @endphp
-            @foreach($bottomSignatures as $bIdx => $sig)
-                <td class="sig-box-body" style="width: 20%;">
-                    {{ $sig['name'] ?? '' }}
-                    @if($isSigApproved($sig))
-                        <div class="sig-ok">[ APPROVED ]</div>
+    @if(!empty($bottomSignatures))
+        <table class="sign-table">
+            <tr>
+                @php $botCount = count($bottomSignatures); @endphp
+                @foreach($bottomSignatures as $bIdx => $sig)
+                    <td class="sig-box-body" style="width: 20%;">
+                        {{ $sig['name'] ?? '' }}
+                        @if($isSigApproved($sig))
+                            <div class="sig-ok">[ APPROVED ]</div>
+                        @endif
+                    </td>
+                    @if($bIdx < $botCount - 1)
+                        <td style="width: 5%;"></td>
                     @endif
-                </td>
-                @if($bIdx < $botCount - 1)
-                    <td style="width: 5%;"></td>
-                @endif
-            @endforeach
-            <td></td>
-        </tr>
-        <tr>
-            @foreach($bottomSignatures as $bIdx => $sig)
-                <td class="sig-box-role">{{ $sig['role'] ?? '' }}</td>
-                @if($bIdx < $botCount - 1)
-                    <td></td>
-                @endif
-            @endforeach
-            <td></td>
-        </tr>
-    </table>
+                @endforeach
+                <td></td>
+            </tr>
+            <tr>
+                @foreach($bottomSignatures as $bIdx => $sig)
+                    <td class="sig-box-role">{{ $sig['role'] ?? '' }}</td>
+                    @if($bIdx < $botCount - 1)
+                        <td></td>
+                    @endif
+                @endforeach
+                <td></td>
+            </tr>
+        </table>
+    @endif
 </div>
 
 {{-- ═══ HALAMAN 3: PRICE COMPARISON ═══ --}}
