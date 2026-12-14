@@ -906,6 +906,55 @@ class ProcurementRequestController extends Controller
         return null;
     }
 
+    /**
+     * Filter lampiran secara dinamis mengikuti vendor pemenang aktif (is_winner / winnerVendor).
+     */
+    private function filterAttachmentsForWinner(ProcurementRequest $procurementRequest)
+    {
+        $procurementRequest->loadMissing('winnerVendor', 'attachments.vendor');
+        $winner      = $procurementRequest->winnerVendor;
+        $attachments = $procurementRequest->attachments ?? collect();
+
+        if (!$winner || $attachments->isEmpty()) {
+            return $attachments->values();
+        }
+
+        $winnerId = (int) $winner->id;
+        $winnerKeywords = collect([
+            strtolower((string) ($winner->marketplace ?? '')),
+            strtolower((string) ($winner->vendor_name ?? '')),
+            strtolower((string) ($winner->company_name ?? '')),
+        ])->flatMap(function ($str) {
+            $str = preg_replace('/\b(official|store|mall|id|indonesia)\b/i', ' ', $str);
+            return array_filter(preg_split('/[\s\-\/_,]+/', trim((string) $str)));
+        })->filter(fn ($k) => strlen($k) >= 3)->unique()->values();
+
+        $matched = $attachments->filter(function ($att) use ($winnerId, $winnerKeywords) {
+            $attVendorId = $att->vendor_id ?? ($att->procurement_vendor_id ?? null);
+            if ($attVendorId !== null) {
+                return (int) $attVendorId === $winnerId;
+            }
+
+            $haystack = strtolower(implode(' ', [
+                (string) ($att->original_name ?? ''),
+                (string) ($att->file_path ?? ''),
+                (string) ($att->notes ?? ''),
+                (string) ($att->vendor?->marketplace ?? ''),
+                (string) ($att->vendor?->vendor_name ?? ''),
+            ]));
+
+            foreach ($winnerKeywords as $kw) {
+                if (str_contains($haystack, $kw)) {
+                    return true;
+                }
+            }
+
+            return false;
+        })->values();
+
+        return $matched->isNotEmpty() ? $matched : $attachments->values();
+    }
+
     private function buildFinalPrViewData(ProcurementRequest $procurementRequest, bool $embedImages = true): array
     {
         $procurement = $this->mapToPrintData($procurementRequest);
@@ -1005,47 +1054,7 @@ class ProcurementRequestController extends Controller
             ])->toArray(),
         ] : null;
 
-        // Filter lampiran hanya milik vendor pemenang ($winner)
-        $winnerId = $winner?->id;
-        $winnerKeywords = $winner
-            ? collect([
-                strtolower((string) ($winner->marketplace ?? '')),
-                strtolower((string) ($winner->vendor_name ?? '')),
-                strtolower((string) ($winner->company_name ?? '')),
-            ])->flatMap(function ($str) {
-                $str = preg_replace('/\b(official|store|mall|id|indonesia)\b/i', ' ', $str);
-                return array_filter(preg_split('/[\s\-\/_,]+/', trim((string) $str)));
-            })->filter(fn ($k) => strlen($k) >= 3)->unique()->values()
-            : collect();
-
-        $filteredAttachments = $winner
-            ? $procurementRequest->attachments->filter(function ($att) use ($winnerId, $winnerKeywords) {
-                $attVendorId = $att->vendor_id ?? ($att->procurement_vendor_id ?? null);
-                if ($winnerId !== null && $attVendorId !== null && (int) $attVendorId === (int) $winnerId) {
-                    return true;
-                }
-
-                $haystack = strtolower(implode(' ', [
-                    (string) ($att->original_name ?? ''),
-                    (string) ($att->file_path ?? ''),
-                    (string) ($att->notes ?? ''),
-                    (string) ($att->vendor?->marketplace ?? ''),
-                    (string) ($att->vendor?->vendor_name ?? ''),
-                ]));
-
-                foreach ($winnerKeywords as $kw) {
-                    if (str_contains($haystack, $kw)) {
-                        return true;
-                    }
-                }
-
-                return false;
-            })->values()
-            : $procurementRequest->attachments->values();
-
-        $attachmentsForPrint = $filteredAttachments->isNotEmpty()
-            ? $filteredAttachments
-            : $procurementRequest->attachments->values();
+        $attachmentsForPrint = $this->filterAttachmentsForWinner($procurementRequest);
 
         $procurement['attachments'] = $attachmentsForPrint->map(function ($att) use ($embedImages) {
             $arr = $att->toArray();

@@ -37,9 +37,7 @@
             font-weight: 600;
             cursor: pointer;
         }
-        .btn-secondary:hover {
-            background: #e5e7eb;
-        }
+        .btn-secondary:hover { background: #e5e7eb; }
         .btn-secondary.active {
             background: #ecfdf5;
             border-color: #059669;
@@ -55,9 +53,7 @@
             font-weight: 600;
             cursor: pointer;
         }
-        .btn-print:hover {
-            background: #0f766e;
-        }
+        .btn-print:hover { background: #0f766e; }
         .doc-header {
             display: flex;
             justify-content: space-between;
@@ -91,6 +87,7 @@
             page-break-inside: avoid;
             break-inside: avoid;
         }
+        .pair-row.is-hidden-row { display: none; }
         .evidence-box {
             border: 1px solid #e5e7eb;
             border-radius: 6px;
@@ -99,15 +96,12 @@
             display: flex;
             flex-direction: column;
             justify-content: space-between;
-            transition: border-color 0.15s ease, background-color 0.15s ease;
         }
         .evidence-box.is-winner-evidence {
             border: 1.5px solid #059669;
             background: #f0fdf4;
         }
-        .evidence-box.is-hidden-by-filter {
-            display: none;
-        }
+        .evidence-box.is-hidden-by-filter { display: none; }
         .evidence-caption {
             font-size: 10px;
             font-weight: 600;
@@ -136,6 +130,16 @@
             font-weight: 700;
             line-height: 1.1;
         }
+        .other-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 2px 6px;
+            border-radius: 9999px;
+            background: #f3f4f6;
+            color: #4b5563;
+            font-size: 9px;
+            font-weight: 600;
+        }
         .shot-cell {
             display: flex;
             align-items: center;
@@ -160,21 +164,16 @@
             color: #6b7280;
         }
         @media print {
-            @page {
-                size: A4 portrait;
-                margin: 8mm 10mm;
-            }
+            @page { size: A4 portrait; margin: 8mm 10mm; }
             .toolbar { display: none !important; }
             body { margin: 0; }
             .doc-header { margin-bottom: 10px; padding-bottom: 5px; }
             .pair-rows { gap: 12px; }
             .pair-row { gap: 14px; }
+            .pair-row.is-hidden-row { display: none !important; }
             .evidence-box { padding: 6px; }
             .evidence-box.is-hidden-by-filter { display: none !important; }
-            .evidence-box.is-winner-evidence {
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-            }
+            .evidence-box.is-winner-evidence,
             .winner-badge {
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
@@ -203,8 +202,8 @@
             }
 
             $attVendorId = data_get($att, 'vendor_id') ?? data_get($att, 'procurement_vendor_id');
-            if ($attVendorId !== null && (string) $attVendorId === (string) $winner->id) {
-                return true;
+            if ($attVendorId !== null && (string) $attVendorId !== '') {
+                return (string) $attVendorId === (string) $winner->id;
             }
 
             $haystack = strtolower(implode(' ', [
@@ -226,14 +225,10 @@
             ? $allAttachments->filter(fn ($a) => $matchesWinner($a))->values()
             : $allAttachments;
 
-        // Fallback agar tetap tampil jika lampiran belum punya penanda vendor pemenang
-        $attachments = $winnerAttachments->isNotEmpty() ? $winnerAttachments : $allAttachments;
-        $usingFallbackAll = $winner && $winnerAttachments->isEmpty() && $allAttachments->isNotEmpty();
+        $hasStrictWinnerMatches = $winner && $winnerAttachments->isNotEmpty();
 
         $resolveEvidenceUrl = function ($att): string {
-            if (!$att) {
-                return '';
-            }
+            if (!$att) return '';
 
             $path = ltrim((string) data_get($att, 'file_path', ''), '/');
             $disk = (string) data_get($att, 'disk', '');
@@ -319,22 +314,24 @@
                 ]);
             }
         }
+
+        $initialVisibleCount = $hasStrictWinnerMatches ? $winnerAttachments->count() : $allAttachments->count();
     @endphp
 
     <div class="toolbar">
         <div class="doc-meta">
             <strong>Attachment Document:</strong>
             @if($winner)
-                Bukti Nota &amp; Barang Vendor Terpilih (<strong>{{ $winner->vendor_name }}</strong>)
-                @if($usingFallbackAll)
-                    <span style="color:#b45309;">— belum ada tag vendor pada lampiran, menampilkan semua file</span>
+                Bukti Nota &amp; Barang Pemenang (<strong>{{ $winner->vendor_name }}</strong>)
+                @if(!$hasStrictWinnerMatches && $allAttachments->isNotEmpty())
+                    <span style="color:#b45309;">— lampiran belum terikat ke vendor pemenang, menampilkan semua file</span>
                 @endif
             @else
                 Semua Bukti Screenshot Vendor
             @endif
         </div>
         <div class="toolbar-actions">
-            @if($winner && !$usingFallbackAll)
+            @if($hasStrictWinnerMatches)
                 <button type="button" id="btnWinnerOnly" onclick="setWinnerOnly(true)" class="btn-secondary active">
                     Winner Only ({{ $winnerAttachments->count() }})
                 </button>
@@ -365,7 +362,7 @@
             </div>
         </div>
         <div class="doc-meta" style="text-align: right;">
-            <div><strong>Attachments:</strong> <span id="visibleCountLabel">{{ $attachments->count() }}</span> images</div>
+            <div><strong>Attachments:</strong> <span id="visibleCountLabel">{{ $initialVisibleCount }}</span> images</div>
             <div><strong>Print Date:</strong> {{ now()->format('d/m/Y H:i') }}</div>
         </div>
     </div>
@@ -374,13 +371,14 @@
         <div class="pair-rows">
             @foreach($rows as $row)
                 @php
-                    $leftIsWinner  = ($row['left'] ?? null) ? ($usingFallbackAll || $matchesWinner($row['left']['item'])) : false;
-                    $rightIsWinner = ($row['right'] ?? null) ? ($usingFallbackAll || $matchesWinner($row['right']['item'])) : false;
+                    $leftIsWinner  = ($row['left'] ?? null) ? $matchesWinner($row['left']['item']) : false;
+                    $rightIsWinner = ($row['right'] ?? null) ? $matchesWinner($row['right']['item']) : false;
                 @endphp
                 <div class="pair-row" data-pair-row>
                     @foreach(['left' => $leftIsWinner, 'right' => $rightIsWinner] as $side => $isWin)
                         @php $cell = $row[$side] ?? null; @endphp
                         @if($cell)
+                            @php $attVendorLabel = data_get($cell['item'], 'vendor.vendor_name') ?: data_get($cell['item'], 'vendor.marketplace'); @endphp
                             <div class="evidence-box {{ $isWin ? 'is-winner-evidence' : '' }}"
                                  data-is-winner="{{ $isWin ? '1' : '0' }}">
                                 <div class="evidence-caption">
@@ -388,6 +386,8 @@
                                         <span>{{ $cell['label'] }}</span>
                                         @if($isWin && $winner)
                                             <span class="winner-badge">&#10003; {{ $winner->vendor_name }}</span>
+                                        @elseif($attVendorLabel)
+                                            <span class="other-badge">{{ $attVendorLabel }}</span>
                                         @endif
                                     </span>
                                     <span>{{ \Illuminate\Support\Str::limit($cleanAttachmentName($cell['item']), 32) }}</span>
@@ -409,7 +409,7 @@
 
     <script>
         (function () {
-            let winnerOnlyMode = {{ ($winner && !$usingFallbackAll) ? 'true' : 'false' }};
+            let winnerOnlyMode = {{ $hasStrictWinnerMatches ? 'true' : 'false' }};
 
             function applyFilter() {
                 let visibleCount = 0;
@@ -428,7 +428,7 @@
                         }
                     });
 
-                    row.style.display = rowVisibleBoxes > 0 ? '' : 'none';
+                    row.classList.toggle('is-hidden-row', rowVisibleBoxes === 0);
                 });
 
                 const countEl = document.getElementById('visibleCountLabel');
