@@ -7,6 +7,18 @@
 @php
     $isAdmin = auth()->user()?->hasAnyRole(['Super Admin', 'Admin']) ?? false;
     $highlightId = session('highlight_procurement_id');
+
+    $poCreateRouteName = \Illuminate\Support\Facades\Route::has('procurement.po.create')
+        ? 'procurement.po.create'
+        : (\Illuminate\Support\Facades\Route::has('procurement.purchase-orders.create')
+            ? 'procurement.purchase-orders.create'
+            : null);
+
+    $poStoreRouteName = \Illuminate\Support\Facades\Route::has('procurement.po.store')
+        ? 'procurement.po.store'
+        : (\Illuminate\Support\Facades\Route::has('procurement.purchase-orders.store')
+            ? 'procurement.purchase-orders.store'
+            : null);
 @endphp
 
 <div class="max-w-7xl mx-auto space-y-6 pb-12">
@@ -76,6 +88,7 @@
                             $currentStatus = (string) ($statusPR2 ?: $statusPR1 ?: 'draft');
 
                             $hasDraftNumber = $isDraftPr1 || $isDraftPr2 || $currentStatus === 'draft';
+                            $canProcessPo   = !$hasDraftNumber && (bool) $procurement->winnerVendor;
 
                             $prefillPr1 = $isDraftPr1 ? '' : (string) $procurement->no;
                             $prefillPr2 = ($finalNo && !$isDraftPr2) ? (string) $finalNo : '';
@@ -85,11 +98,14 @@
                             $compUrl    = route('procurement.comparisons.index', $procurement);
                             $printUrl   = route('procurement.print.final', $procurement);
                             $fixUrl     = route('procurement.comparisons.fix-numbers', $procurement);
+                            $poCreateUrl = $poCreateRouteName ? route($poCreateRouteName, $procurement) : null;
+                            $poStoreUrl  = $poStoreRouteName ? route($poStoreRouteName, $procurement) : null;
                             $destroyUrl = \Illuminate\Support\Facades\Route::has('procurement.destroy')
                                 ? route('procurement.destroy', $procurement)
                                 : null;
                             $menuId = 'pr-menu-' . $procurement->id;
                             $isHighlighted = (string) $highlightId === (string) $procurement->id;
+                            $winnerName = $procurement->winnerVendor?->vendor_name ?? '-';
                         @endphp
                         <tr class="transition-colors {{ $isHighlighted ? 'bg-emerald-50 dark:bg-emerald-900/20 ring-2 ring-inset ring-emerald-300 dark:ring-emerald-700' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50' }}">
                             <td class="px-5 py-4 relative" data-pr-menu-root>
@@ -149,6 +165,21 @@
                                         <span>Print Final</span>
                                     </a>
 
+                                    @if($canProcessPo && $isAdmin)
+                                        @if($poStoreUrl)
+                                            <button type="button"
+                                                    onclick="closeAllPrMenus(); openProcessPoModal(@js($poStoreUrl), @js($procurement->no), @js($finalNo ?? '-'), @js($winnerName))"
+                                                    class="w-full flex items-center gap-2 px-3 py-2 text-amber-700 dark:text-amber-300 font-semibold hover:bg-amber-50 dark:hover:bg-amber-900/30 text-left">
+                                                <span>Proses PO / Belanja</span>
+                                            </button>
+                                        @elseif($poCreateUrl)
+                                            <a href="{{ $poCreateUrl }}"
+                                               class="flex items-center gap-2 px-3 py-2 text-amber-700 dark:text-amber-300 font-semibold hover:bg-amber-50 dark:hover:bg-amber-900/30">
+                                                <span>Proses PO / Belanja</span>
+                                            </a>
+                                        @endif
+                                    @endif
+
                                     @if($hasDraftNumber && $isAdmin)
                                         <button type="button"
                                                 onclick="closeAllPrMenus(); openFixPrNumberModal(@js($fixUrl), @js($procurement->no), @js($finalNo ?? '-'), @js($prefillPr1), @js($prefillPr2), @js($printUrl))"
@@ -190,6 +221,7 @@
                                         'pending_review_final' => 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
                                         'pending_final_sign'   => 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
                                         'final_approved'       => 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400',
+                                        'po_created'           => 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
                                         'received'             => 'bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400',
                                         'completed'            => 'bg-slate-50 text-slate-700 dark:bg-slate-900/30 dark:text-slate-400',
                                         'revision'             => 'bg-orange-50 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
@@ -204,6 +236,7 @@
                                         'pending_review_final' => 'Pending Review Final',
                                         'pending_final_sign'   => 'Pending Final Sign',
                                         'final_approved'       => 'Final Approved',
+                                        'po_created'           => 'PO / Belanja',
                                         'received'             => 'Received',
                                         'completed'            => 'Completed',
                                         'revision'             => 'Needs Revision',
@@ -250,6 +283,21 @@
                                         Print
                                     </a>
 
+                                    @if($canProcessPo && $isAdmin)
+                                        @if($poStoreUrl)
+                                            <button type="button"
+                                                    onclick="openProcessPoModal(@js($poStoreUrl), @js($procurement->no), @js($finalNo ?? '-'), @js($winnerName))"
+                                                    class="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 transition">
+                                                Proses PO / Belanja
+                                            </button>
+                                        @elseif($poCreateUrl)
+                                            <a href="{{ $poCreateUrl }}"
+                                               class="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 transition">
+                                                Proses PO / Belanja
+                                            </a>
+                                        @endif
+                                    @endif
+
                                     <a href="{{ $compUrl }}"
                                        class="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700 transition">
                                         View Comparison
@@ -278,6 +326,59 @@
         @endif
     </section>
 </div>
+
+{{-- MODAL PROSES PO / BELANJA --}}
+@if($isAdmin && $poStoreRouteName)
+<div id="processPoModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
+    <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeProcessPoModal()"></div>
+    <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+        <form id="processPoForm" method="POST"
+              class="bg-white dark:bg-gray-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-200 dark:border-gray-700 space-y-4">
+            @csrf
+
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <h3 class="text-base font-bold text-gray-900 dark:text-white">Proses PO / Belanja</h3>
+                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                        PR: <span id="poModalPrInfo" class="font-mono font-semibold text-gray-700 dark:text-gray-300">-</span>
+                        · Vendor: <span id="poModalVendorInfo" class="font-semibold text-emerald-700 dark:text-emerald-400">-</span>
+                    </p>
+                </div>
+                <button type="button" onclick="closeProcessPoModal()" class="text-gray-400 hover:text-gray-600 text-lg font-bold leading-none">×</button>
+            </div>
+
+            <div>
+                <label for="poNumberInput" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                    Nomor PO (Opsional jika auto-generate)
+                </label>
+                <input type="text" name="po_number" id="poNumberInput" maxlength="100"
+                       placeholder="Contoh: 01/PO/OPS/PICT-XII-2026"
+                       class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm font-mono px-3 py-2 focus:border-amber-500 focus:ring-amber-500">
+            </div>
+
+            <div>
+                <label for="poNotesInput" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                    Catatan Belanja / Eksekusi
+                </label>
+                <textarea name="notes" id="poNotesInput" rows="3" maxlength="500"
+                          placeholder="Mis. Checkout Shopee / kirim PO ke vendor..."
+                          class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-amber-500 focus:ring-amber-500"></textarea>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-gray-700">
+                <button type="button" onclick="closeProcessPoModal()"
+                        class="rounded-lg border border-gray-300 dark:border-gray-600 px-3.5 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700">
+                    Batal
+                </button>
+                <button type="submit"
+                        class="rounded-lg bg-amber-600 hover:bg-amber-700 px-4 py-2 text-xs font-semibold text-white shadow-sm">
+                    Mulai Proses PO
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+@endif
 
 {{-- MODAL INPUT NOMOR FIX PR 1 & PR 2 --}}
 @if($isAdmin)
@@ -361,6 +462,26 @@
         }
     });
 
+    function openProcessPoModal(actionUrl, prNo, finalNo, vendorName) {
+        const form = document.getElementById('processPoForm');
+        if (!form) return;
+
+        form.action = actionUrl;
+        document.getElementById('poModalPrInfo').textContent = finalNo && finalNo !== '-' ? `${prNo} → ${finalNo}` : prNo;
+        document.getElementById('poModalVendorInfo').textContent = vendorName || '-';
+        document.getElementById('poNumberInput').value = '';
+        document.getElementById('poNotesInput').value = '';
+
+        document.getElementById('processPoModal')?.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+        setTimeout(() => document.getElementById('poNumberInput')?.focus(), 50);
+    }
+
+    function closeProcessPoModal() {
+        document.getElementById('processPoModal')?.classList.add('hidden');
+        document.body.style.overflow = '';
+    }
+
     function openFixPrNumberModal(actionUrl, draftPr1, draftPr2, prefillPr1, prefillPr2, printUrl) {
         const form = document.getElementById('fixPrNumberForm');
         if (!form) return;
@@ -384,6 +505,7 @@
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
             closeAllPrMenus();
+            closeProcessPoModal();
             closeFixPrNumberModal();
         }
     });
