@@ -8,7 +8,7 @@
 <style>
     @page {
         size: A4 portrait;
-        margin: 10mm 12mm;
+        margin: 8mm 10mm;
     }
 
     *, *::before, *::after {
@@ -18,8 +18,8 @@
     }
 
     body {
-        font-family: 'Arial', 'Helvetica', sans-serif;
-        font-size: 11px;
+        font-family: Calibri, Arial, Helvetica, sans-serif;
+        font-size: 10.5px;
         color: #000;
         background: #e5e7eb;
         margin: 0;
@@ -69,14 +69,13 @@
     .sheet {
         position: relative;
         background: #fff;
-        padding: 10mm 12mm;
-        min-height: 260mm;
+        padding: 8mm 10mm;
+        min-height: 265mm;
         box-shadow: 0 4px 20px rgba(0,0,0,0.12);
         overflow: hidden;
     }
     .sheet + .sheet { margin-top: 24px; }
 
-    /* Pastikan .pr1-sheet di dalam .sheet tidak punya padding/shadow ganda dan transparan agar watermark terlihat */
     .sheet > .pr1-sheet {
         padding: 0 !important;
         box-shadow: none !important;
@@ -89,15 +88,15 @@
         background-color: transparent !important;
     }
 
-    /* Watermark: absolut di dalam tiap halaman, di BELAKANG konten */
+    /* Watermark: di belakang konten */
     .watermark {
         position: absolute;
         top: 50%;
         left: 50%;
-        transform: translate(-50%, -50%) rotate(-45deg);
-        font-size: 120px;
+        transform: translate(-50%, -50%) rotate(-40deg);
+        font-size: 115px;
         font-weight: bold;
-        color: rgba(180, 180, 180, 0.32);
+        color: rgba(180, 180, 180, 0.26);
         z-index: 0;
         text-align: center;
         white-space: nowrap;
@@ -106,13 +105,12 @@
     }
     .sheet > *:not(.watermark) { position: relative; z-index: 1; }
 
-    /* Penanda approve (global: dipakai halaman 1 & 2) */
     .sig-ok {
-        margin-top: .4em;
-        font-size: .88em;
+        margin-top: .3em;
+        font-size: .85em;
         color: #15803d;
         font-weight: bold;
-        letter-spacing: .05em;
+        letter-spacing: .04em;
     }
 
     @media print {
@@ -124,7 +122,7 @@
         .sheet {
             padding: 0;
             box-shadow: none;
-            min-height: 265mm;
+            min-height: 0;
             overflow: visible;
         }
         .sheet + .sheet {
@@ -133,90 +131,147 @@
             page-break-before: always;
         }
 
-        tr, .sign-table, .att-grid-row, .csum-group {
+        tr, .fpr-decision-wrap, .fpr-bottom-sigs, .att-grid-row, .csum-group {
             break-inside: avoid;
             page-break-inside: avoid;
         }
     }
 
-    /* ═══ HALAMAN 2: PR 2 (FINAL PR) ═══ */
+    /* ═══ HALAMAN 2: PR 2 (FINAL PR — PERSIS FORMAT EXCEL) ═══ */
     .fpr table { width: 100%; border-collapse: collapse; }
     .fpr .main-table { table-layout: fixed; border: 1.5px solid #000; }
-    .fpr .main-table td { border: 1px solid #000; padding: .42em .7em; vertical-align: middle; word-wrap: break-word; }
-
-    .fpr .title-cell { text-align: center; padding: .55em 0 .35em 0 !important; }
-    .fpr .bold-underline-title {
-        font-size: 1.65em; font-weight: bold; display: inline-block;
-        border-bottom: 2px solid #000; padding-bottom: 2px; line-height: 1.15;
+    .fpr .main-table td {
+        border: 1px solid #000;
+        padding: 4px 7px;
+        vertical-align: middle;
+        word-wrap: break-word;
     }
-    .fpr .no-cell { text-align: center; padding: .35em 0 !important; }
 
-    .fpr .label-col { font-weight: bold; }
+    .fpr .title-cell { text-align: center; padding: 6px 0 4px 0 !important; }
+    .fpr .bold-underline-title {
+        font-size: 19px;
+        font-weight: bold;
+        display: inline-block;
+        border-bottom: 2px solid #000;
+        padding-bottom: 2px;
+        line-height: 1.15;
+    }
+    .fpr .no-cell { text-align: center; padding: 4px 0 !important; font-size: 11px; }
+
+    .fpr .label-col { font-weight: bold; font-size: 10px; }
     .fpr .center { text-align: center; }
     .fpr .bold { font-weight: bold; }
-    .fpr .hdr { text-align: center; font-weight: bold; }
-    .fpr .sub { font-weight: bold; }
-    .fpr .note { color: #c0392b; font-size: .88em; line-height: 1.45; }
-    .fpr .chk { font-size: 1.65em; line-height: 1; }
+    .fpr .hdr { text-align: center; font-weight: bold; font-size: 10.5px; }
+    .fpr .sub { font-weight: bold; font-size: 10.5px; }
+    .fpr .note { color: #c0392b; font-size: 9.2px; line-height: 1.4; }
+    .fpr .chk { font-size: 15px; line-height: 1; }
 
-    .fpr .cand-total { height: 4.6em; }
-    .fpr .reason-body { height: 9.2em; vertical-align: middle; line-height: 1.4; }
-    .fpr .final-body { height: 5.2em; }
+    .fpr .cand-total { height: 42px; }
 
-    .fpr .approved-col { padding: 0 !important; vertical-align: top; }
-    .fpr table.inner { width: 100%; height: 100%; table-layout: fixed; }
-    .fpr table.inner td { border: none !important; border-bottom: 1px solid #000 !important; padding: .32em .5em; }
-    .fpr table.inner tr.last td { border-bottom: none !important; }
-
-    .fpr .sig-space {
-        height: 4.4em;
-        text-align: center;
-        vertical-align: top !important;
-        padding-top: .45em !important;
-        font-size: 10px;
-        line-height: 1.25;
-    }
-    .fpr .sig-label {
-        text-align: right;
-        font-weight: bold;
-        font-size: 10px;
-        background: #fff;
-    }
-
-    /* Format TTD Bawah yang Rapi & Simetris */
-    .fpr .sign-table {
+    /* Wrapper Decision by Operation group (kiri) + Approved by (kanan, ada gap seperti kolom W Excel) */
+    .fpr-decision-wrap {
         width: 100%;
-        margin-top: 1.2em;
+        margin-top: 8px;
+    }
+    .fpr-decision-grid {
+        width: 100%;
         border-collapse: collapse;
         table-layout: fixed;
     }
-    .fpr .sign-table td.sig-col {
+    .fpr-decision-grid > tbody > tr > td {
         border: none;
-        padding: 0 8px;
         vertical-align: top;
+        padding: 0;
     }
-    .fpr .sign-table td.sig-col:first-child {
-        padding-left: 0;
+    .fpr-decision-left {
+        width: 74%;
+        padding-right: 10px !important;
     }
-    .fpr .sign-table td.sig-col:last-child {
-        padding-right: 0;
+    .fpr-decision-right {
+        width: 26%;
     }
-    .fpr .sig-box {
+
+    .fpr-box-table {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+        border: 1.5px solid #000;
+    }
+    .fpr-box-table th,
+    .fpr-box-table td {
         border: 1px solid #000;
-        background: #fff;
+        padding: 4px 6px;
+        vertical-align: middle;
+        word-wrap: break-word;
+        font-size: 10px;
     }
-    .fpr .sig-box-body {
-        height: 4.8em;
+
+    .fpr-reason-body {
+        height: 88px;
         text-align: center;
-        vertical-align: top;
-        padding: .5em .4em .3em .4em;
-        font-size: 10.5px;
+        vertical-align: middle !important;
+        line-height: 1.35;
+        padding: 6px 10px !important;
+    }
+
+    .fpr-approved-space {
+        height: 44px;
+        text-align: center;
+        vertical-align: top !important;
+        padding-top: 4px !important;
+        font-size: 9.5px;
         line-height: 1.25;
     }
-    .fpr .sig-box-role {
-        border-top: 1px solid #000;
+    .fpr-approved-role {
         text-align: center;
-        padding: .35em .3em;
+        font-size: 9.5px;
+        font-weight: bold;
+        padding: 2px 4px !important;
+    }
+
+    /* Final decision (lebar penuh di bawah Decision by Operation group) */
+    .fpr-final-wrap {
+        width: 100%;
+        margin-top: 8px;
+    }
+
+    /* Kotak TTD Bawah (selalu grid 3 kolom sejajar seperti Accounting MGR | CFO | CEO di Excel) */
+    .fpr-bottom-sigs {
+        width: 100%;
+        margin-top: 12px;
+        border-collapse: collapse;
+        table-layout: fixed;
+    }
+    .fpr-bottom-sigs td.sig-slot {
+        width: 33.3333%;
+        border: none;
+        vertical-align: top;
+        padding: 0 8px;
+    }
+    .fpr-bottom-sigs td.sig-slot:first-child {
+        padding-left: 0;
+    }
+    .fpr-bottom-sigs td.sig-slot:last-child {
+        padding-right: 0;
+    }
+    .fpr-sig-card {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+        border: 1.2px solid #000;
+    }
+    .fpr-sig-card td.sig-card-space {
+        height: 50px;
+        text-align: center;
+        vertical-align: top;
+        padding: 5px 4px 2px 4px;
+        font-size: 10px;
+        line-height: 1.25;
+        border-bottom: 1px solid #000;
+    }
+    .fpr-sig-card td.sig-card-role {
+        text-align: center;
+        padding: 3px 4px;
         font-weight: bold;
         font-size: 10px;
     }
@@ -477,90 +532,55 @@
     $comparisonVendorsList = $comparisonVendorsCol->all();
     $vendorSummariesList   = $vendorSummariesCol->all();
 
-    /* ── Normalisasi TTD Atas (Approved by) & TTD Bawah ── */
-    $classifySignatureSlot = function (array $sig): array {
-        $role = strtolower(trim((string) ($sig['role'] ?? $sig['position'] ?? '')));
-        $group = strtolower(trim((string) ($sig['slot_group'] ?? '')));
-
-        if ($group === 'top' || str_contains($role, 'ops') || str_contains($role, 'fem') || str_contains($role, 'coo')) {
-            $order = match (true) {
-                str_contains($role, 'ops') => 1,
-                str_contains($role, 'fem') => 2,
-                str_contains($role, 'coo') => 3,
-                default                    => (int) ($sig['slot_order'] ?? 9),
-            };
-            $label = match (true) {
-                str_contains($role, 'ops') => 'Ops. MGR',
-                str_contains($role, 'fem') => 'FEM. MGR',
-                str_contains($role, 'coo') => 'COO',
-                default                    => ($sig['role'] ?? 'Approved'),
-            };
-            return ['group' => 'top', 'order' => $order, 'label' => $label];
+    /* ── Normalisasi TTD Atas (Approved by: 3 slot kanan) & TTD Bawah (chunk 3 kolom) ── */
+    $normalizeSignerItem = function ($sig): ?array {
+        $sig = is_array($sig) ? $sig : (array) $sig;
+        if (isset($sig['enabled']) && !$sig['enabled']) {
+            return null;
         }
-
-        $order = match (true) {
-            str_contains($role, 'accounting')                              => 1,
-            str_contains($role, 'cfo')                                     => 2,
-            str_contains($role, 'ceo') || str_contains($role, 'president') => 3,
-            default                                                        => (int) ($sig['slot_order'] ?? 99),
-        };
-        $label = match (true) {
-            str_contains($role, 'accounting')                              => 'Accounting MGR',
-            str_contains($role, 'cfo')                                     => 'CFO',
-            str_contains($role, 'ceo') || str_contains($role, 'president') => 'CEO',
-            default                                                        => ($sig['role'] ?? 'Signer'),
-        };
-        return ['group' => 'bottom', 'order' => $order, 'label' => $label];
+        $name = trim((string) ($sig['name'] ?? ''));
+        if ($name === '') {
+            return null;
+        }
+        $role = trim((string) ($sig['role'] ?? $sig['position'] ?? 'Signer'));
+        return [
+            'id'         => $sig['id'] ?? null,
+            'key'        => $sig['key'] ?? null,
+            'name'       => $name,
+            'role'       => $role,
+            'position'   => $role,
+            'sort_order' => (int) ($sig['sort_order'] ?? 999),
+            'approved'   => !empty($sig['approved']),
+        ];
     };
 
     $rawCustomSigs = $p['custom_signatures'] ?? $p['custom_signatures_json'] ?? [];
     if (is_string($rawCustomSigs) && trim($rawCustomSigs) !== '') {
         $decodedCustom = json_decode($rawCustomSigs, true);
         $rawCustomSigs = is_array($decodedCustom) ? $decodedCustom : [];
+    } elseif ($rawCustomSigs instanceof \Illuminate\Support\Collection) {
+        $rawCustomSigs = $rawCustomSigs->toArray();
     }
 
     if (is_array($rawCustomSigs) && count($rawCustomSigs) > 0) {
-        // Mode Custom: Jika data dari form ada 6 signer, kita bagi 3 di atas, sisanya di bawah
-        $allCustomSigs = array_values(array_filter($rawCustomSigs, function($s) {
-            return is_array($s) && trim((string) ($s['name'] ?? '')) !== '';
-        }));
-
-        // Normalisasi role
-        $allCustomSigs = array_map(function($cs) use ($classifySignatureSlot) {
-            $slot = $classifySignatureSlot($cs);
-            $cs['role'] = $cs['role'] ?? $cs['position'] ?? $slot['label'];
-            return $cs;
-        }, $allCustomSigs);
-
-        $topSignatures    = array_slice($allCustomSigs, 0, 3);
-        $bottomSignatures = array_slice($allCustomSigs, 3);
+        $allSigners = collect($rawCustomSigs)
+            ->map($normalizeSignerItem)
+            ->filter()
+            ->sortBy([
+                ['sort_order', 'asc'],
+                ['name', 'asc'],
+            ])
+            ->values()
+            ->all();
     } else {
-        // Fallback: Slot standar jika tidak ada custom signatures
-        $topSignatures = array_values(array_filter($p['signatures'] ?? [], function ($sig) {
-            return is_array($sig) && trim((string) ($sig['name'] ?? '')) !== '';
-        }));
-
-        $bottomSignatures = array_values(array_filter($p['bottom_signatures'] ?? [], function ($sig) {
-            return is_array($sig) && trim((string) ($sig['name'] ?? '')) !== '';
-        }));
-
-        $topSignatures = collect($topSignatures)->map(function ($sig) use ($classifySignatureSlot) {
-            $slot = $classifySignatureSlot($sig);
-            $sig['role']  = $sig['role'] ?? $slot['label'];
-            $sig['_sort'] = $slot['order'];
-            return $sig;
-        })->sortBy('_sort')->values()->all();
-
-        $bottomSignatures = collect($bottomSignatures)->map(function ($sig) use ($classifySignatureSlot) {
-            $slot = $classifySignatureSlot($sig);
-            $sig['role']  = $sig['role'] ?? $slot['label'];
-            $sig['_sort'] = $slot['order'];
-            return $sig;
-        })->sortBy('_sort')->values()->all();
+        $topFallback = collect($p['signatures'] ?? [])->map($normalizeSignerItem)->filter()->values();
+        $botFallback = collect($p['bottom_signatures'] ?? [])->map($normalizeSignerItem)->filter()->values();
+        $allSigners  = $topFallback->concat($botFallback)->values()->all();
     }
 
-    $topCount = count($topSignatures);
-    $approvedRowspan = max(3, 1 + ($topCount * 2));
+    $topSignatures    = array_slice($allSigners, 0, 3);
+    $bottomSignatures = array_slice($allSigners, 3);
+    $topCount         = count($topSignatures);
 
     $isSigApproved = function (array $sig) use ($p): bool {
         if (!empty($sig['approved'])) return true;
@@ -713,7 +733,7 @@
     </div>
 @endif
 
-{{-- ═══ HALAMAN 2: PR 2 (FINAL PR) ═══ --}}
+{{-- ═══ HALAMAN 2: PR 2 (FINAL PR — FORMAT IDENTIK EXCEL) ═══ --}}
 <div class="sheet fpr">
     @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
 
@@ -802,90 +822,119 @@
                 &#8251; If the supplier recommend similar products instead of our request, please indicate the reason
             </td>
         </tr>
-
-        <tr>
-            <td colspan="{{ $topCount > 0 ? 9 : 12 }}" class="hdr">Decision by Operation group</td>
-            @if($topCount > 0)
-                <td colspan="3" rowspan="{{ $approvedRowspan }}" class="approved-col">
-                    <table class="inner">
-                        <tr><td class="center bold">Approved by</td></tr>
-                        @foreach($topSignatures as $sIdx => $sig)
-                            <tr>
-                                <td class="sig-space">
-                                    <div>{{ $sig['name'] ?? '' }}</div>
-                                    @if($isSigApproved($sig))
-                                        <div class="sig-ok">[ APPROVED ]</div>
-                                    @endif
-                                </td>
-                            </tr>
-                            <tr class="{{ $sIdx === $topCount - 1 ? 'last' : '' }}">
-                                <td class="sig-label">{{ $sig['role'] ?? '' }}</td>
-                            </tr>
-                        @endforeach
-                    </table>
-                </td>
-            @endif
-        </tr>
-        <tr>
-            <td colspan="{{ $topCount > 0 ? 5 : 6 }}" class="center bold">Vendor/Supplier name</td>
-            <td colspan="{{ $topCount > 0 ? 4 : 6 }}" class="center bold">Total Price</td>
-        </tr>
-        <tr>
-            <td colspan="{{ $topCount > 0 ? 5 : 6 }}" class="center final-body">{{ $winner ? $vName($winner) : '-' }}</td>
-            <td colspan="{{ $topCount > 0 ? 4 : 6 }}" class="center">
-                @if($winner)
-                    <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
-                    <strong>{{ $taxLabel($winner) }}</strong>
-                @else
-                    -
-                @endif
-            </td>
-        </tr>
-        <tr><td colspan="{{ $topCount > 0 ? 9 : 12 }}" class="hdr">Reason why choose this vendor/supplier</td></tr>
-        <tr>
-            <td colspan="{{ $topCount > 0 ? 9 : 12 }}" class="reason-body">{!! nl2br(e($p['reason_choose_vendor'] ?? '-')) !!}</td>
-        </tr>
-
-        <tr><td colspan="12" class="hdr">Final decision</td></tr>
-        <tr>
-            <td colspan="6" class="center bold">Vendor/Supplier name</td>
-            <td colspan="6" class="center bold">Total Price</td>
-        </tr>
-        <tr>
-            <td colspan="6" class="center final-body">{{ $winner ? $vName($winner) : '-' }}</td>
-            <td colspan="6" class="center">
-                @if($winner)
-                    <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
-                    <strong>{{ $taxLabel($winner) }}</strong>
-                @else
-                    -
-                @endif
-            </td>
-        </tr>
     </table>
 
-    @if(!empty($bottomSignatures))
-        @php
-            $botCount = count($bottomSignatures);
-            $botWidth = number_format(100 / $botCount, 4, '.', '');
-        @endphp
-        <table class="sign-table">
+    {{-- BLOK DECISION BY OPERATION GROUP (KIRI) + APPROVED BY (KANAN, ADA CELAH SEPERTI EXCEL) --}}
+    <div class="fpr-decision-wrap">
+        <table class="fpr-decision-grid">
             <tr>
-                @foreach($bottomSignatures as $sig)
-                    <td class="sig-col" style="width: {{ $botWidth }}%;">
-                        <div class="sig-box">
-                            <div class="sig-box-body">
-                                <div>{{ $sig['name'] ?? '' }}</div>
-                                @if($isSigApproved($sig))
-                                    <div class="sig-ok">[ APPROVED ]</div>
+                <td class="fpr-decision-left" style="{{ $topCount > 0 ? '' : 'width:100%; padding-right:0 !important;' }}">
+                    <table class="fpr-box-table">
+                        <tr>
+                            <th colspan="2" class="hdr">Decision by Operation group</th>
+                        </tr>
+                        <tr>
+                            <th style="width: 55%;" class="center bold">Vendor/Supplier name</th>
+                            <th style="width: 45%;" class="center bold">Total Price</th>
+                        </tr>
+                        <tr>
+                            <td style="height: 62px;" class="center bold">{{ $winner ? $vName($winner) : '-' }}</td>
+                            <td style="height: 62px;" class="center">
+                                @if($winner)
+                                    <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
+                                    <strong>{{ $taxLabel($winner) }}</strong>
+                                @else
+                                    -
                                 @endif
-                            </div>
-                            <div class="sig-box-role">{{ $sig['role'] ?? '' }}</div>
-                        </div>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th colspan="2" class="hdr">Reason why choose this vendor/supplier</th>
+                        </tr>
+                        <tr>
+                            <td colspan="2" class="fpr-reason-body">{!! nl2br(e($p['reason_choose_vendor'] ?? '-')) !!}</td>
+                        </tr>
+                    </table>
+                </td>
+
+                @if($topCount > 0)
+                    <td class="fpr-decision-right">
+                        <table class="fpr-box-table">
+                            <tr>
+                                <th class="hdr">Approved by</th>
+                            </tr>
+                            @foreach($topSignatures as $sig)
+                                <tr>
+                                    <td class="fpr-approved-space">
+                                        <div>{{ $sig['name'] }}</div>
+                                        @if($isSigApproved($sig))
+                                            <div class="sig-ok">[ APPROVED ]</div>
+                                        @endif
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td class="fpr-approved-role">{{ $sig['role'] }}</td>
+                                </tr>
+                            @endforeach
+                        </table>
                     </td>
-                @endforeach
+                @endif
             </tr>
         </table>
+    </div>
+
+    {{-- BLOK FINAL DECISION (LEBAR PENUH DI BAWAH DECISION BY OPERATION GROUP) --}}
+    <div class="fpr-final-wrap">
+        <table class="fpr-box-table">
+            <tr>
+                <th colspan="2" class="hdr">Final decision</th>
+            </tr>
+            <tr>
+                <th style="width: 55%;" class="center bold">Vendor/Supplier name</th>
+                <th style="width: 45%;" class="center bold">Total Price</th>
+            </tr>
+            <tr>
+                <td style="height: 56px;" class="center bold">{{ $winner ? $vName($winner) : '-' }}</td>
+                <td style="height: 56px;" class="center">
+                    @if($winner)
+                        <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
+                        <strong>{{ $taxLabel($winner) }}</strong>
+                    @else
+                        -
+                    @endif
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    {{-- KOTAK TTD BAWAH: SELALU DI-CHUNK PER 3 KOLOM SEJAJAR (SISA 1-2 TIDAK PERNAH MELEBAR 100%) --}}
+    @if(!empty($bottomSignatures))
+        @foreach(array_chunk($bottomSignatures, 3) as $chunk)
+            <table class="fpr-bottom-sigs">
+                <tr>
+                    @for($i = 0; $i < 3; $i++)
+                        @php $sig = $chunk[$i] ?? null; @endphp
+                        <td class="sig-slot">
+                            @if($sig)
+                                <table class="fpr-sig-card">
+                                    <tr>
+                                        <td class="sig-card-space">
+                                            <div>{{ $sig['name'] }}</div>
+                                            @if($isSigApproved($sig))
+                                                <div class="sig-ok">[ APPROVED ]</div>
+                                            @endif
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td class="sig-card-role">{{ $sig['role'] }}</td>
+                                    </tr>
+                                </table>
+                            @endif
+                        </td>
+                    @endfor
+                </tr>
+            </table>
+        @endforeach
     @endif
 </div>
 
