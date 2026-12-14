@@ -1362,7 +1362,7 @@ class VendorComparisonController extends Controller
         return ['path' => $fullPath, 'disk' => 'public'];
     }
 
-    public function selectVendor(ProcurementRequest $procurement, ProcurementVendor $vendor)
+   public function selectVendor(ProcurementRequest $procurement, ProcurementVendor $vendor)
     {
         $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
 
@@ -1378,14 +1378,19 @@ class VendorComparisonController extends Controller
             return back()->with('error', 'Cannot select a vendor with an invalid total price.');
         }
 
-        DB::transaction(function () use ($procurement, $vendor) {
+        $finalStatus = $this->findFinalComparison($procurement)?->status;
+        $isLockedFinal = in_array($finalStatus, ['final_approved', 'received', 'completed'], true);
+
+        DB::transaction(function () use ($procurement, $vendor, $isLockedFinal) {
             $procurement->vendors()->update(['is_winner' => false]);
             $vendor->update(['is_winner' => true]);
 
-            $procurement->update(['status' => 'processed']);
+            if (!$isLockedFinal) {
+                $procurement->update(['status' => 'processed']);
+            }
         });
 
-        return back()->with('success', 'Winning vendor selected: ' . $vendor->vendor_name . '. PR is now in Tahap 2.');
+        return back()->with('success', 'Winning vendor selected: ' . $vendor->vendor_name . '.');
     }
 
     public function destroy(Request $request, $firstParam, $secondParam = null)

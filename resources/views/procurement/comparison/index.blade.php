@@ -13,12 +13,10 @@
     $statusPR1 = $procurement->status;
     $statusPR2 = $procurement->finalComparison?->status;
 
-    $isPendingFinalReview = $statusPR2 === 'pending_review_final';
-    $isPendingFinalSign   = $statusPR2 === 'pending_final_sign';
-    $isFinalApproved      = in_array($statusPR2, ['final_approved', 'received', 'completed'], true);
-    $isRevision           = in_array($statusPR2, ['revision'], true) || in_array($statusPR1, ['revision'], true);
-    $isRejected           = in_array($statusPR2, ['rejected'], true) || in_array($statusPR1, ['rejected'], true);
-    $isProcessed          = $statusPR1 === 'processed';
+    $isFinalApproved = in_array($statusPR2, ['final_approved', 'received', 'completed'], true);
+    $isRevision      = in_array($statusPR2, ['revision'], true) || in_array($statusPR1, ['revision'], true);
+    $isRejected      = in_array($statusPR2, ['rejected'], true) || in_array($statusPR1, ['rejected'], true);
+    $isProcessed     = $statusPR1 === 'processed';
 
     $isAllFinalSignaturesApproved = (bool) $procurement->is_final_ops_approved
         && (bool) $procurement->is_final_fem_approved
@@ -29,23 +27,20 @@
 
     $canShowInputForms = in_array($statusPR1, [
         'approved', 'ready_to_print', 'ready_for_vendor',
-        'revision', 'processed', 'pending_review_final', 'pending_final_sign',
+        'revision', 'processed',
     ], true) && !$isFinalApproved && !$isRejected;
-    $isAdmin = auth()->user()?->hasAnyRole(['Super Admin', 'Admin']) ?? false;
 
-    $rawPrSuffix = preg_replace('/^[0-9]+\/PR\//', '', trim((string) $procurement->no));
-    $cleanPrSuffix = preg_replace('/(?:-(?:I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)-\d{4})+$/i', '', (string) $rawPrSuffix);
-    $cleanPrSuffix = trim((string) $cleanPrSuffix, " -\t\n\r\0\x0B") ?: 'OPS/PICT';
-    $defaultReviewSuffix = $cleanPrSuffix . '-' . (function ($m) {
-        $map = [1 => 'I', 2 => 'II', 3 => 'III', 4 => 'IV', 5 => 'V', 6 => 'VI', 7 => 'VII', 8 => 'VIII', 9 => 'IX', 10 => 'X', 11 => 'XI', 12 => 'XII'];
-        return $map[$m] ?? 'XII';
-    })((int) date('n')) . '-' . date('Y');
+    $isAdmin = auth()->user()?->hasAnyRole(['Super Admin', 'Admin']) ?? false;
 
     $existingFinalNumber = (string) ($procurement->finalComparison?->final_number ?? '');
     $isDraftFinalNumber  = str_starts_with(strtoupper($existingFinalNumber), 'DRAFT-');
-    $existingFinalPrefix = (!$isDraftFinalNumber && preg_match('/^(\d{1,2})/', $existingFinalNumber, $mPrefix))
-        ? str_pad($mPrefix[1], 2, '0', STR_PAD_LEFT)
-        : '';
+    $hasFixedFinalNumber = $existingFinalNumber !== '' && !$isDraftFinalNumber;
+
+    $canProcessPoFromComparison = $isAdmin
+        && !$isFinalApproved
+        && !$isRejected
+        && $hasFixedFinalNumber
+        && (bool) $procurement->winnerVendor;
 
     $invoiceAttachments = $attachmentsCollection->filter(fn ($a) => ($a->attachment_type ?? 'invoice') === 'invoice');
     $productAttachments = $attachmentsCollection->filter(fn ($a) => ($a->attachment_type ?? 'invoice') === 'product');
@@ -96,7 +91,6 @@
 
     /* ═══════════════════════════════════════════════════════════════
     CHECKLIST TRACKING BARANG PR AWAL PER VENDOR
-    (Shopee & Monotaro otomatis tercentang saat terdeteksi; vendor lain opsional)
     ═══════════════════════════════════════════════════════════════ */
     $prItemsList = ($procurement->items && $procurement->items->count() > 0)
         ? $procurement->items
@@ -114,11 +108,6 @@
         ]]);
 
     $comparedEntries = [];
-    $vendorTabs = [
-        'shopee'   => ['key' => 'shopee',   'label' => 'Shopee',   'required' => true],
-        'monotaro' => ['key' => 'monotaro', 'label' => 'Monotaro', 'required' => true],
-    ];
-
     foreach ($vendorsCollection as $v) {
         $vLabel = $v->vendor_name . ($v->marketplace ? " ({$v->marketplace})" : '');
         $rawVendorKey = mb_strtolower(trim(($v->marketplace ?? '') . ' ' . ($v->vendor_name ?? '')));
@@ -129,11 +118,6 @@
             $vendorKey = 'monotaro';
         } else {
             $vendorKey = 'other:' . md5($vLabel);
-            $vendorTabs[$vendorKey] = [
-                'key'      => $vendorKey,
-                'label'    => $vLabel,
-                'required' => false,
-            ];
         }
 
         foreach (($v->items ?? collect()) as $vi) {
@@ -226,7 +210,7 @@
 @endphp
 
 @section('content')
-<div class="max-w-6xl mx-auto space-y-6 pb-12" x-data="{ open: {{ $hasVendors ? 'false' : 'true' }} }">
+<div class="max-w-6xl mx-auto space-y-6 pb-12">
 
     {{-- ═══ HEADER ═══ --}}
     <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
@@ -721,7 +705,6 @@
                     @forelse($vendorsCollection as $vendor)
                         @php
                             $isSelected = (bool) $vendor->is_winner;
-                            $candidateGroups = $parseVendorCandidateGroups($vendor);
                         @endphp
                         <tr class="{{ $isSelected ? 'bg-teal-50/50 dark:bg-teal-900/20' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50' }}">
                             <td class="px-4 py-4 font-semibold text-gray-900 dark:text-white">
@@ -845,14 +828,12 @@
                     <div class="text-sm font-semibold text-gray-900 dark:text-white">
                         @if($isFinalApproved)
                             Final PR Validated
-                        @elseif($isPendingFinalSign)
-                            Waiting for Final Signature
-                        @elseif($isPendingFinalReview)
-                            Waiting for Format Review
                         @elseif($isRevision)
                             Final PR Needs Revision
                         @elseif($isRejected)
                             Final PR Rejected
+                        @elseif($canProcessPoFromComparison)
+                            Final PR Ready — Proceed to PO / Belanja
                         @elseif($procurement->winnerVendor)
                             Vendor Selected — Ready for Final PR
                         @else
@@ -862,14 +843,12 @@
                     <div class="text-xs text-gray-600 dark:text-gray-400">
                         @if($isFinalApproved)
                             You can now proceed to the PO/Cash Advance/Reimbursement process.
-                        @elseif($isPendingFinalSign)
-                            Please print the PDF, get the Manager's wet signature, then click Validate.
-                        @elseif($isPendingFinalReview)
-                            Input atau sesuaikan nomor Final PR lalu review format, kemudian klik Approve Format.
                         @elseif($isRevision)
                             Perbaiki data vendor atau Final PR sesuai catatan revisi, lalu lanjutkan ke Final PR.
                         @elseif($isRejected)
                             Dokumen Final PR telah ditolak.
+                        @elseif($canProcessPoFromComparison)
+                            Nomor Final PR sudah terisi dan vendor pemenang terpilih. Lanjutkan ke PO / Belanja.
                         @else
                             Please continue to create the Final PR Form.
                         @endif
@@ -877,7 +856,7 @@
                 </div>
 
                 <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 w-full lg:w-auto justify-end">
-                    @if($isAdmin && !$isAllFinalSignaturesApproved && ($isPendingFinalSign || $isFinalApproved))
+                    @if($isAdmin && !$isAllFinalSignaturesApproved && $isFinalApproved)
                         <button type="button"
                                 data-confirm-url="{{ route('procurement.approve-all-final-signatures', $procurement) }}"
                                 data-modal-title="Approve Final (6 TTD)"
@@ -893,74 +872,7 @@
                         </button>
                     @endif
 
-                    @if($isPendingFinalReview)
-                        @if($isAdmin)
-                            <form id="reviewFinalNumberForm" action="{{ route('procurement.comparisons.update-final-number', $procurement) }}" method="POST" class="flex flex-wrap items-center gap-2">
-                                @csrf
-                                @method('PATCH')
-                                <div class="flex items-center rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 overflow-hidden focus-within:ring-2 focus-within:ring-teal-500">
-                                    <input type="text"
-                                        id="reviewNoPrefixInput"
-                                        name="no_prefix"
-                                        value="{{ old('no_prefix', $existingFinalPrefix) }}"
-                                        maxlength="2"
-                                        required
-                                        placeholder="01"
-                                        oninput="this.value = this.value.replace(/\D/g, '').slice(0, 2)"
-                                        class="w-14 text-center border-none bg-transparent text-sm px-2 py-2 font-mono font-semibold text-gray-900 dark:text-white focus:ring-0 focus:outline-none">
-                                    <span class="text-xs sm:text-sm font-mono text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800 px-3 py-2 border-l border-gray-200 dark:border-gray-700">
-                                        /PR/{{ $defaultReviewSuffix }}
-                                    </span>
-                                </div>
-                                <input type="hidden" name="no_suffix" value="{{ $defaultReviewSuffix }}">
-                                <button type="submit" class="rounded-lg bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-700 shadow-sm whitespace-nowrap transition">
-                                    Simpan Nomor
-                                </button>
-                            </form>
-
-                            <a href="{{ route('procurement.print.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                                Print Draft
-                            </a>
-                            <a href="{{ route('procurement.pdf.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30 transition">
-                                PDF Draft
-                            </a>
-
-                            <button type="button"
-                                    data-confirm-url="{{ route('procurement.approve-final-format', $procurement) }}"
-                                    data-modal-title="Approve Final PR Format"
-                                    data-modal-message="Are you sure the Final PR format and number are correct?"
-                                    data-modal-btn="Approve Format"
-                                    data-modal-theme="emerald"
-                                    onclick="handleApproveFormatClick(this.dataset)"
-                                    class="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 shadow-sm transition">
-                                Approve Format
-                            </button>
-                        @else
-                            <div class="flex items-center gap-2 text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 px-3 py-2 rounded-lg text-xs font-medium border border-amber-200 dark:border-amber-800/50">
-                                Waiting for Admin to input number &amp; review format.
-                            </div>
-                        @endif
-                    @elseif($isPendingFinalSign)
-                        <a href="{{ route('procurement.print.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                            Print PR Final
-                        </a>
-                        <a href="{{ route('procurement.pdf.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30 transition">
-                            PDF PR Final
-                        </a>
-
-                        @if($isAdmin)
-                            <button type="button"
-                                    data-confirm-url="{{ route('procurement.validate-final-signature', $procurement) }}"
-                                    data-modal-title="Validate Final Signature"
-                                    data-modal-message="Is the Manager signature affixed and are you sure you want to validate?"
-                                    data-modal-btn="Validate Signature"
-                                    data-modal-theme="indigo"
-                                    onclick="openComparisonConfirmModal(this.dataset)"
-                                    class="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 shadow-sm">
-                                Validate Final Signature
-                            </button>
-                        @endif
-                    @elseif($isFinalApproved)
+                    @if($isFinalApproved)
                         @if($isAdmin)
                             @if($procurement->procurement_method === 'cash_advance')
                                 <a href="{{ route('cash-advances.create', ['procurement_request_id' => $procurement->id]) }}" class="rounded-lg bg-purple-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-purple-700 shadow-sm">
@@ -987,6 +899,16 @@
 
                         <a href="{{ route('procurement.pdf.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30 transition">
                             View Final PR PDF
+                        </a>
+                    @elseif($canProcessPoFromComparison)
+                        <a href="{{ route('procurement.purchases.create', $procurement) }}"
+                           class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 shadow-sm transition">
+                            Proses PO / Belanja
+                        </a>
+
+                        <a href="{{ route('procurement.comparisons.final-pr.create', $procurement) }}"
+                           class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-gray-800 px-4 py-2.5 text-sm font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition">
+                            Edit Final PR
                         </a>
                     @elseif(!$isRejected)
                         <a href="{{ route('procurement.comparisons.final-pr.create', $procurement) }}"
@@ -1131,57 +1053,6 @@
     }
 
     let vendorIndex = {{ count($initialVendors ?? []) }};
-    let savedFinalPrefixState = @json($existingFinalPrefix);
-
-    async function handleApproveFormatClick(dataset) {
-        const prefixInput = document.getElementById('reviewNoPrefixInput');
-        const updateForm  = document.getElementById('reviewFinalNumberForm');
-
-        if (prefixInput && updateForm) {
-            const cleanPrefix = (prefixInput.value || '').replace(/\D/g, '').slice(0, 2);
-            if (!cleanPrefix) {
-                alert('Silakan isi nomor urut Final PR terlebih dahulu sebelum Approve Format.');
-                prefixInput.focus();
-                return;
-            }
-
-            const padded = cleanPrefix.padStart(2, '0');
-            if (padded !== savedFinalPrefixState) {
-                const formData = new FormData(updateForm);
-                formData.set('no_prefix', padded);
-
-                try {
-                    const resp = await fetch(updateForm.action, {
-                        method: 'POST',
-                        headers: {
-                            'X-Requested-With': 'XMLHttpRequest',
-                            'Accept': 'application/json, text/html'
-                        },
-                        body: formData
-                    });
-
-                    if (!resp.ok) {
-                        let errMsg = 'Gagal menyimpan nomor Final PR. Periksa kembali nomor urut.';
-                        try {
-                            const data = await resp.json();
-                            if (data?.message) errMsg = data.message;
-                        } catch (_) {}
-                        alert(errMsg);
-                        prefixInput.focus();
-                        return;
-                    }
-
-                    prefixInput.value = padded;
-                    savedFinalPrefixState = padded;
-                } catch (e) {
-                    alert('Terjadi gangguan jaringan saat menyimpan nomor Final PR.');
-                    return;
-                }
-            }
-        }
-
-        openComparisonConfirmModal(dataset);
-    }
 
     function openComparisonConfirmModal(dataset) {
         const modal = document.getElementById('comparisonConfirmModal');
