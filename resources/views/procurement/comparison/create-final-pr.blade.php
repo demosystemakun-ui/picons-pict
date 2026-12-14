@@ -73,7 +73,7 @@
 
     $existingFinal = $procurement->finalComparison;
 
-    // 1. Ambil Master Signature langsung dari Signer
+    // 1. Ambil Master Signature langsung dari Signer (dinamis, tanpa batas slot baku)
     $rawMaster = $masterSignatures ?? $signers ?? $signatures ?? null;
     if (is_null($rawMaster)) {
         foreach ([
@@ -116,64 +116,49 @@
         };
     };
 
-    $mapPositionSlot = function (string $pos): array {
-        $p = strtolower(trim($pos));
-        return match (true) {
-            str_contains($p, 'operational') || str_contains($p, 'ops') => ['group' => 'top', 'order' => 1, 'label' => 'Ops. MGR'],
-            str_contains($p, 'fem')                                    => ['group' => 'top', 'order' => 2, 'label' => 'FEM. MGR'],
-            str_contains($p, 'coo')                                    => ['group' => 'top', 'order' => 3, 'label' => 'COO'],
-            str_contains($p, 'accounting')                             => ['group' => 'bottom', 'order' => 1, 'label' => 'Accounting MGR'],
-            str_contains($p, 'cfo')                                    => ['group' => 'bottom', 'order' => 2, 'label' => 'CFO'],
-            str_contains($p, 'ceo') || str_contains($p, 'president director') => ['group' => 'bottom', 'order' => 3, 'label' => 'CEO'],
-            default                                                    => ['group' => 'other', 'order' => 99, 'label' => $pos ?: 'Signer'],
-        };
-    };
-
-    $masterSignatureList = collect($rawMaster ?? [])->map(function ($row, $idx) use ($mapPositionToField, $mapPositionSlot) {
+    $masterSignatureList = collect($rawMaster ?? [])->map(function ($row, $idx) use ($mapPositionToField) {
         if (is_object($row)) {
-            $id       = $row->id ?? ($idx + 1);
-            $name     = trim((string) ($row->name ?? $row->nama ?? $row->signer_name ?? ''));
-            $position = trim((string) ($row->position ?? $row->jabatan ?? $row->role ?? $row->title ?? ''));
-            $formPos  = trim((string) ($row->form_position ?? $row->posisi_form ?? $row->section ?? ''));
-            $active   = $row->is_active ?? $row->aktif ?? true;
+            $id        = $row->id ?? ($idx + 1);
+            $name      = trim((string) ($row->name ?? $row->nama ?? $row->signer_name ?? ''));
+            $position  = trim((string) ($row->position ?? $row->jabatan ?? $row->role ?? $row->title ?? ''));
+            $formPos   = trim((string) ($row->form_position ?? $row->posisi_form ?? $row->section ?? ''));
+            $sortOrder = (int) ($row->sort_order ?? $row->order ?? ($idx + 1));
+            $active    = $row->is_active ?? $row->aktif ?? true;
         } elseif (is_array($row)) {
-            $id       = $row['id'] ?? ($idx + 1);
-            $name     = trim((string) ($row['name'] ?? $row['nama'] ?? $row['signer_name'] ?? ''));
-            $position = trim((string) ($row['position'] ?? $row['jabatan'] ?? $row['role'] ?? $row['title'] ?? ''));
-            $formPos  = trim((string) ($row['form_position'] ?? $row['posisi_form'] ?? $row['section'] ?? ''));
-            $active   = $row['is_active'] ?? $row['aktif'] ?? true;
+            $id        = $row['id'] ?? ($idx + 1);
+            $name      = trim((string) ($row['name'] ?? $row['nama'] ?? $row['signer_name'] ?? ''));
+            $position  = trim((string) ($row['position'] ?? $row['jabatan'] ?? $row['role'] ?? $row['title'] ?? ''));
+            $formPos   = trim((string) ($row['form_position'] ?? $row['posisi_form'] ?? $row['section'] ?? ''));
+            $sortOrder = (int) ($row['sort_order'] ?? $row['order'] ?? ($idx + 1));
+            $active    = $row['is_active'] ?? $row['aktif'] ?? true;
         } else {
-            $id       = $idx + 1;
-            $name     = trim((string) $row);
-            $position = '';
-            $formPos  = '';
-            $active   = true;
+            $id        = $idx + 1;
+            $name      = trim((string) $row);
+            $position  = '';
+            $formPos   = '';
+            $sortOrder = $idx + 1;
+            $active    = true;
         }
 
         if (!$active || ($name === '' && $position === '')) {
             return null;
         }
 
-        $slot = $mapPositionSlot($position);
-        $key = 'sig_' . $id;
         return [
             'id'         => $id,
-            'key'        => $key,
+            'key'        => 'sig_' . $id,
             'name'       => $name,
             'position'   => $position,
-            'slot_label' => $slot['label'],
-            'slot_group' => $slot['group'],
-            'slot_order' => $slot['order'],
             'form_pos'   => $formPos,
+            'sort_order' => $sortOrder,
             'name_field' => $mapPositionToField($position),
         ];
     })->filter()->sortBy([
-        ['slot_group', 'asc'],
-        ['slot_order', 'asc'],
+        ['sort_order', 'asc'],
         ['name', 'asc'],
     ])->values();
 
-    // 2. Pulihkan pilihan signer dari JSON tersimpan (prioritas utama), lalu fallback ke kolom standar
+    // 2. Pulihkan semua signer yang dicentang tanpa membatasi ke slot baku
     $oldEnabledKeys = old('enabled_signers');
     if (is_array($oldEnabledKeys)) {
         $enabledSignerKeys = $oldEnabledKeys;
@@ -195,25 +180,52 @@
 
         $savedKeys = collect($savedCustomSigs)->map(function ($s) {
             $s = is_array($s) ? $s : (array) $s;
+            if (isset($s['enabled']) && !$s['enabled']) return '';
             return (string) ($s['key'] ?? (isset($s['id']) ? 'sig_' . $s['id'] : ''));
+        })->filter()->values()->all();
+
+        $savedPairs = collect($savedCustomSigs)->map(function ($s) {
+            $s = is_array($s) ? $s : (array) $s;
+            if (isset($s['enabled']) && !$s['enabled']) return '';
+            $n = strtolower(trim((string) ($s['name'] ?? '')));
+            $r = strtolower(trim((string) ($s['role'] ?? $s['position'] ?? '')));
+            return $n !== '' ? ($n . '|' . $r) : '';
         })->filter()->values()->all();
 
         $savedNames = collect($savedCustomSigs)->map(function ($s) {
             $s = is_array($s) ? $s : (array) $s;
+            if (isset($s['enabled']) && !$s['enabled']) return '';
             return strtolower(trim((string) ($s['name'] ?? '')));
         })->filter()->values()->all();
 
         if (!empty($savedKeys) || !empty($savedNames)) {
-            $enabledSignerKeys = $masterSignatureList->filter(function ($item) use ($savedKeys, $savedNames) {
+            $enabledSignerKeys = $masterSignatureList->filter(function ($item) use ($savedKeys, $savedPairs, $savedNames) {
+                $pair = strtolower(trim($item['name']) . '|' . trim($item['position']));
                 return in_array($item['key'], $savedKeys, true)
+                    || in_array($pair, $savedPairs, true)
                     || in_array(strtolower(trim($item['name'])), $savedNames, true);
             })->pluck('key')->values()->all();
         } else {
-            $enabledSignerKeys = $masterSignatureList->filter(function ($item) use ($existingFinal, $procurement) {
+            // Fallback jika data lama hanya tersimpan di kolom standar (termasuk alias ops_manager_name & fem_manager_name)
+            $fieldAliases = [
+                'ops_mgr_name'        => ['ops_mgr_name', 'ops_manager_name'],
+                'fem_mgr_name'        => ['fem_mgr_name', 'fem_manager_name'],
+                'coo_name'            => ['coo_name'],
+                'accounting_mgr_name' => ['accounting_mgr_name'],
+                'cfo_name'            => ['cfo_name'],
+                'ceo_name'            => ['ceo_name'],
+            ];
+
+            $enabledSignerKeys = $masterSignatureList->filter(function ($item) use ($existingFinal, $procurement, $fieldAliases) {
                 $field = $item['name_field'];
                 if (!$field) return false;
-                $savedName = trim((string) ($existingFinal?->{$field} ?? $procurement->{$field} ?? ''));
-                return $savedName !== '' && strcasecmp($savedName, $item['name']) === 0;
+                foreach ($fieldAliases[$field] ?? [$field] as $col) {
+                    $savedName = trim((string) ($existingFinal?->{$col} ?? $procurement->{$col} ?? ''));
+                    if ($savedName !== '' && strcasecmp($savedName, $item['name']) === 0) {
+                        return true;
+                    }
+                }
+                return false;
             })->pluck('key')->values()->all();
         }
     }
@@ -884,7 +896,7 @@
                               class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500">{{ old('reason_choose_vendor', $existingFinal?->reason_choose_vendor ?? '') }}</textarea>
                 </div>
 
-                {{-- DROPDOWN MASTER DATA SIGNATURE --}}
+                {{-- DROPDOWN MASTER DATA SIGNATURE (CUSTOM DINAMIS) --}}
                 <div class="pt-3 border-t border-gray-100 dark:border-gray-700 space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -892,7 +904,7 @@
                                 Penandatangan (Master Data Signature)
                             </h3>
                             <p class="text-[11px] text-gray-500 dark:text-gray-400">
-                                Urutan otomatis: Atas (Ops. MGR → FEM. MGR → COO) · Bawah (Accounting MGR → CFO → CEO).
+                                Pilih penandatangan mana saja yang diperlukan (custom sesuai kebutuhan dokumen).
                             </p>
                         </div>
 
@@ -944,9 +956,11 @@
                                                     @endif
                                                 </div>
                                             </div>
-                                            <span class="shrink-0 rounded bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:text-gray-300">
-                                                {{ $sig['slot_group'] === 'top' ? 'Atas #' . $sig['slot_order'] : ($sig['slot_group'] === 'bottom' ? 'Bawah #' . $sig['slot_order'] : ($sig['form_pos'] ?: 'Lainnya')) }}
-                                            </span>
+                                            @if($sig['form_pos'] !== '')
+                                                <span class="shrink-0 rounded bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:text-gray-300">
+                                                    {{ $sig['form_pos'] }}
+                                                </span>
+                                            @endif
                                         </label>
                                     @empty
                                         <div class="px-3 py-4 text-xs text-center text-gray-400">
@@ -1414,11 +1428,11 @@
                             </tr>
                         </table>
 
-                        {{-- 3 ATAS (Ops. MGR -> FEM. MGR -> COO) --}}
+                        {{-- DECISION BY OPERATION GROUP + KOLOM KANAN (1..3 SIGNER PERTAMA) --}}
                         <div class="pr-decision-wrap">
                             <table style="width: 100%; border-collapse: collapse; border: none;">
                                 <tr>
-                                    <td style="width: 74%; vertical-align: top; padding: 0 8px 0 0; border: none;">
+                                    <td id="printDecisionMainCol" style="width: 74%; vertical-align: top; padding: 0 8px 0 0; border: none;">
                                         <table class="pr-decision-table">
                                             <tr>
                                                 <th colspan="2" style="text-align: center; font-weight: bold;">Decision by Operation group</th>
@@ -1444,7 +1458,7 @@
                                             </tr>
                                         </table>
                                     </td>
-                                    <td style="width: 26%; vertical-align: top; padding: 0; border: none;">
+                                    <td id="printTopSignersWrap" style="width: 26%; vertical-align: top; padding: 0; border: none;">
                                         <table class="pr-decision-table" id="printTopSignersTable">
                                             <tr>
                                                 <th style="text-align: center; font-weight: bold;">Approved by</th>
@@ -1477,15 +1491,8 @@
                             </table>
                         </div>
 
-                        {{-- 3 BAWAH (Accounting MGR -> CFO -> CEO) --}}
-                        <table class="pr-sign-table" style="table-layout: fixed; width: 100%; margin-top: 12px;">
-                            <tr id="printBottomSignersRow"></tr>
-                        </table>
-
-                        {{-- SIGNER TAMBAHAN (jika dipilih selain 6 slot utama) --}}
-                        <table class="pr-sign-table hidden" id="printOtherSignersTable" style="table-layout: fixed; width: 100%; margin-top: 10px;">
-                            <tr id="printOtherSignersRow"></tr>
-                        </table>
+                        {{-- KOTAK TANDA TANGAN BAWAH (SIGNER KE-4 DST, DINAMIS) --}}
+                        <div id="printBottomSignersContainer"></div>
                     </div>
                 </div>
 
@@ -1574,18 +1581,6 @@
 <script>
     const MASTER_SIGNERS = @json($masterSignatureList);
 
-    const TOP_SLOTS = [
-        { order: 1, key: 'ops',        label: 'Ops. MGR' },
-        { order: 2, key: 'fem',        label: 'FEM. MGR' },
-        { order: 3, key: 'coo',        label: 'COO' },
-    ];
-
-    const BOTTOM_SLOTS = [
-        { order: 1, key: 'accounting', label: 'Accounting MGR' },
-        { order: 2, key: 'cfo',        label: 'CFO' },
-        { order: 3, key: 'ceo',        label: 'CEO' },
-    ];
-
     function escapeHtml(str) {
         return String(str ?? '')
             .replace(/&/g, '&amp;')
@@ -1619,12 +1614,8 @@
         return MASTER_SIGNERS
             .filter(s => checkedKeys.includes(s.key))
             .sort((a, b) => {
-                const gRank = { top: 1, bottom: 2, other: 3 };
-                const ga = gRank[a.slot_group] ?? 9;
-                const gb = gRank[b.slot_group] ?? 9;
-                if (ga !== gb) return ga - gb;
-                if ((a.slot_order ?? 99) !== (b.slot_order ?? 99)) {
-                    return (a.slot_order ?? 99) - (b.slot_order ?? 99);
+                if ((a.sort_order ?? 999) !== (b.sort_order ?? 999)) {
+                    return (a.sort_order ?? 999) - (b.sort_order ?? 999);
                 }
                 return String(a.name || '').localeCompare(String(b.name || ''));
             });
@@ -1699,22 +1690,31 @@
 
         const hiddenWrap = document.getElementById('standardSignerHiddenInputs');
         if (hiddenWrap) {
+            const aliasMap = {
+                ops_mgr_name: ['ops_mgr_name', 'ops_manager_name'],
+                fem_mgr_name: ['fem_mgr_name', 'fem_manager_name'],
+            };
+
             hiddenWrap.innerHTML = selected
                 .filter(s => s.name_field)
-                .map(s => `<input type="hidden" name="${escapeHtml(s.name_field)}" value="${escapeHtml(s.name)}">`)
+                .flatMap(s => {
+                    const fields = aliasMap[s.name_field] || [s.name_field];
+                    return fields.map(f => `<input type="hidden" name="${escapeHtml(f)}" value="${escapeHtml(s.name)}">`);
+                })
                 .join('');
         }
 
         const jsonInput = document.getElementById('customSignaturesJsonInput');
         if (jsonInput) {
-            jsonInput.value = JSON.stringify(selected.map(s => ({
+            jsonInput.value = JSON.stringify(selected.map((s, idx) => ({
                 id: s.id,
                 key: s.key,
-                role: s.position || s.slot_label,
-                slot_group: s.slot_group,
-                slot_order: s.slot_order,
+                role: s.position || 'Signer',
+                position: s.position || 'Signer',
                 name: s.name,
-                form_position: s.form_pos,
+                sort_order: s.sort_order ?? (idx + 1),
+                form_position: s.form_pos || '',
+                enabled: true,
             })));
         }
     }
@@ -1861,64 +1861,65 @@
         if (chkBudget) chkBudget.innerHTML = budgetVal === 'Budgeted' ? '&#9745;' : '&#9744;';
         if (chkNonBudget) chkNonBudget.innerHTML = budgetVal === 'Non Budgeted' ? '&#9745;' : '&#9744;';
 
+        // Semua signer tercentang ditampilkan dinamis tanpa terpaku pada 6 slot baku
         const selected = getOrderedSelectedSigners();
+        const topSigners = selected.slice(0, 3);
+        const bottomSigners = selected.slice(3);
 
-        const topCol = document.getElementById('printTopSignersCol');
-        if (topCol) {
-            topCol.innerHTML = TOP_SLOTS.map(slot => {
-                const found = selected.find(s => s.slot_group === 'top' && s.slot_order === slot.order);
-                return `
+        const mainCol = document.getElementById('printDecisionMainCol');
+        const topWrap = document.getElementById('printTopSignersWrap');
+        const topCol  = document.getElementById('printTopSignersCol');
+
+        if (topCol && topWrap && mainCol) {
+            if (topSigners.length > 0) {
+                mainCol.style.width = '74%';
+                mainCol.style.paddingRight = '8px';
+                topWrap.classList.remove('hidden');
+
+                topCol.innerHTML = topSigners.map(s => `
                     <tr>
                         <td style="height: 44px; text-align: center; vertical-align: top; padding-top: 4px; font-size: 9.5px;">
-                            ${found ? escapeHtml(found.name) : '&nbsp;'}
+                            ${escapeHtml(s.name)}
                         </td>
                     </tr>
                     <tr>
                         <td style="text-align: center; font-size: 9.5px; padding: 2px 4px;">
-                            ${escapeHtml(slot.label)}
+                            ${escapeHtml(s.position || 'Signer')}
                         </td>
                     </tr>
-                `;
-            }).join('');
-        }
-
-        const bottomRow = document.getElementById('printBottomSignersRow');
-        if (bottomRow) {
-            bottomRow.innerHTML = BOTTOM_SLOTS.map(slot => {
-                const found = selected.find(s => s.slot_group === 'bottom' && s.slot_order === slot.order);
-                return `
-                    <td style="width: 33.333%; padding: 0 8px;">
-                        <div class="pr-sig-box">
-                            <div class="pr-sig-space">
-                                <div>${found ? escapeHtml(found.name) : '&nbsp;'}</div>
-                            </div>
-                            <div class="pr-sig-label">${escapeHtml(slot.label)}</div>
-                        </div>
-                    </td>
-                `;
-            }).join('');
-        }
-
-        const otherSigners = selected.filter(s => s.slot_group === 'other');
-        const otherTable = document.getElementById('printOtherSignersTable');
-        const otherRow = document.getElementById('printOtherSignersRow');
-        if (otherTable && otherRow) {
-            if (otherSigners.length > 0) {
-                const widthPct = (100 / otherSigners.length).toFixed(3);
-                otherRow.innerHTML = otherSigners.map(s => `
-                    <td style="width: ${widthPct}%; padding: 0 8px;">
-                        <div class="pr-sig-box">
-                            <div class="pr-sig-space">
-                                <div>${escapeHtml(s.name)}</div>
-                            </div>
-                            <div class="pr-sig-label">${escapeHtml(s.position || s.slot_label)}</div>
-                        </div>
-                    </td>
                 `).join('');
-                otherTable.classList.remove('hidden');
             } else {
-                otherRow.innerHTML = '';
-                otherTable.classList.add('hidden');
+                mainCol.style.width = '100%';
+                mainCol.style.paddingRight = '0';
+                topCol.innerHTML = '';
+                topWrap.classList.add('hidden');
+            }
+        }
+
+        const bottomContainer = document.getElementById('printBottomSignersContainer');
+        if (bottomContainer) {
+            if (bottomSigners.length > 0) {
+                const chunks = [];
+                for (let i = 0; i < bottomSigners.length; i += 3) {
+                    chunks.push(bottomSigners.slice(i, i + 3));
+                }
+
+                bottomContainer.innerHTML = chunks.map(chunk => {
+                    const widthPct = (100 / chunk.length).toFixed(3);
+                    const cells = chunk.map(s => `
+                        <td style="width: ${widthPct}%; padding: 0 8px;">
+                            <div class="pr-sig-box">
+                                <div class="pr-sig-space">
+                                    <div>${escapeHtml(s.name)}</div>
+                                </div>
+                                <div class="pr-sig-label">${escapeHtml(s.position || 'Signer')}</div>
+                            </div>
+                        </td>
+                    `).join('');
+                    return `<table class="pr-sign-table" style="table-layout: fixed; width: 100%; margin-top: 12px;"><tr>${cells}</tr></table>`;
+                }).join('');
+            } else {
+                bottomContainer.innerHTML = '';
             }
         }
     }
