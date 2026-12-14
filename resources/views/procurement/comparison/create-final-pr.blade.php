@@ -73,7 +73,7 @@
 
     $existingFinal = $procurement->finalComparison;
 
-    // 1. Ambil Master Signature langsung dari Signer (dinamis, tanpa batas slot baku)
+    // 1. Ambil Master Signature langsung dari Signer
     $rawMaster = $masterSignatures ?? $signers ?? $signatures ?? null;
     if (is_null($rawMaster)) {
         foreach ([
@@ -158,7 +158,7 @@
         ['name', 'asc'],
     ])->values();
 
-    // 2. Pulihkan semua signer yang dicentang tanpa membatasi ke slot baku
+    // 2. Pulihkan signer yang dicentang (jangan otomatis ambil dari PR 1 jika Final PR baru)
     $oldEnabledKeys = old('enabled_signers');
     if (is_array($oldEnabledKeys)) {
         $enabledSignerKeys = $oldEnabledKeys;
@@ -205,8 +205,7 @@
                     || in_array($pair, $savedPairs, true)
                     || in_array(strtolower(trim($item['name'])), $savedNames, true);
             })->pluck('key')->values()->all();
-        } else {
-            // Fallback jika data lama hanya tersimpan di kolom standar (termasuk alias ops_manager_name & fem_manager_name)
+        } elseif ($existingFinal) {
             $fieldAliases = [
                 'ops_mgr_name'        => ['ops_mgr_name', 'ops_manager_name'],
                 'fem_mgr_name'        => ['fem_mgr_name', 'fem_manager_name'],
@@ -216,17 +215,19 @@
                 'ceo_name'            => ['ceo_name'],
             ];
 
-            $enabledSignerKeys = $masterSignatureList->filter(function ($item) use ($existingFinal, $procurement, $fieldAliases) {
+            $enabledSignerKeys = $masterSignatureList->filter(function ($item) use ($existingFinal, $fieldAliases) {
                 $field = $item['name_field'];
                 if (!$field) return false;
                 foreach ($fieldAliases[$field] ?? [$field] as $col) {
-                    $savedName = trim((string) ($existingFinal?->{$col} ?? $procurement->{$col} ?? ''));
+                    $savedName = trim((string) ($existingFinal->{$col} ?? ''));
                     if ($savedName !== '' && strcasecmp($savedName, $item['name']) === 0) {
                         return true;
                     }
                 }
                 return false;
             })->pluck('key')->values()->all();
+        } else {
+            $enabledSignerKeys = [];
         }
     }
 
@@ -474,7 +475,7 @@
     .pr-sign-table td { border: none !important; vertical-align: top; padding: 0; }
     .pr-sig-box { border: 1px solid #000; background-color: #fff; }
     .pr-sig-space { height: 54px; text-align: center; vertical-align: top; font-size: 9.5px; padding-top: 5px; }
-    .pr-sig-label { border-top: 1px solid #000; text-align: center; font-size: 9.5px; padding: 4px 0; background-color: #fff; }
+    .pr-sig-label { border-top: 1px solid #000; text-align: center; font-size: 9.5px; font-weight: bold; padding: 4px 0; background-color: #fff; }
 
     .pr-decision-wrap { margin-top: 10px; width: 100%; }
     .pr-decision-table { width: 100%; table-layout: fixed; border-collapse: collapse; border: 1.5px solid #000; }
@@ -896,15 +897,15 @@
                               class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500">{{ old('reason_choose_vendor', $existingFinal?->reason_choose_vendor ?? '') }}</textarea>
                 </div>
 
-                {{-- DROPDOWN MASTER DATA SIGNATURE (CUSTOM DINAMIS) --}}
+                {{-- DROPDOWN MASTER DATA SIGNATURE (OPSIONAL, KOTAK DEFAULT TETAP TAMPIL) --}}
                 <div class="pt-3 border-t border-gray-100 dark:border-gray-700 space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <h3 class="text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wide">
-                                Penandatangan (Master Data Signature)
+                                Penandatangan (Opsional — Kotak Default Tetap Tampil)
                             </h3>
                             <p class="text-[11px] text-gray-500 dark:text-gray-400">
-                                Pilih penandatangan mana saja yang diperlukan (custom sesuai kebutuhan dokumen).
+                                Atas: Ops. MGR, COO, &amp; HRGA (bisa diganti PIC). Bawah: Accounting MGR, CFO, CEO. Nama boleh dikosongkan.
                             </p>
                         </div>
 
@@ -912,7 +913,7 @@
                             <button type="button"
                                     onclick="toggleMasterSignerPicker()"
                                     class="inline-flex items-center gap-2 rounded-lg border border-teal-500/60 bg-teal-50 dark:bg-teal-900/30 px-3.5 py-2 text-xs font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition">
-                                <span>Pilih Signer</span>
+                                <span>Pilih Nama Signer</span>
                                 <span id="selectedSignerCountBadge"
                                       class="inline-flex items-center justify-center rounded-full bg-teal-600 text-white text-[10px] font-bold px-1.5 py-0.5">
                                     {{ count($enabledSignerKeys) }}
@@ -932,7 +933,7 @@
                                            class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-3 py-1.5 text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
                                     <div class="flex items-center justify-between text-[11px]">
                                         <button type="button" onclick="setAllSigners(true)" class="text-teal-600 dark:text-teal-400 font-semibold hover:underline">Pilih Semua</button>
-                                        <button type="button" onclick="setAllSigners(false)" class="text-gray-500 hover:text-rose-600 font-medium hover:underline">Kosongkan</button>
+                                        <button type="button" onclick="setAllSigners(false)" class="text-gray-500 hover:text-rose-600 font-medium hover:underline">Kosongkan Nama</button>
                                     </div>
                                 </div>
 
@@ -1428,7 +1429,7 @@
                             </tr>
                         </table>
 
-                        {{-- DECISION BY OPERATION GROUP + KOLOM KANAN (1..3 SIGNER PERTAMA) --}}
+                        {{-- DECISION BY OPERATION GROUP + KOLOM KANAN (3 DEFAULT: Ops. MGR, COO, fleksibel HRGA/PIC) --}}
                         <div class="pr-decision-wrap">
                             <table style="width: 100%; border-collapse: collapse; border: none;">
                                 <tr>
@@ -1491,7 +1492,7 @@
                             </table>
                         </div>
 
-                        {{-- KOTAK TANDA TANGAN BAWAH (SIGNER KE-4 DST, DINAMIS) --}}
+                        {{-- KOTAK TANDA TANGAN BAWAH (3 DEFAULT SEJAJAR: Accounting MGR, CFO, CEO, NAMA OPSIONAL) --}}
                         <div id="printBottomSignersContainer"></div>
                     </div>
                 </div>
@@ -1685,7 +1686,7 @@
                         <button type="button" onclick="uncheckSigner('${escapeHtml(s.key)}')" class="ml-1 text-teal-500 hover:text-rose-600 font-bold">×</button>
                     </span>
                 `).join('')
-                : '<span class="text-xs text-gray-400 italic">Belum ada penandatangan dipilih.</span>';
+                : '<span class="text-xs text-gray-400 italic">Nama signer dikosongkan (kotak default tetap tampil).</span>';
         }
 
         const hiddenWrap = document.getElementById('standardSignerHiddenInputs');
@@ -1861,66 +1862,79 @@
         if (chkBudget) chkBudget.innerHTML = budgetVal === 'Budgeted' ? '&#9745;' : '&#9744;';
         if (chkNonBudget) chkNonBudget.innerHTML = budgetVal === 'Non Budgeted' ? '&#9745;' : '&#9744;';
 
-        // Semua signer tercentang ditampilkan dinamis tanpa terpaku pada 6 slot baku
         const selected = getOrderedSelectedSigners();
-        const topSigners = selected.slice(0, 3);
-        const bottomSigners = selected.slice(3);
+        const findByRole = (keywords) => selected.find(s => {
+            const r = String(s.position || '').toLowerCase();
+            return keywords.some(kw => r.includes(kw));
+        }) || null;
+
+        const opsSig = findByRole(['ops', 'operational']);
+        const cooSig = findByRole(['coo']);
+        let flexTopSig = findByRole(['hrga', 'hr', 'ga', 'pic']);
+        if (!flexTopSig) {
+            flexTopSig = selected.find(s => {
+                const r = String(s.position || '').toLowerCase();
+                if (r.includes('accounting') || r.includes('cfo') || r.includes('ceo') || r.includes('president')) {
+                    return false;
+                }
+                return s !== opsSig && s !== cooSig;
+            }) || null;
+        }
+
+        // 3 atas default: Ops. MGR, COO, & fleksibel HRGA / PIC (nama opsional / boleh kosong)
+        const topSigners = [
+            { role: 'Ops. MGR', name: opsSig?.name || '' },
+            { role: 'COO',      name: cooSig?.name || '' },
+            { role: (flexTopSig?.position || 'HRGA').trim() || 'HRGA', name: flexTopSig?.name || '' },
+        ];
+
+        const accSig = findByRole(['accounting']);
+        const cfoSig = findByRole(['cfo']);
+        const ceoSig = findByRole(['ceo', 'president']);
+
+        // 3 bawah default sejajar: Accounting MGR, CFO, CEO (nama opsional / boleh kosong)
+        const bottomSigners = [
+            { role: 'Accounting MGR', name: accSig?.name || '' },
+            { role: 'CFO',            name: cfoSig?.name || '' },
+            { role: 'CEO',            name: ceoSig?.name || '' },
+        ];
 
         const mainCol = document.getElementById('printDecisionMainCol');
         const topWrap = document.getElementById('printTopSignersWrap');
         const topCol  = document.getElementById('printTopSignersCol');
 
         if (topCol && topWrap && mainCol) {
-            if (topSigners.length > 0) {
-                mainCol.style.width = '74%';
-                mainCol.style.paddingRight = '8px';
-                topWrap.classList.remove('hidden');
+            mainCol.style.width = '74%';
+            mainCol.style.paddingRight = '8px';
+            topWrap.classList.remove('hidden');
 
-                topCol.innerHTML = topSigners.map(s => `
-                    <tr>
-                        <td style="height: 44px; text-align: center; vertical-align: top; padding-top: 4px; font-size: 9.5px;">
-                            ${escapeHtml(s.name)}
-                        </td>
-                    </tr>
-                    <tr>
-                        <td style="text-align: center; font-size: 9.5px; padding: 2px 4px;">
-                            ${escapeHtml(s.position || 'Signer')}
-                        </td>
-                    </tr>
-                `).join('');
-            } else {
-                mainCol.style.width = '100%';
-                mainCol.style.paddingRight = '0';
-                topCol.innerHTML = '';
-                topWrap.classList.add('hidden');
-            }
+            topCol.innerHTML = topSigners.map(s => `
+                <tr>
+                    <td style="height: 44px; text-align: center; vertical-align: top; padding-top: 4px; font-size: 9.5px;">
+                        ${s.name ? escapeHtml(s.name) : '&nbsp;'}
+                    </td>
+                </tr>
+                <tr>
+                    <td style="text-align: center; font-size: 9.5px; font-weight: bold; padding: 2px 4px;">
+                        ${escapeHtml(s.role)}
+                    </td>
+                </tr>
+            `).join('');
         }
 
         const bottomContainer = document.getElementById('printBottomSignersContainer');
         if (bottomContainer) {
-            if (bottomSigners.length > 0) {
-                const chunks = [];
-                for (let i = 0; i < bottomSigners.length; i += 3) {
-                    chunks.push(bottomSigners.slice(i, i + 3));
-                }
-
-                bottomContainer.innerHTML = chunks.map(chunk => {
-                    const widthPct = (100 / chunk.length).toFixed(3);
-                    const cells = chunk.map(s => `
-                        <td style="width: ${widthPct}%; padding: 0 8px;">
-                            <div class="pr-sig-box">
-                                <div class="pr-sig-space">
-                                    <div>${escapeHtml(s.name)}</div>
-                                </div>
-                                <div class="pr-sig-label">${escapeHtml(s.position || 'Signer')}</div>
-                            </div>
-                        </td>
-                    `).join('');
-                    return `<table class="pr-sign-table" style="table-layout: fixed; width: 100%; margin-top: 12px;"><tr>${cells}</tr></table>`;
-                }).join('');
-            } else {
-                bottomContainer.innerHTML = '';
-            }
+            const cells = bottomSigners.map(s => `
+                <td style="width: 33.333%; padding: 0 8px;">
+                    <div class="pr-sig-box">
+                        <div class="pr-sig-space">
+                            <div>${s.name ? escapeHtml(s.name) : '&nbsp;'}</div>
+                        </div>
+                        <div class="pr-sig-label">${escapeHtml(s.role)}</div>
+                    </div>
+                </td>
+            `).join('');
+            bottomContainer.innerHTML = `<table class="pr-sign-table" style="table-layout: fixed; width: 100%; margin-top: 12px;"><tr>${cells}</tr></table>`;
         }
     }
 

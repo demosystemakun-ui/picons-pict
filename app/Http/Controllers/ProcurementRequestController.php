@@ -146,27 +146,60 @@ class ProcurementRequestController extends Controller
             return collect($raw)
                 ->filter(fn ($row) => is_array($row) && ($row['enabled'] ?? true) && trim((string) ($row['name'] ?? '')) !== '')
                 ->values()
-                ->map(fn ($row) => [
-                    'role'    => trim((string) ($row['role'] ?? 'Signer')),
-                    'name'    => trim((string) ($row['name'] ?? '')),
-                    'enabled' => true,
+                ->map(fn ($row, $idx) => [
+                    'role'       => trim((string) ($row['role'] ?? $row['position'] ?? 'Signer')),
+                    'name'       => trim((string) ($row['name'] ?? '')),
+                    'sort_order' => (int) ($row['sort_order'] ?? ($idx + 1)),
+                    'enabled'    => true,
                 ])
                 ->all();
         }
 
         return collect([
-            ['role' => 'PIC',         'name' => $request->input('pic_name')],
-            ['role' => 'Ops Manager', 'name' => $request->input('ops_manager_name')],
-            ['role' => 'FEM Manager', 'name' => $request->input('fem_manager_name')],
-            ['role' => 'COO',         'name' => $request->input('coo_name')],
+            ['role' => 'Ops Manager', 'name' => $request->input('ops_manager_name'), 'sort_order' => 1],
+            ['role' => 'FEM Manager', 'name' => $request->input('fem_manager_name'), 'sort_order' => 2],
+            ['role' => 'COO',         'name' => $request->input('coo_name'),         'sort_order' => 3],
+            ['role' => 'PIC',         'name' => $request->input('pic_name'),         'sort_order' => 4],
         ])
             ->filter(fn ($row) => trim((string) ($row['name'] ?? '')) !== '')
             ->values()
             ->map(fn ($row) => [
-                'role'    => $row['role'],
-                'name'    => trim((string) $row['name']),
-                'enabled' => true,
+                'role'       => $row['role'],
+                'name'       => trim((string) $row['name']),
+                'sort_order' => $row['sort_order'],
+                'enabled'    => true,
             ])
+            ->all();
+    }
+
+    private function decodeSignaturesField($raw): array
+    {
+        if (is_string($raw) && trim($raw) !== '') {
+            $decoded = json_decode($raw, true);
+            $raw = is_array($decoded) ? $decoded : [];
+        } elseif ($raw instanceof \Illuminate\Support\Collection) {
+            $raw = $raw->toArray();
+        }
+
+        if (!is_array($raw)) {
+            return [];
+        }
+
+        return collect($raw)
+            ->filter(fn ($row) => is_array($row) && (!isset($row['enabled']) || $row['enabled']))
+            ->map(function ($row, $idx) {
+                $role = trim((string) ($row['role'] ?? $row['position'] ?? 'Signer'));
+                $name = trim((string) ($row['name'] ?? ''));
+                return [
+                    'role'       => $role,
+                    'position'   => $role,
+                    'name'       => $name,
+                    'sort_order' => (int) ($row['sort_order'] ?? ($idx + 1)),
+                    'approved'   => (bool) ($row['approved'] ?? false),
+                ];
+            })
+            ->sortBy('sort_order')
+            ->values()
             ->all();
     }
 
@@ -517,10 +550,11 @@ class ProcurementRequestController extends Controller
                     'status'                 => 'draft',
                     'is_selected'            => 1,
                 ];
-                
-                // PERBAIKAN: Simpan custom_signatures ke Final PR
+
                 if (Schema::hasColumn('procurement_comparisons', 'custom_signatures')) {
                     $finalData['custom_signatures'] = $customSignatures;
+                } elseif (Schema::hasColumn('procurement_comparisons', 'custom_signatures_json')) {
+                    $finalData['custom_signatures_json'] = json_encode($customSignatures);
                 }
 
                 $finalComparison = ProcurementComparison::create($finalData);
@@ -912,9 +946,6 @@ class ProcurementRequestController extends Controller
         return null;
     }
 
-    /**
-     * Filter lampiran secara dinamis mengikuti vendor pemenang aktif (winnerVendor / procurement_vendor_id).
-     */
     private function filterAttachmentsForWinner(ProcurementRequest $procurementRequest)
     {
         $procurementRequest->loadMissing('winnerVendor', 'attachments.vendor');
@@ -1053,6 +1084,7 @@ class ProcurementRequestController extends Controller
                 'variant'      => $it->variant,
                 'sku'          => $it->sku,
                 'quantity'     => (float) $it->quantity,
+                'unit'         => $it->unit ?? '',
                 'unit_price'   => (float) $it->unit_price,
                 'subtotal'     => (float) $it->subtotal,
                 'stock_status' => $it->stock_status,
@@ -1073,56 +1105,6 @@ class ProcurementRequestController extends Controller
 
         $procurement['reason_choose_vendor'] = $this->generateReasonText($procurementRequest);
 
-        $procurement['signatures'] = [
-            ['role' => 'Ops. MGR', 'name' => $final?->ops_mgr_name ?: ($procurementRequest->ops_manager_name ?? ''), 'approved' => false],
-            ['role' => 'FEM. MGR', 'name' => $final?->fem_mgr_name ?: ($procurementRequest->fem_manager_name ?? ''), 'approved' => false],
-            ['role' => 'COO',      'name' => $final?->coo_name      ?: ($procurementRequest->coo_name ?? ''),         'approved' => false],
-        ];
-
-        $procurement['bottom_signatures'] = [
-            ['role' => 'Accounting MGR', 'name' => $final?->accounting_mgr_name ?? '', 'approved' => false],
-            ['role' => 'CFO',            'name' => $final?->cfo_name ?? '',            'approved' => false],
-            ['role' => 'CEO',            'name' => $final?->ceo_name ?? '',            'approved' => false],
-        ];
-
-        // =====================================================================
-        // PERBAIKAN: Meneruskan custom_signatures (6 signer) ke halaman cetak
-        // =====================================================================
-        $rawCustomSigs = $final?->custom_signatures
-            ?? $final?->custom_signatures_json
-            ?? $procurementRequest->custom_signatures
-            ?? null;
-
-        if (is_string($rawCustomSigs) && trim($rawCustomSigs) !== '') {
-            $decoded = json_decode($rawCustomSigs, true);
-            $rawCustomSigs = is_array($decoded) ? $decoded : [];
-        } elseif ($rawCustomSigs instanceof \Illuminate\Support\Collection) {
-            $rawCustomSigs = $rawCustomSigs->toArray();
-        } elseif (!is_array($rawCustomSigs)) {
-            $rawCustomSigs = [];
-        }
-
-        $procurement['custom_signatures'] = collect($rawCustomSigs)
-            ->map(function ($row) {
-                $row = is_array($row) ? $row : (array) $row;
-                if (isset($row['enabled']) && !$row['enabled']) return null;
-                $name = trim((string) ($row['name'] ?? ''));
-                $role = trim((string) ($row['role'] ?? $row['position'] ?? 'Signer'));
-                if ($name === '') return null;
-                return [
-                    'name'       => $name,
-                    'role'       => $role,
-                    'position'   => $role,
-                    'sort_order' => (int) ($row['sort_order'] ?? 999),
-                    'approved'   => (bool) ($row['approved'] ?? false),
-                ];
-            })
-            ->filter()
-            ->sortBy('sort_order')
-            ->values()
-            ->all();
-        // =====================================================================
-
         foreach ([
             'is_final_ops_approved', 'is_final_fem_approved', 'is_final_coo_approved',
             'is_accounting_approved', 'is_cfo_approved', 'is_ceo_approved',
@@ -1130,6 +1112,90 @@ class ProcurementRequestController extends Controller
             $procurement[$flag] = (bool) ($procurementRequest->{$flag} ?? false);
         }
 
+        // Ambil daftar custom signatures (jika ada) tanpa memaksa PIC masuk
+        $rawCustomSigs = $final?->custom_signatures
+            ?? $final?->custom_signatures_json
+            ?? $procurementRequest->custom_signatures
+            ?? [];
+        $customList = collect($this->decodeSignaturesField($rawCustomSigs));
+
+        $findSigner = function (array $keywords) use ($customList): ?array {
+            foreach ($customList as $row) {
+                $role = strtolower((string) ($row['role'] ?? ''));
+                foreach ($keywords as $kw) {
+                    if ($kw !== '' && str_contains($role, $kw)) {
+                        return $row;
+                    }
+                }
+            }
+            return null;
+        };
+
+        $opsRow = $findSigner(['ops', 'operational']);
+        $cooRow = $findSigner(['coo']);
+
+        // Slot ke-3 atas fleksibel: HRGA / PIC / role non-keuangan non-direksi lainnya
+        $flexTopRow = $findSigner(['hrga', 'hr', 'ga', 'pic']);
+        if (!$flexTopRow) {
+            $flexTopRow = $customList->first(function ($row) use ($opsRow, $cooRow) {
+                $role = strtolower((string) ($row['role'] ?? ''));
+                if (
+                    str_contains($role, 'accounting') ||
+                    str_contains($role, 'cfo') ||
+                    str_contains($role, 'ceo') ||
+                    str_contains($role, 'president')
+                ) {
+                    return false;
+                }
+                $sameAsOps = $opsRow && ($row['role'] === $opsRow['role']) && ($row['name'] === $opsRow['name']);
+                $sameAsCoo = $cooRow && ($row['role'] === $cooRow['role']) && ($row['name'] === $cooRow['name']);
+                return !$sameAsOps && !$sameAsCoo;
+            });
+        }
+
+        $accRow = $findSigner(['accounting']);
+        $cfoRow = $findSigner(['cfo']);
+        $ceoRow = $findSigner(['ceo', 'president']);
+
+        // 3 atas: Ops. MGR, COO, dan slot fleksibel (HRGA / PIC / custom), nama opsional
+        $procurement['signatures'] = [
+            [
+                'role'     => 'Ops. MGR',
+                'name'     => trim((string) ($opsRow['name'] ?? $final?->ops_mgr_name ?? $procurementRequest->ops_manager_name ?? '')),
+                'approved' => $procurement['is_final_ops_approved'],
+            ],
+            [
+                'role'     => 'COO',
+                'name'     => trim((string) ($cooRow['name'] ?? $final?->coo_name ?? $procurementRequest->coo_name ?? '')),
+                'approved' => $procurement['is_final_coo_approved'],
+            ],
+            [
+                'role'     => trim((string) ($flexTopRow['role'] ?? 'HRGA')) ?: 'HRGA',
+                'name'     => trim((string) ($flexTopRow['name'] ?? '')),
+                'approved' => false,
+            ],
+        ];
+
+        // 3 bawah: Accounting MGR, CFO, CEO, nama opsional
+        $procurement['bottom_signatures'] = [
+            [
+                'role'     => 'Accounting MGR',
+                'name'     => trim((string) ($accRow['name'] ?? $final?->accounting_mgr_name ?? '')),
+                'approved' => $procurement['is_accounting_approved'],
+            ],
+            [
+                'role'     => 'CFO',
+                'name'     => trim((string) ($cfoRow['name'] ?? $final?->cfo_name ?? '')),
+                'approved' => $procurement['is_cfo_approved'],
+            ],
+            [
+                'role'     => 'CEO',
+                'name'     => trim((string) ($ceoRow['name'] ?? $final?->ceo_name ?? '')),
+                'approved' => $procurement['is_ceo_approved'],
+            ],
+        ];
+
+        $procurement['custom_signatures']  = $customList->all();
         $procurement['is_consumable']      = $this->isFromConsumableRequest($procurementRequest);
         $procurement['consumable_summary'] = $this->buildConsumableSummaryHistory($procurementRequest);
 

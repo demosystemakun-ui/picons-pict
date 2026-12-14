@@ -532,28 +532,7 @@
     $comparisonVendorsList = $comparisonVendorsCol->all();
     $vendorSummariesList   = $vendorSummariesCol->all();
 
-    /* ── Normalisasi TTD Atas (Approved by: 3 slot kanan) & TTD Bawah (chunk 3 kolom) ── */
-    $normalizeSignerItem = function ($sig): ?array {
-        $sig = is_array($sig) ? $sig : (array) $sig;
-        if (isset($sig['enabled']) && !$sig['enabled']) {
-            return null;
-        }
-        $name = trim((string) ($sig['name'] ?? ''));
-        if ($name === '') {
-            return null;
-        }
-        $role = trim((string) ($sig['role'] ?? $sig['position'] ?? 'Signer'));
-        return [
-            'id'         => $sig['id'] ?? null,
-            'key'        => $sig['key'] ?? null,
-            'name'       => $name,
-            'role'       => $role,
-            'position'   => $role,
-            'sort_order' => (int) ($sig['sort_order'] ?? 999),
-            'approved'   => !empty($sig['approved']),
-        ];
-    };
-
+    /* ── TTD Atas (3 default: Ops. MGR, COO, fleksibel HRGA/PIC) & TTD Bawah (3 sejajar: Accounting MGR, CFO, CEO) ── */
     $rawCustomSigs = $p['custom_signatures'] ?? $p['custom_signatures_json'] ?? [];
     if (is_string($rawCustomSigs) && trim($rawCustomSigs) !== '') {
         $decodedCustom = json_decode($rawCustomSigs, true);
@@ -562,25 +541,94 @@
         $rawCustomSigs = $rawCustomSigs->toArray();
     }
 
-    if (is_array($rawCustomSigs) && count($rawCustomSigs) > 0) {
-        $allSigners = collect($rawCustomSigs)
-            ->map($normalizeSignerItem)
-            ->filter()
-            ->sortBy([
-                ['sort_order', 'asc'],
-                ['name', 'asc'],
-            ])
-            ->values()
-            ->all();
-    } else {
-        $topFallback = collect($p['signatures'] ?? [])->map($normalizeSignerItem)->filter()->values();
-        $botFallback = collect($p['bottom_signatures'] ?? [])->map($normalizeSignerItem)->filter()->values();
-        $allSigners  = $topFallback->concat($botFallback)->values()->all();
+    $customList = collect(is_array($rawCustomSigs) ? $rawCustomSigs : [])
+        ->filter(fn ($s) => is_array($s) && (!isset($s['enabled']) || $s['enabled']))
+        ->values();
+
+    $findByRole = function (array $keywords) use ($customList): ?array {
+        foreach ($customList as $s) {
+            $role = strtolower(trim((string) ($s['role'] ?? $s['position'] ?? '')));
+            foreach ($keywords as $kw) {
+                if ($kw !== '' && str_contains($role, $kw)) {
+                    return $s;
+                }
+            }
+        }
+        return null;
+    };
+
+    $opsSig = $findByRole(['ops', 'operational']);
+    $cooSig = $findByRole(['coo']);
+
+    // Slot ke-3 atas: fleksibel HRGA / PIC / custom (tidak memaksa PIC jika tidak dipilih)
+    $flexTopSig = $findByRole(['hrga', 'hr', 'ga', 'pic']);
+    if (!$flexTopSig) {
+        $usedKeys = collect([$opsSig, $cooSig])->filter()->map(
+            fn ($s) => strtolower((string) ($s['name'] ?? '') . '|' . (string) ($s['role'] ?? $s['position'] ?? ''))
+        );
+        $flexTopSig = $customList->first(function ($s) use ($usedKeys) {
+            $role = strtolower(trim((string) ($s['role'] ?? $s['position'] ?? '')));
+            if (
+                str_contains($role, 'accounting') ||
+                str_contains($role, 'cfo') ||
+                str_contains($role, 'ceo') ||
+                str_contains($role, 'president')
+            ) {
+                return false;
+            }
+            $key = strtolower((string) ($s['name'] ?? '') . '|' . $role);
+            return !$usedKeys->contains($key);
+        });
     }
 
-    $topSignatures    = array_slice($allSigners, 0, 3);
-    $bottomSignatures = array_slice($allSigners, 3);
-    $topCount         = count($topSignatures);
+    // Jika controller sudah menyusun 3 slot atas di $p['signatures'], ambil fallback dari sana
+    $ctrlTopSigs = collect($p['signatures'] ?? [])->values();
+    $ctrlSlot3   = $ctrlTopSigs->first(function ($s) {
+        $r = strtolower(trim((string) ($s['role'] ?? '')));
+        return $r !== '' && !str_contains($r, 'ops') && !str_contains($r, 'coo') && !str_contains($r, 'fem');
+    });
+
+    $topSignatures = [
+        [
+            'role'     => 'Ops. MGR',
+            'name'     => trim((string) ($opsSig['name'] ?? $p['ops_mgr_name'] ?? $p['ops_manager_name'] ?? '')),
+            'approved' => !empty($p['is_final_ops_approved']),
+        ],
+        [
+            'role'     => 'COO',
+            'name'     => trim((string) ($cooSig['name'] ?? $p['coo_name'] ?? '')),
+            'approved' => !empty($p['is_final_coo_approved']),
+        ],
+        [
+            'role'     => trim((string) ($flexTopSig['role'] ?? $flexTopSig['position'] ?? $ctrlSlot3['role'] ?? 'HRGA')) ?: 'HRGA',
+            'name'     => trim((string) ($flexTopSig['name'] ?? $ctrlSlot3['name'] ?? '')),
+            'approved' => false,
+        ],
+    ];
+
+    $accSig = $findByRole(['accounting']);
+    $cfoSig = $findByRole(['cfo']);
+    $ceoSig = $findByRole(['ceo', 'president']);
+
+    $bottomSignatures = [
+        [
+            'role'     => 'Accounting MGR',
+            'name'     => trim((string) ($accSig['name'] ?? $p['accounting_mgr_name'] ?? '')),
+            'approved' => !empty($p['is_accounting_approved']),
+        ],
+        [
+            'role'     => 'CFO',
+            'name'     => trim((string) ($cfoSig['name'] ?? $p['cfo_name'] ?? '')),
+            'approved' => !empty($p['is_cfo_approved']),
+        ],
+        [
+            'role'     => 'CEO',
+            'name'     => trim((string) ($ceoSig['name'] ?? $p['ceo_name'] ?? '')),
+            'approved' => !empty($p['is_ceo_approved']),
+        ],
+    ];
+
+    $topCount = count($topSignatures);
 
     $isSigApproved = function (array $sig) use ($p): bool {
         if (!empty($sig['approved'])) return true;
@@ -866,7 +914,9 @@
                             @foreach($topSignatures as $sig)
                                 <tr>
                                     <td class="fpr-approved-space">
-                                        <div>{{ $sig['name'] }}</div>
+                                        @if(($sig['name'] ?? '') !== '')
+                                            <div>{{ $sig['name'] }}</div>
+                                        @endif
                                         @if($isSigApproved($sig))
                                             <div class="sig-ok">[ APPROVED ]</div>
                                         @endif
@@ -907,35 +957,30 @@
         </table>
     </div>
 
-    {{-- KOTAK TTD BAWAH: SELALU DI-CHUNK PER 3 KOLOM SEJAJAR (SISA 1-2 TIDAK PERNAH MELEBAR 100%) --}}
-    @if(!empty($bottomSignatures))
-        @foreach(array_chunk($bottomSignatures, 3) as $chunk)
-            <table class="fpr-bottom-sigs">
-                <tr>
-                    @for($i = 0; $i < 3; $i++)
-                        @php $sig = $chunk[$i] ?? null; @endphp
-                        <td class="sig-slot">
-                            @if($sig)
-                                <table class="fpr-sig-card">
-                                    <tr>
-                                        <td class="sig-card-space">
-                                            <div>{{ $sig['name'] }}</div>
-                                            @if($isSigApproved($sig))
-                                                <div class="sig-ok">[ APPROVED ]</div>
-                                            @endif
-                                        </td>
-                                    </tr>
-                                    <tr>
-                                        <td class="sig-card-role">{{ $sig['role'] }}</td>
-                                    </tr>
-                                </table>
-                            @endif
-                        </td>
-                    @endfor
-                </tr>
-            </table>
-        @endforeach
-    @endif
+    {{-- KOTAK TTD BAWAH: SELALU 3 KOLOM SEJAJAR (Accounting MGR | CFO | CEO), NAMA OPSIONAL --}}
+    <table class="fpr-bottom-sigs">
+        <tr>
+            @foreach($bottomSignatures as $sig)
+                <td class="sig-slot">
+                    <table class="fpr-sig-card">
+                        <tr>
+                            <td class="sig-card-space">
+                                @if(($sig['name'] ?? '') !== '')
+                                    <div>{{ $sig['name'] }}</div>
+                                @endif
+                                @if($isSigApproved($sig))
+                                    <div class="sig-ok">[ APPROVED ]</div>
+                                @endif
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="sig-card-role">{{ $sig['role'] }}</td>
+                        </tr>
+                    </table>
+                </td>
+            @endforeach
+        </tr>
+    </table>
 </div>
 
 {{-- ═══ HALAMAN 3: PRICE COMPARISON ═══ --}}
