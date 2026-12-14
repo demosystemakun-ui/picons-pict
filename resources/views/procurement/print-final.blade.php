@@ -704,7 +704,7 @@
     $attachmentCount  = $attachments->count();
     $evidencePages    = array_chunk($evidenceRowsList, 3);
 
-       /* ── Lampiran Inventory Stock (untuk PR Consumable) ── */
+    /* ── Lampiran Inventory Stock (untuk PR Consumable) ── */
     $inventoryStocks = collect($p['inventory_stocks'] ?? $p['stock_attachments'] ?? [])->values();
 
     if ($inventoryStocks->isEmpty() && $isConsumablePr && $prItemsCol->isNotEmpty()) {
@@ -766,7 +766,47 @@
         })->values();
     }
 
-           $dailyInventory = $inventoryStocks->map(function ($inv) use ($daysInMonth, $deptId, $usageByDs, $inByDs) {
+    /* ── Lampiran Daily Inventory (U | I | Stock dari Daily Log per Bulan) ── */
+    $dailyInventory = collect($p['daily_inventory'] ?? [])->values();
+    $refPeriod      = preg_match('/^\d{4}-\d{2}$/', (string) $selectedPeriod) ? $selectedPeriod : now()->format('Y-m');
+    $refDate        = \Carbon\Carbon::createFromFormat('Y-m', $refPeriod);
+    $dailyMonth     = $p['daily_inventory_month'] ?? $refDate->translatedFormat('F Y');
+    $daysInMonth    = (int) ($p['daily_inventory_days'] ?? $refDate->daysInMonth);
+
+    if ($dailyInventory->isEmpty() && $isConsumablePr && $inventoryStocks->isNotEmpty()) {
+        $startM      = $refDate->copy()->startOfMonth();
+        $endM        = $refDate->copy()->endOfMonth();
+        $deptId      = $p['department_id'] ?? null;
+        $usageTable  = \Illuminate\Support\Facades\Schema::hasTable('stock_outs')
+            ? 'stock_outs'
+            : (\Illuminate\Support\Facades\Schema::hasTable('stock_usages') ? 'stock_usages' : null);
+        $usageQtyCol = ($usageTable && \Illuminate\Support\Facades\Schema::hasColumn($usageTable, 'quantity_out'))
+            ? 'quantity_out'
+            : 'quantity';
+        $usageDateCol = ($usageTable && \Illuminate\Support\Facades\Schema::hasColumn($usageTable, 'used_at'))
+            ? 'used_at'
+            : 'created_at';
+        $hasStockIn  = \Illuminate\Support\Facades\Schema::hasTable('stock_ins');
+
+        $usageByDs = $usageTable
+            ? \Illuminate\Support\Facades\DB::table($usageTable)
+                ->selectRaw("department_stock_id, DAY({$usageDateCol}) as day_num, SUM({$usageQtyCol}) as total_u")
+                ->whereBetween($usageDateCol, [$startM->toDateTimeString(), $endM->toDateTimeString()])
+                ->groupBy('department_stock_id', 'day_num')
+                ->get()
+                ->groupBy('department_stock_id')
+            : collect();
+
+        $inByDs = $hasStockIn
+            ? \Illuminate\Support\Facades\DB::table('stock_ins')
+                ->selectRaw('department_stock_id, DAY(created_at) as day_num, SUM(quantity_in) as total_i')
+                ->whereBetween('created_at', [$startM->toDateTimeString(), $endM->toDateTimeString()])
+                ->groupBy('department_stock_id', 'day_num')
+                ->get()
+                ->groupBy('department_stock_id')
+            : collect();
+
+        $dailyInventory = $inventoryStocks->map(function ($inv) use ($daysInMonth, $deptId, $usageByDs, $inByDs) {
             $name = (string) ($inv['item_name'] ?? '-');
             $rawDays = [];
             for ($d = 1; $d <= $daysInMonth; $d++) {
@@ -821,7 +861,7 @@
                 'last_stock' => $closing,
             ];
         })->values();
-
+    }
 
     $dayRanges = [
         ['start' => 1,  'end' => min(16, $daysInMonth), 'show_summary' => false],
