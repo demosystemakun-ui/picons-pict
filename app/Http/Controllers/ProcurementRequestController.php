@@ -43,7 +43,7 @@ class ProcurementRequestController extends Controller
         return $procurementRequest->items->contains(fn ($it) => !empty($it->consumable_request_item_id));
     }
 
-   private function buildConsumableSummaryHistory(ProcurementRequest $currentPr): array
+    private function buildConsumableSummaryHistory(ProcurementRequest $currentPr): array
     {
         if (!$this->isFromConsumableRequest($currentPr)) {
             return [];
@@ -133,6 +133,7 @@ class ProcurementRequestController extends Controller
             ->values()
             ->all();
     }
+
     private function normalizeCustomSignatures(Request $request): array
     {
         $raw = $request->input('signatures') ?? $request->input('custom_signatures');
@@ -979,6 +980,7 @@ class ProcurementRequestController extends Controller
         ])->toArray();
 
         $procurement['winner'] = $winner ? [
+            'id'                 => $winner->id,
             'vendor_name'        => $winner->vendor_name,
             'marketplace'        => $winner->marketplace,
             'company_name'       => $winner->company_name,
@@ -1003,10 +1005,55 @@ class ProcurementRequestController extends Controller
             ])->toArray(),
         ] : null;
 
-        $procurement['attachments'] = $procurementRequest->attachments->map(function ($att) use ($embedImages) {
+        // Filter lampiran hanya milik vendor pemenang ($winner)
+        $winnerId = $winner?->id;
+        $winnerKeywords = $winner
+            ? collect([
+                strtolower((string) ($winner->marketplace ?? '')),
+                strtolower((string) ($winner->vendor_name ?? '')),
+                strtolower((string) ($winner->company_name ?? '')),
+            ])->flatMap(function ($str) {
+                $str = preg_replace('/\b(official|store|mall|id|indonesia)\b/i', ' ', $str);
+                return array_filter(preg_split('/[\s\-\/_,]+/', trim((string) $str)));
+            })->filter(fn ($k) => strlen($k) >= 3)->unique()->values()
+            : collect();
+
+        $filteredAttachments = $winner
+            ? $procurementRequest->attachments->filter(function ($att) use ($winnerId, $winnerKeywords) {
+                $attVendorId = $att->vendor_id ?? ($att->procurement_vendor_id ?? null);
+                if ($winnerId !== null && $attVendorId !== null && (int) $attVendorId === (int) $winnerId) {
+                    return true;
+                }
+
+                $haystack = strtolower(implode(' ', [
+                    (string) ($att->original_name ?? ''),
+                    (string) ($att->file_path ?? ''),
+                    (string) ($att->notes ?? ''),
+                    (string) ($att->vendor?->marketplace ?? ''),
+                    (string) ($att->vendor?->vendor_name ?? ''),
+                ]));
+
+                foreach ($winnerKeywords as $kw) {
+                    if (str_contains($haystack, $kw)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            })->values()
+            : $procurementRequest->attachments->values();
+
+        $attachmentsForPrint = $filteredAttachments->isNotEmpty()
+            ? $filteredAttachments
+            : $procurementRequest->attachments->values();
+
+        $procurement['attachments'] = $attachmentsForPrint->map(function ($att) use ($embedImages) {
             $arr = $att->toArray();
-            $arr['image_url'] = $this->resolveAttachmentPublicUrl($arr);
-            $arr['data_uri']  = ($embedImages || empty($arr['image_url'])) ? $this->resolveAttachmentDataUri($arr) : null;
+            $arr['vendor_id']          = $att->vendor_id ?? ($att->procurement_vendor_id ?? null);
+            $arr['vendor_name']        = $att->vendor?->vendor_name ?? null;
+            $arr['vendor_marketplace'] = $att->vendor?->marketplace ?? null;
+            $arr['image_url']          = $this->resolveAttachmentPublicUrl($arr);
+            $arr['data_uri']           = ($embedImages || empty($arr['image_url'])) ? $this->resolveAttachmentDataUri($arr) : null;
             return $arr;
         })->toArray();
 

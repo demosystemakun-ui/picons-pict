@@ -88,48 +88,10 @@
                 }
             }
 
-            foreach ($byBatchAndGroup as &$grp) {
-                usort($grp['recommended'], fn ($a, $b) => ((float) ($b['saw_score'] ?? 0)) <=> ((float) ($a['saw_score'] ?? 0)));
-                usort($grp['rejected'], fn ($a, $b) => ((float) ($b['saw_score'] ?? 0)) <=> ((float) ($a['saw_score'] ?? 0)));
-            }
-            unset($grp);
-
             return array_values($byBatchAndGroup);
         }
 
-        $fallbackRecommended = ($vendor->items ?? collect())->map(function ($item) use ($vendor) {
-            return [
-                'batch_id'           => 'manual',
-                'group_key'          => 'manual',
-                'scanned_at'         => '-',
-                'category_label'     => 'Item Terpilih',
-                'product_name'       => $item->product_name,
-                'variant'            => $item->variant,
-                'quantity'           => (float) $item->quantity,
-                'unit_price'         => (float) $item->unit_price,
-                'subtotal'           => (float) $item->subtotal,
-                'shipping_cost'      => (float) ($vendor->shipping_cost ?? 0),
-                'discount_voucher'   => (float) ($vendor->discount_voucher ?? 0),
-                'estimated_delivery' => $vendor->estimated_delivery ?: '-',
-                'rating_star'        => (float) ($vendor->rating_star ?? 0),
-                'sold_count'         => (int) ($vendor->sold_count ?? 0),
-                'review_count'       => (int) ($vendor->review_count ?? 0),
-                'saw_score'          => $vendor->saw_score !== null ? (float) $vendor->saw_score : null,
-                'is_recommended'     => true,
-            ];
-        })->all();
-
-        if (empty($fallbackRecommended)) {
-            return [];
-        }
-
-        return [[
-            'batch_id'       => 'manual',
-            'scanned_at'     => '-',
-            'category_label' => 'Daftar Item Vendor',
-            'recommended'    => $fallbackRecommended,
-            'rejected'       => [],
-        ]];
+        return [];
     };
 
     /* ═══════════════════════════════════════════════════════════════
@@ -160,18 +122,6 @@
                 'vendor' => $vLabel,
                 'text'   => mb_strtolower(trim($vi->product_name . ' ' . ($vi->variant ?? ''))),
             ];
-        }
-
-        if (preg_match('/<!--SAW_CANDIDATES:(.*?)-->/s', (string) ($v->notes ?? ''), $mCand)) {
-            $candArr = json_decode($mCand[1], true);
-            if (is_array($candArr)) {
-                foreach ($candArr as $cRow) {
-                    $comparedEntries[] = [
-                        'vendor' => $vLabel,
-                        'text'   => mb_strtolower(trim(($cRow['category_label'] ?? '') . ' ' . ($cRow['product_name'] ?? '') . ' ' . ($cRow['variant'] ?? ''))),
-                    ];
-                }
-            }
         }
     }
 
@@ -492,11 +442,11 @@
                     </div>
                     <div>
                         <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Scan Vendor Screenshots with AI</h2>
-                        <p class="text-xs text-gray-500 dark:text-gray-400">Upload atau paste (Ctrl + V) screenshot nota/checkout &amp; halaman barang sebagai lampiran dan bahan evaluasi SAW</p>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Upload atau paste (Ctrl + V) screenshot nota/checkout &amp; halaman barang (total akhir tanpa biaya proteksi)</p>
                     </div>
                 </div>
                 <span class="inline-flex items-center gap-1.5 rounded-full bg-white dark:bg-gray-800 border border-teal-200 dark:border-teal-800 px-3 py-1 text-xs font-semibold text-teal-700 dark:text-teal-400">
-                    AI Gemini Vision + Multi-Criteria SAW
+                    AI Gemini Vision · Total Checkout Akhir
                 </span>
             </header>
         @endif
@@ -535,7 +485,7 @@
                             <option value="product">Screenshot Barang / Produk</option>
                         </select>
                         <p class="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                            Seleksi SAW per produk berlaku untuk gabungan 1 kali proses scan. Jika ada scan berikutnya dengan produk sejenis, scan baru diproses sebagai batch tersendiri.
+                            Scan ulang Shopee akan me-replace nilai biaya/item agar tidak menggandakan angka. Pemenang otomatis dipilih dari total checkout akhir termurah.
                         </p>
                     </div>
                 </div>
@@ -546,8 +496,8 @@
                         <input type="hidden" name="scan_mode" value="shopee">
                         <input type="hidden" name="default_type" class="hidden-default-type" value="">
                         <input type="file" name="screenshots[]" multiple class="hidden-file-input hidden" data-target="shopee">
-                        <button type="submit" id="scanShopeeBtn" data-default-label="Scan Shopee (Merge)" class="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:from-orange-600 hover:to-amber-600 transition">
-                            Scan Shopee (Merge)
+                        <button type="submit" id="scanShopeeBtn" data-default-label="Scan Shopee (Replace)" class="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:from-orange-600 hover:to-amber-600 transition">
+                            Scan Shopee (Replace)
                         </button>
                     </form>
 
@@ -577,8 +527,8 @@
                 @csrf
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                        <h3 class="text-sm font-semibold text-gray-900 dark:text-white">Manual Input, Criteria &amp; Attachment Form</h3>
-                        <p class="text-xs text-gray-500 dark:text-gray-400">Lengkapi parameter harga, ongkir, diskon, estimasi pengiriman, rating bintang, terjual, penilaian, dan lampiran gambar.</p>
+                        <h3 class="text-sm font-semibold text-gray-900 dark:text-white">Manual Input &amp; Attachment Form</h3>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Lengkapi harga, ongkir, diskon, PPN, estimasi pengiriman, dan lampiran gambar (tanpa biaya proteksi).</p>
                     </div>
                     <button type="button" onclick="addVendorRow()" class="inline-flex items-center gap-1.5 rounded-lg border border-teal-600 px-3 py-1.5 text-xs font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/20 transition">
                         + Add Vendor Row
@@ -596,9 +546,6 @@
                                 'discount_voucher'   => (float) $v->discount_voucher,
                                 'tax_ppn'            => (float) $v->tax_ppn,
                                 'estimated_delivery' => $v->estimated_delivery,
-                                'rating_star'        => (float) ($v->rating_star ?? 0),
-                                'sold_count'         => (int) ($v->sold_count ?? 0),
-                                'review_count'       => (int) ($v->review_count ?? 0),
                             ])->toArray()
                             : [[
                                 'vendor_name'        => '',
@@ -608,14 +555,11 @@
                                 'discount_voucher'   => 0,
                                 'tax_ppn'            => 0,
                                 'estimated_delivery' => '',
-                                'rating_star'        => 0,
-                                'sold_count'         => 0,
-                                'review_count'       => 0,
                             ]];
                     @endphp
 
                     @foreach($initialVendors as $idx => $row)
-                        <div class="vendor-row p-4 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/30 space-y-3">
+                        <div class="vendor-row p-4 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/30">
                             <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
                                 <div class="md:col-span-3">
                                     <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Vendor Name <span class="text-rose-500">*</span></label>
@@ -660,24 +604,6 @@
                                     @endif
                                 </div>
                             </div>
-
-                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-gray-200/70 dark:border-gray-700/70">
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Rating Bintang (0.0 - 5.0)</label>
-                                    <input type="number" name="vendors[{{ $idx }}][rating_star]" value="{{ $row['rating_star'] }}" min="0" max="5" step="0.1" placeholder="5.0"
-                                        class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Jumlah Terjual (mis. 4000 atau 4RB+)</label>
-                                    <input type="text" name="vendors[{{ $idx }}][sold_count]" value="{{ $row['sold_count'] }}" placeholder="4RB+"
-                                        class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Jumlah Penilaian (mis. 1900 atau 1,9RB)</label>
-                                    <input type="text" name="vendors[{{ $idx }}][review_count]" value="{{ $row['review_count'] }}" placeholder="1,9RB"
-                                        class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
-                                </div>
-                            </div>
                         </div>
                     @endforeach
                 </div>
@@ -702,7 +628,7 @@
 
                 <div class="flex justify-end">
                     <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-700 transition">
-                        Save &amp; Calculate SAW
+                        Save &amp; Pick Cheapest Winner
                     </button>
                 </div>
             </form>
@@ -716,7 +642,7 @@
             <div>
                 <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Comparison Recap</h2>
                 <p class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ $vendorsCollection->count() }} vendors — SAW Weights: Price (0.25), Delivery (0.15), Star Rating (0.15), Sold Count (0.15), Shipping (0.10), Discount (0.10), Reviews (0.10)
+                    {{ $vendorsCollection->count() }} vendors — Pemenang otomatis dipilih berdasarkan total checkout akhir termurah (tanpa biaya proteksi)
                 </p>
             </div>
 
@@ -739,8 +665,7 @@
                         <th class="px-4 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-right">Discount</th>
                         <th class="px-4 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-right">Tax</th>
                         <th class="px-4 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-right">Total</th>
-                        <th class="px-4 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-center">Delivery &amp; Rating</th>
-                        <th class="px-4 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-center">Sold / Reviews</th>
+                        <th class="px-4 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-center">Est. Delivery</th>
                         <th class="px-4 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-center">Status</th>
                         <th class="px-4 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-right">Actions</th>
                     </tr>
@@ -749,21 +674,13 @@
                     @forelse($vendorsCollection as $vendor)
                         @php
                             $isSelected = (bool) $vendor->is_winner;
-                            $starVal = (float) ($vendor->rating_star ?? $vendor->saw_rating ?? 0);
-                            $soldVal = (int) ($vendor->sold_count ?? 0);
-                            $revVal  = (int) ($vendor->review_count ?? 0);
                             $candidateGroups = $parseVendorCandidateGroups($vendor);
-                            $totalRecommendedCount = collect($candidateGroups)->sum(fn ($g) => count($g['recommended']));
-                            $totalRejectedCount    = collect($candidateGroups)->sum(fn ($g) => count($g['rejected']));
                         @endphp
                         <tr class="{{ $isSelected ? 'bg-teal-50/50 dark:bg-teal-900/20' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50' }}">
                             <td class="px-4 py-4 font-semibold text-gray-900 dark:text-white">
                                 {{ $vendor->vendor_name }}
                                 @if($vendor->marketplace)
                                     <span class="block text-xs font-normal text-gray-400">{{ $vendor->marketplace }}</span>
-                                @endif
-                                @if(!is_null($vendor->saw_score))
-                                    <span class="inline-block mt-1 text-[11px] font-mono text-indigo-600 dark:text-indigo-400">SAW: {{ number_format((float) $vendor->saw_score, 4) }}</span>
                                 @endif
                             </td>
                             <td class="px-4 py-4 text-right text-gray-600 dark:text-gray-300">Rp {{ number_format((float) $vendor->subtotal, 0, ',', '.') }}</td>
@@ -772,16 +689,11 @@
                             <td class="px-4 py-4 text-right text-gray-600 dark:text-gray-300">Rp {{ number_format((float) $vendor->tax_ppn, 0, ',', '.') }}</td>
                             <td class="px-4 py-4 text-right font-bold text-teal-600 dark:text-teal-400">Rp {{ number_format((float) $vendor->total_price, 0, ',', '.') }}</td>
                             <td class="px-4 py-4 text-center text-xs text-gray-600 dark:text-gray-300">
-                                <div>{{ $vendor->estimated_delivery ?: '-' }}</div>
-                                <div class="font-semibold text-amber-600 dark:text-amber-400">★ {{ number_format($starVal, 1) }}</div>
-                            </td>
-                            <td class="px-4 py-4 text-center text-xs text-gray-700 dark:text-gray-300">
-                                <div>Terjual: <span class="font-semibold">{{ number_format($soldVal, 0, ',', '.') }}</span></div>
-                                <div class="text-gray-500 dark:text-gray-400">Penilaian: {{ number_format($revVal, 0, ',', '.') }}</div>
+                                {{ $vendor->estimated_delivery ?: '-' }}
                             </td>
                             <td class="px-4 py-4 text-center">
                                 @if($isSelected)
-                                    <span class="rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">SAW Recommended</span>
+                                    <span class="rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">Lowest Total Winner</span>
                                 @elseif($canShowInputForms)
                                     <form action="{{ route('procurement.comparisons.select', [$procurement, $vendor]) }}" method="POST">
                                         @csrf @method('PATCH')
@@ -806,180 +718,9 @@
                             </td>
                         </tr>
 
-                        @if(count($candidateGroups) > 0)
+                        @if($vendor->items && $vendor->items->count() > 0)
                             <tr class="bg-gray-50/70 dark:bg-gray-900/30">
-                                <td colspan="10" class="p-4 space-y-3">
-                                    <div class="flex items-center gap-2 mb-2">
-                                        <span class="text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">
-                                            Rincian Hasil Scan Per Kategori
-                                        </span>
-                                        <span class="text-[11px] text-gray-500 dark:text-gray-400">
-                                            ({{ $totalRecommendedCount }} Rekomendasi, {{ $totalRejectedCount }} Eliminasi)
-                                        </span>
-                                    </div>
-
-                                    @foreach($candidateGroups as $grp)
-                                        <div class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 overflow-hidden shadow-sm" x-data="{ open: false }">
-                                            <button type="button" @click="open = !open" class="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900/60 flex flex-wrap items-center justify-between gap-2 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer group">
-                                                <div class="flex items-center gap-3">
-                                                    <div class="flex h-6 w-6 items-center justify-center rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-sm group-hover:border-teal-500 transition-colors">
-                                                        <svg :class="{'rotate-180 text-teal-600': open, 'text-gray-400': !open}" class="h-3.5 w-3.5 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
-                                                        </svg>
-                                                    </div>
-                                                    <div class="text-left">
-                                                        <span class="text-sm font-bold text-gray-800 dark:text-gray-100">{{ $grp['category_label'] }}</span>
-                                                        @if(!empty($grp['scanned_at']) && $grp['scanned_at'] !== '-')
-                                                            <span class="ml-2 text-[11px] text-gray-400">• Scan: {{ $grp['scanned_at'] }}</span>
-                                                        @endif
-                                                    </div>
-                                                </div>
-                                                <div class="flex items-center gap-2 text-[11px]">
-                                                    <span class="rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
-                                                        Lolos: {{ count($grp['recommended']) }}
-                                                    </span>
-                                                    @if(count($grp['rejected']) > 0)
-                                                        <span class="rounded-full bg-rose-100 dark:bg-rose-900/40 px-2.5 py-0.5 font-semibold text-rose-700 dark:text-rose-300">
-                                                            Tidak Lolos: {{ count($grp['rejected']) }}
-                                                        </span>
-                                                    @endif
-                                                </div>
-                                            </button>
-
-                                            <div x-show="open"
-                                                x-transition:enter="transition ease-out duration-200"
-                                                x-transition:enter-start="opacity-0 -translate-y-1"
-                                                x-transition:enter-end="opacity-100 translate-y-0"
-                                                class="p-3 space-y-3 border-t border-gray-200 dark:border-gray-700">
-                                                @foreach($grp['recommended'] as $recIdx => $recItem)
-                                                    <div class="rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/20 p-3">
-                                                        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-                                                            <div class="space-y-1">
-                                                                <div class="flex flex-wrap items-center gap-2">
-                                                                    <span class="inline-flex items-center rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white">
-                                                                        #{{ $recIdx + 1 }} Direkomendasikan SAW
-                                                                    </span>
-                                                                    @if(isset($recItem['saw_score']) && $recItem['saw_score'] !== null)
-                                                                        <span class="font-mono text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-100/80 dark:bg-emerald-900/50 px-2 py-0.5 rounded">
-                                                                            Skor SAW: {{ number_format((float) $recItem['saw_score'], 4) }}
-                                                                        </span>
-                                                                    @endif
-                                                                </div>
-                                                                <div class="text-xs font-semibold text-gray-900 dark:text-white">
-                                                                    {{ $recItem['product_name'] }}
-                                                                    @if(!empty($recItem['variant']))
-                                                                        <span class="font-normal text-gray-500 dark:text-gray-400">({{ $recItem['variant'] }})</span>
-                                                                    @endif
-                                                                </div>
-                                                                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-600 dark:text-gray-300">
-                                                                    <span>Est. Kirim: <strong class="text-gray-800 dark:text-gray-100">{{ $recItem['estimated_delivery'] ?: '-' }}</strong></span>
-                                                                    <span>Rating: <strong class="text-amber-600 dark:text-amber-400">★ {{ number_format((float) ($recItem['rating_star'] ?? 0), 1) }}</strong></span>
-                                                                    <span>Terjual: <strong class="text-gray-800 dark:text-gray-100">{{ number_format((int) ($recItem['sold_count'] ?? 0), 0, ',', '.') }}</strong></span>
-                                                                    <span>Penilaian: <strong class="text-gray-800 dark:text-gray-100">{{ number_format((int) ($recItem['review_count'] ?? 0), 0, ',', '.') }}</strong></span>
-                                                                </div>
-                                                            </div>
-
-                                                            <div class="flex items-center justify-between lg:justify-end gap-5 text-xs shrink-0 border-t lg:border-t-0 pt-2 lg:pt-0 border-emerald-200/60 dark:border-emerald-800/50">
-                                                                <div class="text-left lg:text-right">
-                                                                    <div class="text-[11px] text-gray-500 dark:text-gray-400">Qty × Harga Satuan</div>
-                                                                    <div class="font-medium text-gray-800 dark:text-gray-200">
-                                                                        {{ $recItem['quantity'] }} × Rp {{ number_format((float) $recItem['unit_price'], 0, ',', '.') }}
-                                                                    </div>
-                                                                </div>
-                                                                <div class="text-right">
-                                                                    <div class="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">Subtotal Masuk</div>
-                                                                    <div class="text-sm font-bold text-emerald-700 dark:text-emerald-300">
-                                                                        Rp {{ number_format((float) $recItem['subtotal'], 0, ',', '.') }}
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                @endforeach
-
-                                                @if(count($grp['rejected']) > 0)
-                                                    <div class="rounded-lg border border-rose-200 dark:border-rose-800/70 bg-rose-50/75 dark:bg-rose-950/25 p-3 space-y-2.5">
-                                                        <div class="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
-                                                            <span>Blok Produk Tidak Lolos SAW ({{ count($grp['rejected']) }} opsi dieliminasi)</span>
-                                                            <span class="font-normal normal-case text-rose-600 dark:text-rose-400">Tidak masuk perhitungan subtotal</span>
-                                                        </div>
-
-                                                        <div class="space-y-2">
-                                                            @foreach($grp['rejected'] as $rejItem)
-                                                                <div class="rounded-md border border-rose-200/90 dark:border-rose-800/60 bg-white/80 dark:bg-gray-900/50 p-2.5 opacity-95">
-                                                                    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
-                                                                        <div class="space-y-1">
-                                                                            <div class="flex flex-wrap items-center gap-2">
-                                                                                <span class="inline-flex items-center rounded bg-rose-100 dark:bg-rose-900/60 px-2 py-0.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">
-                                                                                    Tidak Lolos SAW
-                                                                                </span>
-                                                                                @if(isset($rejItem['saw_score']) && $rejItem['saw_score'] !== null)
-                                                                                    <span class="font-mono text-[11px] font-semibold text-rose-700 dark:text-rose-300">
-                                                                                        Skor SAW: {{ number_format((float) $rejItem['saw_score'], 4) }}
-                                                                                    </span>
-                                                                                @endif
-                                                                            </div>
-                                                                            <div class="text-xs font-semibold text-gray-700 dark:text-gray-300">
-                                                                                {{ $rejItem['product_name'] }}
-                                                                                @if(!empty($rejItem['variant']))
-                                                                                    <span class="font-normal text-gray-500 dark:text-gray-400">({{ $rejItem['variant'] }})</span>
-                                                                                @endif
-                                                                            </div>
-                                                                            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
-                                                                                <span>Est. Kirim: <strong>{{ $rejItem['estimated_delivery'] ?: '-' }}</strong></span>
-                                                                                <span>Rating: <strong class="text-amber-600/90 dark:text-amber-400/90">★ {{ number_format((float) ($rejItem['rating_star'] ?? 0), 1) }}</strong></span>
-                                                                                <span>Terjual: <strong>{{ number_format((int) ($rejItem['sold_count'] ?? 0), 0, ',', '.') }}</strong></span>
-                                                                                <span>Penilaian: <strong>{{ number_format((int) ($rejItem['review_count'] ?? 0), 0, ',', '.') }}</strong></span>
-                                                                            </div>
-                                                                        </div>
-
-                                                                        <div class="flex flex-wrap items-center justify-between lg:justify-end gap-4 text-xs shrink-0 border-t lg:border-t-0 pt-2 lg:pt-0 border-rose-200/60 dark:border-rose-800/40">
-                                                                            <div class="text-left lg:text-right">
-                                                                                <div class="text-[11px] text-gray-400">Qty × Harga Satuan</div>
-                                                                                <div class="font-medium text-gray-600 dark:text-gray-300">
-                                                                                    {{ $rejItem['quantity'] }} × Rp {{ number_format((float) $rejItem['unit_price'], 0, ',', '.') }}
-                                                                                </div>
-                                                                            </div>
-                                                                            <div class="text-right">
-                                                                                <div class="text-[11px] text-rose-600 dark:text-rose-400 font-medium">Diblokir (Tidak Masuk)</div>
-                                                                                <div class="text-xs font-semibold line-through text-rose-600 dark:text-rose-400">
-                                                                                    Rp {{ number_format((float) $rejItem['subtotal'], 0, ',', '.') }}
-                                                                                </div>
-                                                                            </div>
-
-                                                                            @if($canShowInputForms && $isAdmin)
-                                                                                <form action="{{ route('procurement.comparisons.override-saw', [$procurement, $vendor]) }}" method="POST"
-                                                                                    onsubmit="return confirm('Loloskan item ini ke daftar barang resmi vendor & hitung ulang total?')">
-                                                                                    @csrf
-                                                                                    @method('PATCH')
-                                                                                    <input type="hidden" name="batch_id" value="{{ $rejItem['batch_id'] ?? $grp['batch_id'] ?? 'default' }}">
-                                                                                    <input type="hidden" name="group_key" value="{{ $rejItem['group_key'] ?? '' }}">
-                                                                                    <input type="hidden" name="product_name" value="{{ $rejItem['product_name'] ?? '' }}">
-                                                                                    <input type="hidden" name="unit_price" value="{{ $rejItem['unit_price'] ?? 0 }}">
-                                                                                    <button type="submit"
-                                                                                            class="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm hover:bg-emerald-700 transition">
-                                                                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
-                                                                                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-                                                                                        </svg>
-                                                                                        Loloskan ke Daftar Barang
-                                                                                    </button>
-                                                                                </form>
-                                                                            @endif
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                            @endforeach
-                                                        </div>
-                                                    </div>
-                                                @endif
-                                            </div>
-                                        </div>
-                                    @endforeach
-                                </td>
-                            </tr>
-                        @elseif($vendor->items && $vendor->items->count() > 0)
-                            <tr class="bg-gray-50/70 dark:bg-gray-900/30">
-                                <td colspan="10" class="p-4">
+                                <td colspan="9" class="p-4">
                                     <div class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 overflow-hidden shadow-sm" x-data="{ open: false }">
                                         <button type="button" @click="open = !open" class="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900/60 flex flex-wrap items-center justify-between gap-2 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer group">
                                             <div class="flex items-center gap-3">
@@ -1026,7 +767,7 @@
                             </tr>
                         @endif
                     @empty
-                        <tr><td colspan="10" class="px-6 py-16 text-center text-gray-500 dark:text-gray-400">No comparison data yet.</td></tr>
+                        <tr><td colspan="9" class="px-6 py-16 text-center text-gray-500 dark:text-gray-400">No comparison data yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -1154,9 +895,6 @@
                         @endif
                     @elseif($isPendingFinalSign)
                         <a href="{{ route('procurement.print.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                            </svg>
                             Print PR Final
                         </a>
                         <a href="{{ route('procurement.pdf.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30 transition">
@@ -1197,9 +935,6 @@
                         @endif
 
                         <a href="{{ route('procurement.print.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                            </svg>
                             Print Final PR
                         </a>
 
@@ -1601,7 +1336,7 @@
         if (!container) return;
 
         const newRow = document.createElement('div');
-        newRow.className = 'vendor-row p-4 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/30 space-y-3';
+        newRow.className = 'vendor-row p-4 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/30';
 
         newRow.innerHTML = `
             <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
@@ -1637,20 +1372,6 @@
                     <button type="button" onclick="this.closest('.vendor-row').remove()" class="p-2 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/30 rounded-md transition" title="Remove Row">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                     </button>
-                </div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-gray-200/70 dark:border-gray-700/70">
-                <div>
-                    <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Rating Bintang (0.0 - 5.0)</label>
-                    <input type="number" name="vendors[${vendorIndex}][rating_star]" value="0" min="0" max="5" step="0.1" placeholder="5.0" class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Jumlah Terjual (mis. 4000 atau 4RB+)</label>
-                    <input type="text" name="vendors[${vendorIndex}][sold_count]" value="0" placeholder="4RB+" class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Jumlah Penilaian (mis. 1900 atau 1,9RB)</label>
-                    <input type="text" name="vendors[${vendorIndex}][review_count]" value="0" placeholder="1,9RB" class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
                 </div>
             </div>
         `;

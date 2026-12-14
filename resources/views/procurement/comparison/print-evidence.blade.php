@@ -40,6 +40,11 @@
         .btn-secondary:hover {
             background: #e5e7eb;
         }
+        .btn-secondary.active {
+            background: #ecfdf5;
+            border-color: #059669;
+            color: #065f46;
+        }
         .btn-print {
             padding: 6px 14px;
             background: #0d9488;
@@ -96,9 +101,12 @@
             justify-content: space-between;
             transition: border-color 0.15s ease, background-color 0.15s ease;
         }
-        .evidence-box.is-saw-selected {
+        .evidence-box.is-winner-evidence {
             border: 1.5px solid #059669;
             background: #f0fdf4;
+        }
+        .evidence-box.is-hidden-by-filter {
+            display: none;
         }
         .evidence-caption {
             font-size: 10px;
@@ -116,7 +124,7 @@
             gap: 6px;
             flex-wrap: wrap;
         }
-        .saw-check-badge {
+        .winner-badge {
             display: inline-flex;
             align-items: center;
             gap: 3px;
@@ -127,28 +135,6 @@
             font-size: 9.5px;
             font-weight: 700;
             line-height: 1.1;
-        }
-        .saw-toggle-btn {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            padding: 2px 7px;
-            border-radius: 9999px;
-            border: 1px solid #d1d5db;
-            background: #ffffff;
-            color: #374151;
-            font-size: 9.5px;
-            font-weight: 600;
-            cursor: pointer;
-        }
-        .saw-toggle-btn:hover {
-            border-color: #059669;
-            color: #059669;
-        }
-        .evidence-box.is-saw-selected .saw-toggle-btn {
-            border-color: #059669;
-            background: #dcfce7;
-            color: #065f46;
         }
         .shot-cell {
             display: flex;
@@ -178,18 +164,18 @@
                 size: A4 portrait;
                 margin: 8mm 10mm;
             }
-            .toolbar,
-            .saw-toggle-btn { display: none !important; }
+            .toolbar { display: none !important; }
             body { margin: 0; }
             .doc-header { margin-bottom: 10px; padding-bottom: 5px; }
             .pair-rows { gap: 12px; }
             .pair-row { gap: 14px; }
             .evidence-box { padding: 6px; }
-            .evidence-box.is-saw-selected {
+            .evidence-box.is-hidden-by-filter { display: none !important; }
+            .evidence-box.is-winner-evidence {
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
             }
-            .saw-check-badge {
+            .winner-badge {
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
             }
@@ -200,7 +186,49 @@
 </head>
 <body>
     @php
-        $attachments = ($procurement->attachments ?? collect())->values();
+        $allAttachments = ($procurement->attachments ?? collect())->values();
+        $winner = $procurement->winnerVendor;
+
+        $winnerKeywords = collect([
+            strtolower((string) ($winner?->marketplace ?? '')),
+            strtolower((string) ($winner?->vendor_name ?? '')),
+        ])->flatMap(function ($str) {
+            $str = preg_replace('/\b(official|store|mall|id|indonesia)\b/i', ' ', $str);
+            return array_filter(preg_split('/[\s\-\/_,]+/', trim((string) $str)));
+        })->filter(fn ($k) => strlen($k) >= 3)->unique()->values();
+
+        $matchesWinner = function ($att) use ($winner, $winnerKeywords): bool {
+            if (!$winner) {
+                return true;
+            }
+
+            $attVendorId = data_get($att, 'vendor_id') ?? data_get($att, 'procurement_vendor_id');
+            if ($attVendorId !== null && (string) $attVendorId === (string) $winner->id) {
+                return true;
+            }
+
+            $haystack = strtolower(implode(' ', [
+                (string) data_get($att, 'original_name', ''),
+                (string) data_get($att, 'file_path', ''),
+                (string) data_get($att, 'notes', ''),
+            ]));
+
+            foreach ($winnerKeywords as $kw) {
+                if (str_contains($haystack, $kw)) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        $winnerAttachments = $winner
+            ? $allAttachments->filter(fn ($a) => $matchesWinner($a))->values()
+            : $allAttachments;
+
+        // Fallback agar tetap tampil jika lampiran belum punya penanda vendor pemenang
+        $attachments = $winnerAttachments->isNotEmpty() ? $winnerAttachments : $allAttachments;
+        $usingFallbackAll = $winner && $winnerAttachments->isEmpty() && $allAttachments->isNotEmpty();
 
         $resolveEvidenceUrl = function ($att): string {
             if (!$att) {
@@ -222,7 +250,6 @@
                     }
                     return \Illuminate\Support\Facades\Storage::disk('r2')->temporaryUrl($path, now()->addMinutes(60));
                 } catch (\Throwable $e) {
-                    // Continue to fallback.
                 }
             }
 
@@ -235,23 +262,10 @@
                 try {
                     return \Illuminate\Support\Facades\Storage::disk($disk)->url($path);
                 } catch (\Throwable $e) {
-                    // Continue to fallback.
                 }
             }
 
             return $rawUrl !== '' ? $rawUrl : ($path !== '' ? asset('storage/' . $path) : '');
-        };
-
-        // Automatically select only from the is_saw_selected column (no keyword guessing).
-        // Continue to honor the legacy [SAW:OK] filename marker when present.
-        $parseSawAutoFlag = function ($att): bool {
-            if (!$att) {
-                return false;
-            }
-            if ((bool) data_get($att, 'is_saw_selected', false)) {
-                return true;
-            }
-            return str_contains((string) data_get($att, 'original_name', ''), '[SAW:OK]');
         };
 
         $cleanAttachmentName = function ($att): string {
@@ -259,7 +273,7 @@
             return trim(str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', $rawName));
         };
 
-        $sorted = $attachments->sortBy(function ($a) {
+        $sorted = $allAttachments->sortBy(function ($a) {
             return [$a->created_at?->getTimestamp() ?? 0, $a->sort_order ?? 0, $a->id ?? 0];
         })->values();
 
@@ -278,10 +292,9 @@
                 ]);
             }
         } else {
-            $seq = $sorted;
-            for ($i = 0; $i < $seq->count(); $i += 2) {
-                $leftItem  = $seq->get($i);
-                $rightItem = $seq->get($i + 1);
+            for ($i = 0; $i < $sorted->count(); $i += 2) {
+                $leftItem  = $sorted->get($i);
+                $rightItem = $sorted->get($i + 1);
 
                 $rows->push([
                     'left'  => $leftItem ? [
@@ -310,12 +323,25 @@
 
     <div class="toolbar">
         <div class="doc-meta">
-            <strong>Attachment Document:</strong> Vendor Price Screenshot Evidence (Automatically selected based on SAW results)
+            <strong>Attachment Document:</strong>
+            @if($winner)
+                Bukti Nota &amp; Barang Vendor Terpilih (<strong>{{ $winner->vendor_name }}</strong>)
+                @if($usingFallbackAll)
+                    <span style="color:#b45309;">— belum ada tag vendor pada lampiran, menampilkan semua file</span>
+                @endif
+            @else
+                Semua Bukti Screenshot Vendor
+            @endif
         </div>
         <div class="toolbar-actions">
-            <button type="button" onclick="markAllSaw(true)" class="btn-secondary">Select All</button>
-            <button type="button" onclick="markAllSaw(false)" class="btn-secondary">Clear All</button>
-            <button type="button" onclick="clearSawMarks()" class="btn-secondary">Reset to SAW Results</button>
+            @if($winner && !$usingFallbackAll)
+                <button type="button" id="btnWinnerOnly" onclick="setWinnerOnly(true)" class="btn-secondary active">
+                    Winner Only ({{ $winnerAttachments->count() }})
+                </button>
+                <button type="button" id="btnShowAll" onclick="setWinnerOnly(false)" class="btn-secondary">
+                    Show All Vendors ({{ $allAttachments->count() }})
+                </button>
+            @endif
             <button type="button" onclick="window.print()" class="btn-print">
                 Print Evidence Images
             </button>
@@ -330,16 +356,16 @@
                 @if($procurement->finalComparison?->final_number)
                     <div><strong>Final PR:</strong> {{ $procurement->finalComparison->final_number }}</div>
                 @endif
-                @if($procurement->winnerVendor)
+                @if($winner)
                     <div>
-                        <strong>Selected Vendor:</strong> {{ $procurement->winnerVendor->vendor_name }}
-                        (Rp {{ number_format((float) $procurement->winnerVendor->total_price, 0, ',', '.') }})
+                        <strong>Selected Vendor:</strong> {{ $winner->vendor_name }}
+                        (Rp {{ number_format((float) $winner->total_price, 0, ',', '.') }})
                     </div>
                 @endif
             </div>
         </div>
         <div class="doc-meta" style="text-align: right;">
-            <div><strong>Attachments:</strong> {{ $attachments->count() }} images</div>
+            <div><strong>Attachments:</strong> <span id="visibleCountLabel">{{ $attachments->count() }}</span> images</div>
             <div><strong>Print Date:</strong> {{ now()->format('d/m/Y H:i') }}</div>
         </div>
     </div>
@@ -347,24 +373,22 @@
     @if($rows->isNotEmpty())
         <div class="pair-rows">
             @foreach($rows as $row)
-                <div class="pair-row">
-                    @foreach(['left', 'right'] as $side)
-                        @php
-                            $cell = $row[$side] ?? null;
-                            $attId = $cell ? ($cell['item']->id ?? md5(($cell['item']->file_path ?? '') . $cell['label'])) : null;
-                            $autoSaw = $cell ? $parseSawAutoFlag($cell['item']) : false;
-                        @endphp
+                @php
+                    $leftIsWinner  = ($row['left'] ?? null) ? ($usingFallbackAll || $matchesWinner($row['left']['item'])) : false;
+                    $rightIsWinner = ($row['right'] ?? null) ? ($usingFallbackAll || $matchesWinner($row['right']['item'])) : false;
+                @endphp
+                <div class="pair-row" data-pair-row>
+                    @foreach(['left' => $leftIsWinner, 'right' => $rightIsWinner] as $side => $isWin)
+                        @php $cell = $row[$side] ?? null; @endphp
                         @if($cell)
-                            <div class="evidence-box {{ $autoSaw ? 'is-saw-selected' : '' }}"
-                                 data-att-key="{{ $attId }}"
-                                 data-auto-saw="{{ $autoSaw ? '1' : '0' }}">
+                            <div class="evidence-box {{ $isWin ? 'is-winner-evidence' : '' }}"
+                                 data-is-winner="{{ $isWin ? '1' : '0' }}">
                                 <div class="evidence-caption">
                                     <span class="caption-left">
                                         <span>{{ $cell['label'] }}</span>
-                                        <span class="saw-check-badge" data-saw-badge style="{{ $autoSaw ? 'display: inline-flex;' : 'display: none;' }}">&#10003; SAW Selected</span>
-                                        <button type="button" class="saw-toggle-btn" onclick="toggleSawMark('{{ $attId }}')">
-                                            &#10003; Mark for SAW
-                                        </button>
+                                        @if($isWin && $winner)
+                                            <span class="winner-badge">&#10003; {{ $winner->vendor_name }}</span>
+                                        @endif
                                     </span>
                                     <span>{{ \Illuminate\Support\Str::limit($cleanAttachmentName($cell['item']), 32) }}</span>
                                 </div>
@@ -385,77 +409,44 @@
 
     <script>
         (function () {
-            const storageKey = 'saw_manual_override_evidence_{{ $procurement->id ?? 'default' }}';
+            let winnerOnlyMode = {{ ($winner && !$usingFallbackAll) ? 'true' : 'false' }};
 
-            function loadOverride() {
-                try {
-                    const raw = localStorage.getItem(storageKey);
-                    const parsed = raw ? JSON.parse(raw) : {};
-                    return (parsed && typeof parsed === 'object') ? parsed : {};
-                } catch (e) {
-                    return {};
-                }
-            }
+            function applyFilter() {
+                let visibleCount = 0;
 
-            function saveOverride(obj) {
-                try {
-                    localStorage.setItem(storageKey, JSON.stringify(obj));
-                } catch (e) {}
-            }
+                document.querySelectorAll('[data-pair-row]').forEach((row) => {
+                    const boxes = Array.from(row.querySelectorAll('.evidence-box'));
+                    let rowVisibleBoxes = 0;
 
-            function isSelected(box, overrides) {
-                const key = box.getAttribute('data-att-key');
-                const autoVal = box.getAttribute('data-auto-saw') === '1';
-                if (Object.prototype.hasOwnProperty.call(overrides, key)) {
-                    return Boolean(overrides[key]);
-                }
-                return autoVal;
-            }
+                    boxes.forEach((box) => {
+                        const isWinner = box.getAttribute('data-is-winner') === '1';
+                        const show = !winnerOnlyMode || isWinner;
+                        box.classList.toggle('is-hidden-by-filter', !show);
+                        if (show) {
+                            rowVisibleBoxes++;
+                            visibleCount++;
+                        }
+                    });
 
-            function renderMarks() {
-                const overrides = loadOverride();
-                document.querySelectorAll('.evidence-box[data-att-key]').forEach((box) => {
-                    const checked = isSelected(box, overrides);
-                    box.classList.toggle('is-saw-selected', checked);
-
-                    const badge = box.querySelector('[data-saw-badge]');
-                    if (badge) {
-                        badge.style.display = checked ? 'inline-flex' : 'none';
-                    }
-
-                    const btn = box.querySelector('.saw-toggle-btn');
-                    if (btn) {
-                        btn.innerHTML = checked ? '&#10003; SAW Selected (Change)' : '&#10003; Mark for SAW';
-                    }
+                    row.style.display = rowVisibleBoxes > 0 ? '' : 'none';
                 });
+
+                const countEl = document.getElementById('visibleCountLabel');
+                if (countEl) countEl.textContent = String(visibleCount);
+
+                const btnWinner = document.getElementById('btnWinnerOnly');
+                const btnAll = document.getElementById('btnShowAll');
+                if (btnWinner) btnWinner.classList.toggle('active', winnerOnlyMode);
+                if (btnAll) btnAll.classList.toggle('active', !winnerOnlyMode);
             }
 
-            window.toggleSawMark = function (key) {
-                const box = document.querySelector('.evidence-box[data-att-key="' + key + '"]');
-                if (!box) return;
-                const overrides = loadOverride();
-                const current = isSelected(box, overrides);
-                overrides[key] = !current;
-                saveOverride(overrides);
-                renderMarks();
+            window.setWinnerOnly = function (onlyWinner) {
+                winnerOnlyMode = Boolean(onlyWinner);
+                applyFilter();
             };
 
-            window.markAllSaw = function (value) {
-                const overrides = {};
-                document.querySelectorAll('.evidence-box[data-att-key]').forEach((box) => {
-                    overrides[box.getAttribute('data-att-key')] = value;
-                });
-                saveOverride(overrides);
-                renderMarks();
-            };
-
-            window.clearSawMarks = function () {
-                saveOverride({});
-                renderMarks();
-            };
-
-            document.addEventListener('DOMContentLoaded', renderMarks);
-            renderMarks();
+            document.addEventListener('DOMContentLoaded', applyFilter);
+            applyFilter();
         })();
     </script>
 </body>

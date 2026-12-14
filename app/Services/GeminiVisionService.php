@@ -347,7 +347,6 @@ class GeminiVisionService
                     $status  = $response->status();
                     $message = data_get($body, 'error.message') ?? 'Gemini API gagal: ' . $status;
 
-                    // Dual-stack servers often have IPv6 geo-flagged by Google while IPv4 succeeds; retry once over IPv4 before failing.
                     if (str_contains(strtolower((string) $message), 'location is not supported')) {
                         if (!$useIpv4) {
                             Log::warning('Gemini API menolak lokasi IP default, mencoba ulang via IPv4.', [
@@ -404,56 +403,27 @@ class GeminiVisionService
     private function buildMonotaroPrompt(): string
     {
         return <<<'PROMPT'
-Kamu adalah AI yang menganalisis screenshot dari website **monotaro.id** (Monotaro Indonesia).
+Kamu adalah AI yang menganalisis screenshot halaman checkout / ringkasan pesanan dari **monotaro.id** (Monotaro Indonesia).
+Fokus utama adalah membandingkan TOTAL AKHIR bersih antar vendor/kanal. JANGAN ekstrak rating bintang, jumlah terjual, atau jumlah penilaian.
+JANGAN masukkan proteksi atau asuransi (Proteksi Kerusakan, Proteksi Elektronik, Asuransi Pengiriman) ke dalam items maupun total_price.
 
-Ciri khas layout Monotaro:
-- Header ada logo "monotaro.id"
-- Ada section "Review Pesanan" dengan tabel produk (Produk | Jumlah | Waktu persiapan barang | Total Harga (Sebelum PPN))
-- Ada bagian "Rangkuman Pesanan" (kanan): Subtotal Sebelum PPN, Biaya Pengiriman, PPN
-- Ada "Total Pesanan" dalam huruf besar
-- Metode pembayaran misalnya "BCA Virtual Account"
-- Ada nomor PO dan opsi "Butuh Faktur Pajak?"
-
-Ekstrak data berikut dari screenshot monotaro.id:
-
-═══ DATA VENDOR ═══
-- vendor_name: default "Monotaro" (atau nama toko kalau ada)
+Ekstrak data berikut:
+- vendor_name: "Monotaro"
 - marketplace: "Monotaro"
-- company_name: "PT Monotaro Indonesia" (kalau terlihat)
-- store_url: URL Monotaro kalau terlihat
-
-═══ RINCIAN BIAYA (angka saja, tanpa titik/koma) ═══
-- subtotal: "Subtotal Sebelum PPN"
-- shipping_cost: "Biaya Pengiriman"
-- discount_voucher: diskon kalau ada (default 0)
-- tax_ppn: "PPN" (biasanya 11% atau 12%)
-- total_before_tax: subtotal + shipping - diskon
-- total_price: "Total Pesanan" (angka besar di kanan bawah)
-- tax_note: "Exclude Tax" (karena Monotaro biasa exclude PPN)
-
-═══ METODE PEMBAYARAN ═══
-- payment_method: "Virtual Account" / "Transfer Bank" / "COD"
-- payment_bank: mis. "BCA Virtual Account", "Mandiri", "BNI"
-
-═══ PENGIRIMAN & REPUTASI ═══
-- estimated_delivery: gabungan dari "Waktu persiapan barang" + kurir, mis. "4-5 Sep"
-- rating_star: rating bintang (0.0 - 5.0) jika terlihat (default 0)
-- review_count: jumlah penilaian/ulasan jika terlihat (mis. "1,9RB" atau 1900, default 0)
-- sold_count: jumlah terjual jika terlihat (mis. "4RB+" atau 4000, default 0)
-
-═══ DETAIL PRODUK (items array) ═══
-Untuk setiap baris di tabel "Review Pesanan":
-- product_name: nama produk (mis. "Kantong Plastik...")
-- variant: "-"
-- sku: "No. SKU: S034771419" → isi "S034771419"
-- quantity: kolom "Jumlah"
-- unit_price: harga satuan (dari "Rp28.900")
-- subtotal: quantity × unit_price
-- stock_status: "Ready Stock" / dll
-- weight: angka desimal saja tanpa satuan "kg" (mis. dari "Berat = 0.83 kg" → 0.83, default null)
-
-═══ CATATAN ═══
+- company_name: "PT Monotaro Indonesia"
+- store_url: URL Monotaro jika terlihat
+- subtotal: "Subtotal Sebelum PPN" (angka bulat)
+- shipping_cost: "Biaya Pengiriman" (angka bulat)
+- discount_voucher: diskon/voucher (angka positif, default 0)
+- tax_ppn: "PPN" (angka bulat, default 0)
+- total_before_tax: subtotal + shipping_cost - discount_voucher
+- total_price: "Total Pesanan" (angka bulat akhir di kanan bawah, tanpa proteksi)
+- tax_note: "Exclude Tax" atau "Include Tax"
+- payment_method: metode pembayaran jika terlihat
+- payment_bank: bank/VA jika terlihat
+- estimated_delivery: estimasi pengiriman/waktu persiapan jika terlihat
 - notes: info penting (nomor PO, promo, dll)
+- items: daftar produk non-proteksi (product_name, variant, sku, quantity, unit_price, subtotal, stock_status, weight)
 
 Balas HANYA dengan JSON MURNI (tanpa markdown):
 {
@@ -470,22 +440,19 @@ Balas HANYA dengan JSON MURNI (tanpa markdown):
       "total_before_tax": 0,
       "total_price": 0,
       "tax_note": "Exclude Tax",
-      "payment_method": "Virtual Account",
-      "payment_bank": "BCA Virtual Account",
-      "estimated_delivery": "...",
-      "rating_star": 0,
-      "review_count": 0,
-      "sold_count": 0,
-      "notes": "...",
+      "payment_method": null,
+      "payment_bank": null,
+      "estimated_delivery": null,
+      "notes": null,
       "items": [
         {
           "product_name": "...",
           "variant": null,
-          "sku": "...",
+          "sku": null,
           "quantity": 1,
           "unit_price": 0,
           "subtotal": 0,
-          "stock_status": "Ready Stock",
+          "stock_status": null,
           "weight": null
         }
       ]
@@ -495,79 +462,49 @@ Balas HANYA dengan JSON MURNI (tanpa markdown):
 
 ATURAN:
 1. Semua harga HARUS angka bulat (integer), tanpa titik/koma/Rp.
-2. Prioritas angka "Total Pesanan" sebagai total_price.
-3. Berat (weight) HARUS angka saja tanpa "kg".
-4. Kalau beberapa screenshot, GABUNG jadi 1 vendor Monotaro (merge items).
-5. Jangan tambahkan apapun di luar JSON.
+2. Proteksi/asuransi WAJIB dikecualikan dari items dan total_price (jika Total Pembayaran menyertakan Total Proteksi Produk, kurangi nilai proteksinya).
+3. Jika beberapa screenshot dari Monotaro, GABUNG jadi 1 vendor (merge items).
+4. Jangan tambahkan apapun di luar JSON.
 PROMPT;
     }
 
     private function buildOthersPrompt(): string
     {
         return <<<'PROMPT'
-Kamu adalah AI yang menganalisis screenshot dari marketplace Indonesia **SELAIN Monotaro**.
+Kamu adalah AI yang menganalisis screenshot halaman checkout / ringkasan pesanan dari marketplace Indonesia **SELAIN Monotaro** (Shopee, Tokopedia, Lazada, Bukalapak, Blibli, dll).
 
-Marketplace yang didukung: **Shopee, Tokopedia, Lazada, Bukalapak, Blibli, dan lainnya**.
-
-Ciri khas tiap marketplace:
-- **Shopee**: warna orange, "Total Pesanan", "Voucher Toko", "Opsi Pengiriman", kurir (Reguler, Hemat Kargo), serta di halaman produk ada rating bintang (mis. "5.0 ★★★★★"), jumlah penilaian (mis. "1,9RB Penilaian"), dan jumlah terjual (mis. "4RB+ Terjual")
-- **Tokopedia**: warna hijau, "Total Bayar", "Asuransi Pengiriman", rating bintang, terjual, ulasan
-- **Lazada**: warna biru-ungu, "Total Pembayaran", rating & terjual
-- **Bukalapak**: merah, "Total Harga"
-- **Blibli**: biru, "Total Pembayaran"
+Fokus utama adalah membandingkan TOTAL AKHIR bersih antar vendor/kanal.
+- JANGAN ekstrak rating bintang, jumlah terjual, atau jumlah penilaian.
+- WAJIB MENGECUALIKAN proteksi/asuransi: baris "Proteksi Kerusakan +", "Proteksi Elektronik", "Proteksi Kualitas Produk", "Asuransi Pengiriman", maupun "Total Proteksi Produk" TIDAK boleh masuk ke `items` dan TIDAK boleh ikut dihitung dalam `total_price`.
+- Jika di ringkasan akhir ada "Total Pembayaran" dan "Total Proteksi Produk", maka `total_price` = (Total Pembayaran - Total Proteksi Produk), atau hitung langsung dari:
+  Subtotal Pesanan + Subtotal Pengiriman + Subtotal Ukuran Khusus + Biaya Layanan - Total Diskon Pengiriman - Subtotal Diskon Promo.
 
 Ekstrak data berikut:
-
-═══ DATA VENDOR ═══
-- vendor_name: nama toko/vendor (mis. "Pusat Grosir ATK Murah Bdg" atau "Shopee")
-- marketplace: platformnya ("Shopee" / "Tokopedia" / "Lazada" / "Bukalapak" / "Blibli")
-- company_name: nama PT/CV kalau terlihat
-- store_url: URL toko kalau terlihat
-
-═══ RINCIAN BIAYA (angka saja, tanpa titik/koma) ═══
-- subtotal: total harga produk sebelum ongkir
-- shipping_cost: "Ongkir" / "Biaya Pengiriman" / "Opsi Pengiriman"
-- discount_voucher: "Voucher Toko" / "Diskon" / "Kupon" (angka positif)
-- tax_ppn: "PPN" kalau ada
-- total_before_tax: subtotal + ongkir - diskon
-- total_price: "Total Pesanan" / "Total Bayar" / "Total Pembayaran"
+- vendor_name: "Shopee" (jika mode Shopee / semua screenshot checkout Shopee) atau nama marketplace/vendor
+- marketplace: "Shopee" / "Tokopedia" / "Lazada" / "Bukalapak" / "Blibli"
+- company_name: nama PT/CV jika terlihat
+- store_url: URL jika terlihat
+- subtotal: total harga produk sebelum ongkir & proteksi (angka bulat)
+- shipping_cost: total ongkir / pengiriman setelah diskon ongkir jika terlihat (angka bulat)
+- discount_voucher: total diskon/voucher/promo (angka positif, default 0)
+- tax_ppn: PPN / biaya layanan jika dipisah (angka bulat, default 0)
+- total_before_tax: subtotal + shipping_cost - discount_voucher
+- total_price: total akhir bersih TANPA proteksi (angka bulat)
 - tax_note: "Include Tax" atau "Exclude Tax"
-
-═══ METODE PEMBAYARAN ═══
-- payment_method: "Transfer Bank" / "COD" / "QRIS" / "Virtual Account"
-- payment_bank: nama bank kalau ada (BCA, Mandiri, BNI, dll)
-
-═══ PENGIRIMAN & REPUTASI PRODUK/TOKO ═══
-- estimated_delivery: mis. "4-5 Sep dengan Reguler" atau "2 - 3 Des"
-- rating_star: angka rating bintang (0.0 - 5.0), mis. dari "5.0 ★★★★★" → 5.0
-- review_count: jumlah penilaian/ulasan, mis. dari "1,9RB Penilaian" → "1,9RB" atau 1900
-- sold_count: jumlah terjual, mis. dari "4RB+ Terjual" → "4RB+" atau 4000
-
-═══ DETAIL PRODUK (items array) ═══
-Untuk setiap produk:
-- product_name: nama produk lengkap
-- variant: "Variasi: Spiderman" → isi "Spiderman"
-- sku: nomor SKU kalau ada
-- quantity: jumlah
-- unit_price: harga satuan
-- subtotal: quantity × unit_price
-- stock_status: "Ready Stock" / "Habis"
-- weight: angka desimal saja tanpa satuan "kg" (mis. 11.62, default null)
-- rating_star: angka rating bintang produk jika terlihat (0.0 - 5.0)
-- review_count: jumlah penilaian produk jika terlihat (mis. "1,9RB")
-- sold_count: jumlah terjual produk jika terlihat (mis. "4RB+")
-
-═══ CATATAN ═══
-- notes: info penting
+- payment_method: metode pembayaran jika terlihat
+- payment_bank: bank/VA/QRIS jika terlihat
+- estimated_delivery: rentang tanggal/estimasi kirim jika terlihat (mis. "16 - 19 Des")
+- notes: catatan ringkas (mis. "Total Proteksi Produk Rp48.500 dikecualikan")
+- items: daftar produk pesanan saja (tanpa proteksi/asuransi)
 
 Balas HANYA dengan JSON MURNI (tanpa markdown):
 {
   "vendors": [
     {
-      "vendor_name": "...",
-      "marketplace": "...",
-      "company_name": "...",
-      "store_url": "...",
+      "vendor_name": "Shopee",
+      "marketplace": "Shopee",
+      "company_name": null,
+      "store_url": null,
       "subtotal": 0,
       "shipping_cost": 0,
       "discount_voucher": 0,
@@ -575,26 +512,20 @@ Balas HANYA dengan JSON MURNI (tanpa markdown):
       "total_before_tax": 0,
       "total_price": 0,
       "tax_note": "Include Tax",
-      "payment_method": "...",
-      "payment_bank": "...",
-      "estimated_delivery": "...",
-      "rating_star": 0,
-      "review_count": 0,
-      "sold_count": 0,
-      "notes": "...",
+      "payment_method": null,
+      "payment_bank": null,
+      "estimated_delivery": null,
+      "notes": null,
       "items": [
         {
           "product_name": "...",
-          "variant": "...",
-          "sku": "...",
+          "variant": null,
+          "sku": null,
           "quantity": 1,
           "unit_price": 0,
           "subtotal": 0,
-          "stock_status": "...",
-          "weight": null,
-          "rating_star": 0,
-          "review_count": 0,
-          "sold_count": 0
+          "stock_status": null,
+          "weight": null
         }
       ]
     }
@@ -603,25 +534,18 @@ Balas HANYA dengan JSON MURNI (tanpa markdown):
 
 ATURAN PENTING:
 1. Semua harga HARUS angka bulat (integer), tanpa titik/koma/Rp.
-2. Ambil rating_star, review_count, dan sold_count jika terlihat di halaman produk/toko.
-3. Berat (weight) HARUS angka saja tanpa "kg".
-4. Kalau ada beberapa screenshot dari vendor SAMA, GABUNG jadi 1 vendor.
-5. Kalau beda vendor, hasilkan multiple entries.
-6. Field yang tidak terlihat: null atau 0.
-7. Jangan tambahkan apapun di luar JSON.
+2. Proteksi/asuransi WAJIB dikecualikan dari items dan total_price.
+3. Jika beberapa screenshot berasal dari checkout/kanal yang sama, GABUNG jadi 1 entry.
+4. Jangan tambahkan apapun di luar JSON.
 PROMPT;
     }
 
     private function buildGenericPrompt(): string
     {
         return <<<'PROMPT'
-Kamu adalah AI yang menganalisis screenshot dari marketplace Indonesia.
-
-Untuk SETIAP screenshot, ekstrak:
-- vendor_name, marketplace, company_name, store_url
-- subtotal, shipping_cost, discount_voucher, tax_ppn, total_before_tax, total_price, tax_note
-- payment_method, payment_bank, estimated_delivery, rating_star, review_count, sold_count, notes
-- items (array): product_name, variant, sku, quantity, unit_price, subtotal, stock_status, weight, rating_star, review_count, sold_count
+Kamu adalah AI yang menganalisis screenshot checkout / ringkasan pesanan marketplace Indonesia untuk perbandingan total akhir.
+Abaikan rating bintang, jumlah terjual, dan penilaian.
+Kecualikan proteksi/asuransi (Proteksi Kerusakan, Proteksi Elektronik, Asuransi, Total Proteksi Produk) dari items dan total_price.
 
 Balas HANYA dengan JSON MURNI:
 {
@@ -629,29 +553,32 @@ Balas HANYA dengan JSON MURNI:
     {
       "vendor_name": "...",
       "marketplace": "...",
+      "subtotal": 0,
+      "shipping_cost": 0,
+      "discount_voucher": 0,
+      "tax_ppn": 0,
+      "total_before_tax": 0,
       "total_price": 0,
       "tax_note": "Include Tax",
       "estimated_delivery": null,
-      "rating_star": 0,
-      "review_count": 0,
-      "sold_count": 0,
+      "notes": null,
       "items": [
         {
           "product_name": "...",
+          "variant": null,
+          "sku": null,
           "quantity": 1,
           "unit_price": 0,
           "subtotal": 0,
-          "weight": null,
-          "rating_star": 0,
-          "review_count": 0,
-          "sold_count": 0
+          "stock_status": null,
+          "weight": null
         }
       ]
     }
   ]
 }
 
-ATURAN: harga angka bulat, weight angka tanpa "kg", ambil rating_star/review_count/sold_count jika terlihat, gabung vendor sama, jangan tambahkan apapun di luar JSON.
+ATURAN: harga angka bulat tanpa proteksi, weight angka tanpa "kg", gabung vendor/kanal yang sama, jangan tambahkan apapun di luar JSON.
 PROMPT;
     }
 }

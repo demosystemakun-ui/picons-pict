@@ -232,11 +232,11 @@
     .att-doc-meta { font-size: 10.5px; color: #374151; line-height: 1.4; }
     .att-grid-table { width: 100%; border-collapse: separate; border-spacing: 12px 12px; margin: -12px; table-layout: fixed; }
     .att-cell { width: 50%; vertical-align: top; border: 1px solid #d1d5db; border-radius: 6px; padding: 8px 10px; background: #ffffff; }
-    .att-cell.is-saw-selected { border: 1.5px solid #059669; background: #f0fdf4; }
+    .att-cell.is-winner-evidence { border: 1.5px solid #059669; background: #f0fdf4; }
     .att-cell-empty { width: 50%; border: none; }
     .att-caption { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 10px; color: #4b5563; }
     .att-caption td { border: none; padding: 0; vertical-align: middle; }
-    .saw-badge { display: inline-block; padding: 2px 7px; border-radius: 8px; background: #059669; color: #ffffff; font-size: 9px; font-weight: bold; }
+    .winner-badge { display: inline-block; padding: 2px 7px; border-radius: 8px; background: #059669; color: #ffffff; font-size: 9px; font-weight: bold; }
     .att-img-wrap { text-align: center; height: 210px; display: flex; align-items: center; justify-content: center; }
     .att-img-wrap img { max-width: 100%; max-height: 205px; width: auto; height: auto; object-fit: contain; }
 
@@ -294,12 +294,12 @@
         }
     }
 
-    $p           = $procurement;
-    $pr1         = $pr1 ?? ($p['pr1'] ?? null);
-    $vendors     = collect($p['vendors'] ?? [])->values();
-    $winner      = $p['winner'] ?? null;
-    $budget      = strtolower(trim((string) ($p['budget_type'] ?? '')));
-    $attachments = collect($p['attachments'] ?? [])->values();
+    $p              = $procurement;
+    $pr1            = $pr1 ?? ($p['pr1'] ?? null);
+    $vendors        = collect($p['vendors'] ?? [])->values();
+    $winner         = $p['winner'] ?? null;
+    $budget         = strtolower(trim((string) ($p['budget_type'] ?? '')));
+    $allAttachments = collect($p['attachments'] ?? [])->values();
 
     $money    = fn ($n) => number_format((float) $n, 0, ',', '.');
     $taxLabel = fn ($v) => ((float) ($v['tax_ppn'] ?? 0)) > 0 ? 'Including Tax' : 'Exclude Tax';
@@ -477,6 +477,51 @@
         };
     };
 
+    /* ── Filter lampiran hanya milik vendor terpilih ($winner) ── */
+    $winnerId       = is_array($winner) ? ($winner['id'] ?? null) : ($winner->id ?? null);
+    $winnerLabel    = $winner ? $vName($winner) : '';
+    $winnerKeywords = collect([
+        strtolower((string) (is_array($winner) ? ($winner['marketplace'] ?? '') : ($winner->marketplace ?? ''))),
+        strtolower($winnerLabel),
+    ])->flatMap(function ($str) {
+        $str = preg_replace('/\b(official|store|mall|id|indonesia)\b/i', ' ', $str);
+        return array_filter(preg_split('/[\s\-\/_,]+/', trim((string) $str)));
+    })->filter(fn ($k) => strlen($k) >= 3)->unique()->values();
+
+    $matchesWinnerAttachment = function ($att) use ($winner, $winnerId, $winnerKeywords): bool {
+        if (!$winner) {
+            return true;
+        }
+
+        $attVendorId = is_array($att)
+            ? ($att['vendor_id'] ?? $att['procurement_vendor_id'] ?? null)
+            : ($att->vendor_id ?? $att->procurement_vendor_id ?? null);
+
+        if ($winnerId !== null && $attVendorId !== null && (string) $attVendorId === (string) $winnerId) {
+            return true;
+        }
+
+        $haystack = strtolower(implode(' ', [
+            (string) (is_array($att) ? ($att['original_name'] ?? '') : ($att->original_name ?? '')),
+            (string) (is_array($att) ? ($att['file_path'] ?? '') : ($att->file_path ?? '')),
+            (string) (is_array($att) ? ($att['notes'] ?? '') : ($att->notes ?? '')),
+        ]));
+
+        foreach ($winnerKeywords as $kw) {
+            if (str_contains($haystack, $kw)) {
+                return true;
+            }
+        }
+
+        return false;
+    };
+
+    $winnerAttachments = $winner
+        ? $allAttachments->filter(fn ($a) => $matchesWinnerAttachment($a))->values()
+        : $allAttachments;
+
+    $attachments = $winnerAttachments->isNotEmpty() ? $winnerAttachments : $allAttachments;
+
     $resolvePrintImage = function ($att): ?string {
         if (!$att) return null;
         $publicUrl = is_array($att) ? ($att['public_url'] ?? $att['image_url'] ?? $att['url'] ?? '') : ($att->public_url ?? $att->image_url ?? $att->url ?? '');
@@ -491,14 +536,6 @@
             return $r2Base !== '' ? ($r2Base . '/' . $path) : asset('storage/' . $path);
         }
         return null;
-    };
-
-    $parseSawAutoFlag = function ($att): bool {
-        if (!$att) return false;
-        $flag = is_array($att) ? ($att['is_saw_selected'] ?? false) : ($att->is_saw_selected ?? false);
-        if ((bool) $flag) return true;
-        $rawName = (string) (is_array($att) ? ($att['original_name'] ?? '') : ($att->original_name ?? ''));
-        return str_contains($rawName, '[SAW:OK]');
     };
 
     $cleanAttachmentName = function ($att): string {
@@ -921,7 +958,7 @@
     </div>
 @endif
 
-{{-- ═══ LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR (6 gambar / halaman) ═══ --}}
+{{-- ═══ LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR TERPILIH (6 gambar / halaman) ═══ --}}
 @if($hasEvidence)
     @foreach($evidencePages as $pageIdx => $pageRows)
         <div class="sheet attachment-section">
@@ -931,12 +968,12 @@
                 <table class="att-header-table">
                     <tr>
                         <td>
-                            <div class="att-doc-title">LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR</div>
+                            <div class="att-doc-title">LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR TERPILIH</div>
                             <div class="att-doc-meta">
                                 <div><strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp; <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }}</div>
                                 @if($winner)
                                     <div>
-                                        <strong>Vendor Terpilih:</strong> {{ $vName($winner) }}
+                                        <strong>Vendor Terpilih:</strong> {{ $winnerLabel }}
                                         (Rp {{ $money($winner['total_price'] ?? 0) }})
                                     </div>
                                 @endif
@@ -950,7 +987,7 @@
                 </table>
             @else
                 <div class="att-doc-meta" style="margin-bottom:10px; border-bottom:1px solid #9ca3af; padding-bottom:6px;">
-                    <strong>LAMPIRAN BUKTI (lanjutan)</strong> — {{ $p['no'] ?? '-' }} — halaman {{ $pageIdx + 1 }}/{{ count($evidencePages) }}
+                    <strong>LAMPIRAN BUKTI VENDOR TERPILIH (lanjutan)</strong> — {{ $p['no'] ?? '-' }} — halaman {{ $pageIdx + 1 }}/{{ count($evidencePages) }}
                 </div>
             @endif
 
@@ -959,18 +996,17 @@
                     <tr class="att-grid-row">
                         @foreach(['left', 'right'] as $side)
                             @php
-                                $cell    = $row[$side] ?? null;
-                                $autoSaw = $cell ? $parseSawAutoFlag($cell['item']) : false;
-                                $imgSrc  = $cell ? $resolvePrintImage($cell['item']) : null;
+                                $cell   = $row[$side] ?? null;
+                                $imgSrc = $cell ? $resolvePrintImage($cell['item']) : null;
                             @endphp
                             @if($cell)
-                                <td class="att-cell {{ $autoSaw ? 'is-saw-selected' : '' }}">
+                                <td class="att-cell {{ $winner ? 'is-winner-evidence' : '' }}">
                                     <table class="att-caption">
                                         <tr>
                                             <td>
                                                 <strong>{{ $cell['label'] }}</strong>
-                                                @if($autoSaw)
-                                                    &nbsp;<span class="saw-badge">&#10003; Terpilih SAW</span>
+                                                @if($winner && $winnerLabel !== '')
+                                                    &nbsp;<span class="winner-badge">&#10003; {{ $winnerLabel }}</span>
                                                 @endif
                                             </td>
                                             <td style="text-align: right;">

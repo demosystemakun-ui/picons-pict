@@ -48,13 +48,10 @@
         }
     }
 
-    $winner = $procurement->winnerVendor;
-    $winnerStar = (float) ($winner->rating_star ?? $winner->saw_rating ?? 0);
-    $winnerSold = (int) ($winner->sold_count ?? 0);
-    $winnerRev  = (int) ($winner->review_count ?? 0);
+    $winner  = $procurement->winnerVendor;
     $isAdmin = auth()->user()?->hasAnyRole(['Super Admin', 'Admin']) ?? false;
 
-    $hasWinner = !is_null($winner);
+    $hasWinner       = !is_null($winner);
     $showScanSection = $isAdmin && !$hasWinner;
 
     if (isset($displayWinnerItems) && $displayWinnerItems instanceof \Illuminate\Support\Collection) {
@@ -227,10 +224,12 @@
             }
         }
 
+        $cleanLabel = str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', (string) ($att->original_name ?? $att->file_name ?? basename($rawPath ?: 'Lampiran')));
+
         return [
             'id'    => $att->id ?? null,
             'type'  => strtoupper((string) ($att->attachment_type ?? $att->type ?? 'lampiran')),
-            'label' => (string) ($att->original_name ?? $att->file_name ?? basename($rawPath ?: 'Lampiran')),
+            'label' => $cleanLabel,
             'url'   => $url,
         ];
     })->values();
@@ -556,6 +555,11 @@
     </div>
 
     {{-- ═══ ALERTS ═══ --}}
+    @if(session('success'))
+        <div class="rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800/60 px-5 py-4">
+            <p class="text-sm font-medium text-emerald-800 dark:text-emerald-300">{{ session('success') }}</p>
+        </div>
+    @endif
     @if(session('error'))
         <div class="rounded-xl bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800/60 px-5 py-4">
             <p class="text-sm font-medium text-rose-800 dark:text-rose-300">{{ session('error') }}</p>
@@ -584,15 +588,16 @@
                     </div>
                     <div>
                         <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Scan Vendor Screenshots with AI</h2>
-                        <p class="text-xs text-gray-500 dark:text-gray-400">Upload atau paste (Ctrl + V) screenshot nota/checkout &amp; halaman barang sebagai lampiran dan bahan evaluasi SAW</p>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Upload atau paste (Ctrl + V) screenshot nota/checkout &amp; halaman barang (total akhir tanpa biaya proteksi)</p>
                     </div>
                 </div>
                 <span class="inline-flex items-center rounded-full border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-900/30 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                    AI Gemini Vision + Multi-Criteria SAW
+                    AI Gemini Vision · Total Checkout Akhir
                 </span>
             </header>
 
-            <div class="p-6 space-y-5">
+            <form id="aiScanForm" method="POST" enctype="multipart/form-data" class="p-6 space-y-5">
+                @csrf
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
                     <div id="aiDropzone"
                          onclick="document.getElementById('aiScreenshotInput').click()"
@@ -611,33 +616,33 @@
                     <div class="lg:col-span-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/30 p-4 flex flex-col justify-between">
                         <div>
                             <label for="screenshotType" class="block text-xs font-semibold text-gray-800 dark:text-gray-200 mb-2">Jenis Lampiran Screenshot</label>
-                            <select id="screenshotType" class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
-                                <option value="auto">Auto Detect (Nota / Barang)</option>
+                            <select id="screenshotType" name="default_type" class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
+                                <option value="">Auto Detect (Nota / Barang)</option>
                                 <option value="invoice">Nota / Checkout</option>
                                 <option value="product">Halaman Barang</option>
                             </select>
                         </div>
                         <p class="text-xs text-gray-500 dark:text-gray-400 mt-3 leading-relaxed">
-                            Seleksi SAW per produk berlaku untuk gabungan 1 kali proses scan. Jika ada scan berikutnya dengan produk sejenis, scan baru diproses sebagai batch tersendiri.
+                            AI otomatis menghitung total pembayaran akhir (barang + ongkir + biaya layanan - diskon) tanpa memasukkan biaya proteksi/asuransi, lalu memilih total termurah sebagai pemenang.
                         </p>
                     </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <button type="button" onclick="triggerAiScan(this, '{{ route('procurement.comparisons.scan', $procurement) }}')"
+                    <button type="button" onclick="triggerAiScan(this, '{{ route('procurement.comparisons.scan', $procurement) }}', 'shopee')"
                             class="w-full rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition disabled:opacity-60">
-                        Scan Shopee (Merge)
+                        Scan Shopee
                     </button>
-                    <button type="button" onclick="triggerAiScan(this, '{{ route('procurement.comparisons.scan.monotaro', $procurement) }}')"
+                    <button type="button" onclick="triggerAiScan(this, '{{ route('procurement.comparisons.scan.monotaro', $procurement) }}', 'monotaro')"
                             class="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition disabled:opacity-60">
                         Scan Monotaro
                     </button>
-                    <button type="button" onclick="triggerAiScan(this, '{{ route('procurement.comparisons.scan.others', $procurement) }}')"
+                    <button type="button" onclick="triggerAiScan(this, '{{ route('procurement.comparisons.scan.others', $procurement) }}', 'others')"
                             class="w-full rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition disabled:opacity-60">
                         Scan Other Marketplaces
                     </button>
                 </div>
-            </div>
+            </form>
         </section>
     @endif
 
@@ -651,7 +656,7 @@
             </div>
             <div>
                 <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Procurement Request Info</h2>
-                <p class="text-xs text-gray-500 dark:text-gray-400">Data dari PR Awal &amp; vendor pemenang (SAW multi-kriteria)</p>
+                <p class="text-xs text-gray-500 dark:text-gray-400">Data dari PR Awal &amp; vendor pemenang (perbandingan total akhir)</p>
             </div>
         </header>
         <div class="p-6 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 text-sm">
@@ -678,7 +683,6 @@
                     <dt class="text-gray-500 dark:text-gray-400">Winner Vendor</dt>
                     <dd class="font-semibold text-emerald-600 dark:text-emerald-400">
                         {{ $winner?->vendor_name ?? '-' }}
-                        <span class="ml-1 text-xs font-medium text-amber-600 dark:text-amber-400">· ★ {{ number_format($winnerStar, 1) }}</span>
                     </dd>
                 </div>
                 <div class="flex justify-between gap-4">
@@ -694,10 +698,8 @@
                     <dd class="text-gray-700 dark:text-gray-300">{{ $winner?->estimated_delivery ?? '-' }}</dd>
                 </div>
                 <div class="flex justify-between gap-4">
-                    <dt class="text-gray-500 dark:text-gray-400">Terjual &amp; Penilaian</dt>
-                    <dd class="text-gray-700 dark:text-gray-300 font-medium">
-                        {{ number_format($winnerSold, 0, ',', '.') }} terjual · {{ number_format($winnerRev, 0, ',', '.') }} penilaian
-                    </dd>
+                    <dt class="text-gray-500 dark:text-gray-400">Total Item</dt>
+                    <dd class="text-gray-700 dark:text-gray-300 font-medium">{{ $itemsToShow->count() }} item</dd>
                 </div>
             </dl>
         </div>
@@ -932,7 +934,7 @@
         <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
             <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/30">
                 <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Winner Items</h2>
-                <p class="text-xs text-gray-500 dark:text-gray-400">{{ $itemsToShow->count() }} item(s) — otomatis dari vendor pemenang</p>
+                <p class="text-xs text-gray-500 dark:text-gray-400">{{ $itemsToShow->count() }} item(s) — otomatis dari vendor pemenang (tidak termasuk biaya proteksi)</p>
             </header>
 
             <div class="overflow-x-auto">
@@ -1719,6 +1721,76 @@
         updateDraftPrintIndicators();
     }
 
+    /* ═══ AI SCAN UPLOAD / PASTE / SUBMIT ═══ */
+    let pastedScanFiles = [];
+
+    function updateSelectedScanLabel() {
+        const input = document.getElementById('aiScreenshotInput');
+        const label = document.getElementById('aiSelectedFilesLabel');
+        if (!label) return;
+
+        const inputFiles = input?.files ? Array.from(input.files) : [];
+        const total = inputFiles.length > 0 ? inputFiles.length : pastedScanFiles.length;
+
+        if (total > 0) {
+            label.textContent = `${total} screenshot siap dipindai`;
+            label.classList.remove('hidden');
+        } else {
+            label.textContent = '';
+            label.classList.add('hidden');
+        }
+    }
+
+    function applyFilesToScanInput(files) {
+        if (!files || !files.length) return;
+        const input = document.getElementById('aiScreenshotInput');
+        pastedScanFiles = Array.from(files);
+
+        if (input && typeof DataTransfer !== 'undefined') {
+            try {
+                const dt = new DataTransfer();
+                pastedScanFiles.forEach(f => dt.items.add(f));
+                input.files = dt.files;
+            } catch (e) {}
+        }
+        updateSelectedScanLabel();
+    }
+
+    function triggerAiScan(btn, actionUrl, scanMode = 'others') {
+        const form = document.getElementById('aiScanForm');
+        const input = document.getElementById('aiScreenshotInput');
+        if (!form) return;
+
+        const hasFiles = (input?.files && input.files.length > 0) || pastedScanFiles.length > 0;
+        if (!hasFiles) {
+            alert('Silakan pilih, drag & drop, atau paste (Ctrl + V) minimal 1 screenshot terlebih dahulu.');
+            input?.click();
+            return;
+        }
+
+        const buttons = form.querySelectorAll('button');
+        buttons.forEach(b => { b.disabled = true; });
+        const originalText = btn.textContent;
+        btn.textContent = 'Memindai dengan AI...';
+
+        let modeInput = form.querySelector('input[name="scan_mode"]');
+        if (!modeInput) {
+            modeInput = document.createElement('input');
+            modeInput.type = 'hidden';
+            modeInput.name = 'scan_mode';
+            form.appendChild(modeInput);
+        }
+        modeInput.value = scanMode;
+
+        form.action = actionUrl;
+        form.submit();
+
+        setTimeout(() => {
+            buttons.forEach(b => { b.disabled = false; });
+            btn.textContent = originalText;
+        }, 25000);
+    }
+
     function populatePrintPreview() {
         syncSelectedSigners();
         updateDraftPrintIndicators();
@@ -1876,6 +1948,54 @@
     document.addEventListener('DOMContentLoaded', () => {
         syncSelectedSigners();
         updateDraftPrintIndicators();
+
+        const scanInput = document.getElementById('aiScreenshotInput');
+        const dropzone  = document.getElementById('aiDropzone');
+
+        if (scanInput) {
+            scanInput.addEventListener('change', () => {
+                pastedScanFiles = Array.from(scanInput.files || []);
+                updateSelectedScanLabel();
+            });
+        }
+
+        if (dropzone) {
+            ['dragenter', 'dragover'].forEach(evt => {
+                dropzone.addEventListener(evt, (e) => {
+                    e.preventDefault();
+                    dropzone.classList.add('border-teal-500', 'bg-teal-50/70');
+                });
+            });
+            ['dragleave', 'drop'].forEach(evt => {
+                dropzone.addEventListener(evt, (e) => {
+                    e.preventDefault();
+                    dropzone.classList.remove('border-teal-500', 'bg-teal-50/70');
+                });
+            });
+            dropzone.addEventListener('drop', (e) => {
+                const files = Array.from(e.dataTransfer?.files || []).filter(f => f.type.startsWith('image/'));
+                if (files.length) applyFilesToScanInput(files);
+            });
+        }
+
+        document.addEventListener('paste', (e) => {
+            if (!document.getElementById('aiScanForm')) return;
+            const items = Array.from(e.clipboardData?.items || []);
+            const imageFiles = items
+                .filter(it => it.type.startsWith('image/'))
+                .map((it, idx) => {
+                    const blob = it.getAsFile();
+                    if (!blob) return null;
+                    const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+                    return new File([blob], `paste_${Date.now()}_${idx + 1}.${ext}`, { type: blob.type });
+                })
+                .filter(Boolean);
+
+            if (imageFiles.length) {
+                const existing = scanInput?.files ? Array.from(scanInput.files) : pastedScanFiles;
+                applyFilesToScanInput([...existing, ...imageFiles]);
+            }
+        });
     });
 
     document.addEventListener('keydown', (e) => {
