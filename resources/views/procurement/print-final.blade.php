@@ -76,6 +76,19 @@
     }
     .sheet + .sheet { margin-top: 24px; }
 
+    /* Pastikan .pr1-sheet di dalam .sheet tidak punya padding/shadow ganda dan transparan agar watermark terlihat */
+    .sheet > .pr1-sheet {
+        padding: 0 !important;
+        box-shadow: none !important;
+        background: transparent !important;
+        max-width: none !important;
+        width: 100% !important;
+    }
+    .sheet > .pr1-sheet .sig-box,
+    .sheet > .pr1-sheet .sig-label {
+        background-color: transparent !important;
+    }
+
     /* Watermark: absolut di dalam tiap halaman, di BELAKANG konten */
     .watermark {
         position: absolute;
@@ -120,52 +133,11 @@
             page-break-before: always;
         }
 
-        tr, .pr1-sig-table, .sign-table, .att-grid-row, .csum-group {
+        tr, .sign-table, .att-grid-row, .csum-group {
             break-inside: avoid;
             page-break-inside: avoid;
         }
     }
-
-    /* ═══ HALAMAN 1: PR 1 ═══ */
-    .pr1-table {
-        width: 100%;
-        border-collapse: collapse;
-        border: 1.5px solid #000;
-        font-size: 11px;
-    }
-    .pr1-table td, .pr1-table th {
-        border: 1px solid #000;
-        padding: 6px 8px;
-        vertical-align: middle;
-    }
-    .pr1-title {
-        text-align: center;
-        font-size: 17px;
-        font-weight: bold;
-        text-decoration: underline;
-        padding: 10px 0 4px 0 !important;
-    }
-    .pr1-no {
-        text-align: center;
-        font-weight: bold;
-        padding: 4px 0 10px 0 !important;
-    }
-    .pr1-hdr {
-        background: #f3f4f6;
-        font-weight: bold;
-        text-align: center;
-    }
-    .pr1-sig-table {
-        width: 100%;
-        border-collapse: collapse;
-        margin-top: 14px;
-    }
-    .pr1-sig-table td {
-        border: 1px solid #000;
-        text-align: center;
-        padding: 6px;
-    }
-    .pr1-sig-space { height: 56px; vertical-align: top !important; }
 
     /* ═══ HALAMAN 2: PR 2 (FINAL PR) ═══ */
     .fpr table { width: 100%; border-collapse: collapse; }
@@ -494,11 +466,11 @@
         }
 
         $attVendorId = is_array($att)
-            ? ($att['vendor_id'] ?? $att['procurement_vendor_id'] ?? null)
-            : ($att->vendor_id ?? $att->procurement_vendor_id ?? null);
+            ? ($att['procurement_vendor_id'] ?? $att['vendor_id'] ?? null)
+            : ($att->procurement_vendor_id ?? $att->vendor_id ?? null);
 
-        if ($winnerId !== null && $attVendorId !== null && (string) $attVendorId === (string) $winnerId) {
-            return true;
+        if ($winnerId !== null && $attVendorId !== null && (string) $attVendorId !== '') {
+            return (string) $attVendorId === (string) $winnerId;
         }
 
         $haystack = strtolower(implode(' ', [
@@ -516,11 +488,9 @@
         return false;
     };
 
-    $winnerAttachments = $winner
+    $attachments = $winner
         ? $allAttachments->filter(fn ($a) => $matchesWinnerAttachment($a))->values()
         : $allAttachments;
-
-    $attachments = $winnerAttachments->isNotEmpty() ? $winnerAttachments : $allAttachments;
 
     $resolvePrintImage = function ($att): ?string {
         if (!$att) return null;
@@ -603,100 +573,16 @@
         ->values();
 @endphp
 
-{{-- ═══ HALAMAN 1: PR 1 (INITIAL PURCHASE REQUEST) ═══ --}}
+{{-- ═══ HALAMAN 1: PR 1 (INITIAL PURCHASE REQUEST — PAKAI TEMPLATE print.blade.php) ═══ --}}
 @if(!empty($pr1) && is_array($pr1))
     <div class="sheet">
         @if(!empty($isDraft1))<div class="watermark">DRAFT</div>@endif
 
-        <table class="pr1-table">
-            <tr>
-                <td colspan="4" class="pr1-title">Procurement Request Form (Initial / PR 1)</td>
-            </tr>
-            <tr>
-                <td colspan="4" class="pr1-no">No. &nbsp;&nbsp; {{ $pr1['no'] ?? ($p['pr_awal_no'] ?? '') }}</td>
-            </tr>
-            <tr>
-                <td style="width:18%;"><strong>DATE</strong></td>
-                <td style="width:32%;">{{ $pr1['date'] ?? ($p['date'] ?? '') }}</td>
-                <td style="width:18%;"><strong>DIVISION</strong></td>
-                <td style="width:32%;">{{ $pr1['division'] ?? ($p['division'] ?? '') }}</td>
-            </tr>
-            <tr>
-                <td><strong>REQUEST BY</strong></td>
-                <td>{{ $pr1['request_by'] ?? ($p['request_by'] ?? '') }}</td>
-                <td><strong>PREPARED BY</strong></td>
-                <td>{{ $pr1['prepared_by'] ?? ($p['prepared_by'] ?? '') }}</td>
-            </tr>
-            <tr>
-                <td><strong>DESCRIPTIONS</strong></td>
-                <td colspan="3">{{ $pr1['description'] ?? ($p['description'] ?? '') }}</td>
-            </tr>
-
-            @php
-                $bg      = $p['background'] ?? '';
-                $purpose = $p['purpose'] ?? '';
-                $reqSpec = $p['required_spec'] ?? '';
-            @endphp
-            @if($bg)
-            <tr>
-                <td style="vertical-align: top;"><strong>Background</strong></td>
-                <td colspan="3" style="vertical-align: top; height: 50px;">{!! nl2br(e($bg)) !!}</td>
-            </tr>
-            @endif
-            @if($purpose)
-            <tr>
-                <td style="vertical-align: top;"><strong>Purpose</strong></td>
-                <td colspan="3" style="vertical-align: top; height: 50px;">{!! nl2br(e($purpose)) !!}</td>
-            </tr>
-            @endif
-            @if($reqSpec)
-            <tr>
-                <td style="vertical-align: top;"><strong>Required spec</strong></td>
-                <td colspan="3" style="vertical-align: top; height: 50px;">{!! nl2br(e($reqSpec)) !!}</td>
-            </tr>
-            @endif
-
-            <tr>
-                <td colspan="4" class="pr1-hdr">Initial Items</td>
-            </tr>
-            @php $pr1Items = collect($pr1['items'] ?? $prItemsList); @endphp
-            @forelse($pr1Items as $idx => $pi)
-                @php
-                    $piName = is_array($pi) ? ($pi['item_name'] ?? $pi['name'] ?? '-') : ($pi->item_name ?? '-');
-                    $piQty  = is_array($pi) ? ($pi['quantity'] ?? $pi['qty'] ?? 1) : ($pi->quantity ?? 1);
-                    $piUnit = is_array($pi) ? ($pi['unit'] ?? '') : ($pi->unit ?? '');
-                @endphp
-                <tr>
-                    <td style="text-align:center;">{{ $idx + 1 }}</td>
-                    <td colspan="2">{{ $piName }}</td>
-                    <td style="text-align:center;">{{ rtrim(rtrim(number_format((float) $piQty, 2, '.', ''), '0'), '.') }} {{ $piUnit }}</td>
-                </tr>
-            @empty
-                <tr><td colspan="4" style="text-align:center;">-</td></tr>
-            @endforelse
-        </table>
-
-        @php $pr1Sigs = array_values($pr1['signatures'] ?? array_slice($topSignatures, 0, 3)); @endphp
-        @if(!empty($pr1Sigs))
-            @php $pr1SigW = 100 / max(count($pr1Sigs), 1); @endphp
-            <table class="pr1-sig-table" style="table-layout:fixed;">
-                <tr>
-                    @foreach($pr1Sigs as $sig)
-                        <td class="pr1-sig-space" style="width: {{ $pr1SigW }}%;">
-                            {{ $sig['name'] ?? '' }}
-                            @if(!empty($sig['approved']))
-                                <div class="sig-ok">[ APPROVED ]</div>
-                            @endif
-                        </td>
-                    @endforeach
-                </tr>
-                <tr>
-                    @foreach($pr1Sigs as $sig)
-                        <td><strong>{{ $sig['role'] ?? '' }}</strong></td>
-                    @endforeach
-                </tr>
-            </table>
-        @endif
+        @include('procurement.print', [
+            'procurement'     => $pr1,
+            'isDraft'         => $isDraft1 ?? false,
+            'embeddedInFinal' => true,
+        ])
     </div>
 @endif
 
