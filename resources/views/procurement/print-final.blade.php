@@ -312,7 +312,7 @@
     .att-img-wrap { text-align: center; height: 210px; display: flex; align-items: center; justify-content: center; }
     .att-img-wrap img { max-width: 100%; max-height: 205px; width: auto; height: auto; object-fit: contain; }
 
-    /* ═══ LAMPIRAN KE-4: SUMMARY PURCHASE CONSUMABLE OPERATION ═══ */
+    /* ═══ LAMPIRAN INVENTORY STOCK & SUMMARY PURCHASE CONSUMABLE OPERATION ═══ */
     .csum-title {
         text-align: center;
         font-size: 13px;
@@ -334,6 +334,23 @@
         vertical-align: middle;
     }
     .csum-table thead th {
+        background: #f3f4f6;
+        font-weight: bold;
+        text-align: center;
+    }
+    .inv-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 10.5px;
+        color: #000;
+    }
+    .inv-table th,
+    .inv-table td {
+        border: 1px solid #000;
+        padding: 5px 7px;
+        vertical-align: middle;
+    }
+    .inv-table thead th {
         background: #f3f4f6;
         font-weight: bold;
         text-align: center;
@@ -535,7 +552,8 @@
     /* ── TTD Atas (Consumable: 3 kotak; Manual: default 2 kotak, otomatis 3 jika dipilih) & TTD Bawah (3 sejajar: Accounting MGR, CFO, CEO + ekstra) ── */
     $isConsumablePr = !empty($p['is_consumable'])
         || str_contains(strtoupper((string) ($p['no'] ?? '')), 'CONS')
-        || str_contains(strtoupper((string) ($p['pr_awal_no'] ?? '')), 'CONS');
+        || str_contains(strtoupper((string) ($p['pr_awal_no'] ?? '')), 'CONS')
+        || strtolower(trim((string) ($p['source'] ?? ''))) === 'consumable';
 
     $rawCustomSigs = $p['custom_signatures'] ?? $p['custom_signatures_json'] ?? [];
     if (is_string($rawCustomSigs) && trim($rawCustomSigs) !== '') {
@@ -774,6 +792,60 @@
     $hasEvidence       = count($evidenceRowsList) > 0;
     $attachmentCount   = $attachments->count();
     $evidencePages     = array_chunk($evidenceRowsList, 3);
+
+    /* ── Lampiran Inventory Stock (untuk PR Consumable) ── */
+    $inventoryStocks = collect($p['inventory_stocks'] ?? $p['stock_attachments'] ?? [])->values();
+
+    if ($inventoryStocks->isEmpty() && $isConsumablePr && $prItemsCol->isNotEmpty()) {
+        $deptId = $p['department_id'] ?? null;
+
+        $inventoryStocks = $prItemsCol->map(function ($it) use ($deptId) {
+            $itemName = (string) (is_array($it) ? ($it['item_name'] ?? $it['name'] ?? '-') : ($it->item_name ?? $it->name ?? '-'));
+            $unit     = (string) (is_array($it) ? ($it['unit_name'] ?? $it['unit'] ?? 'pcs') : ($it->unit->name ?? $it->unit ?? 'pcs'));
+            $minStock = is_array($it) ? ($it['min_stock'] ?? null) : ($it->min_stock ?? null);
+            $lastStock = is_array($it) ? ($it['last_stock'] ?? null) : ($it->last_stock ?? null);
+            $reqMonths = (int) (is_array($it) ? ($it['required_months'] ?? $it['required_time'] ?? 1) : ($it->required_months ?? $it->required_time ?? 1));
+            $remarks   = is_array($it) ? ($it['remarks'] ?? null) : ($it->remarks ?? null);
+
+            if (($minStock === null || $lastStock === null) && class_exists(\App\Models\Item::class)) {
+                $stockItem = \App\Models\Item::query()
+                    ->whereRaw('LOWER(TRIM(name)) = ?', [strtolower(trim($itemName))])
+                    ->first()
+                    ?? \App\Models\Item::query()
+                        ->where('name', 'like', '%' . trim($itemName) . '%')
+                        ->first();
+
+                if ($stockItem) {
+                    if ($minStock === null) {
+                        $minStock = (float) ($stockItem->min_stock ?? $stockItem->minimum_stock ?? 0);
+                    }
+                    if ($unit === '' || $unit === '-') {
+                        $unit = (string) ($stockItem->unit ?? 'pcs');
+                    }
+                    if ($lastStock === null && class_exists(\App\Models\DepartmentStock::class)) {
+                        $stockQuery = \App\Models\DepartmentStock::where('item_id', $stockItem->id);
+                        if ($deptId) {
+                            $stockQuery->where('department_id', $deptId);
+                        }
+                        $lastStock = (float) $stockQuery->sum('stock');
+                    }
+                }
+            }
+
+            $minVal  = (float) ($minStock ?? 0);
+            $lastVal = (float) ($lastStock ?? 0);
+
+            return [
+                'item_name'       => $itemName,
+                'unit'            => $unit !== '' ? $unit : 'pcs',
+                'min_stock'       => $minVal,
+                'last_stock'      => $lastVal,
+                'required_months' => $reqMonths > 0 ? $reqMonths : 1,
+                'remarks'         => $remarks ?: ($lastVal <= $minVal ? 'Need to buy' : 'Still OK'),
+            ];
+        })->values();
+    }
+
     $consumableSummary = collect($p['consumable_summary'] ?? [])
         ->filter(fn ($grp) => empty($grp['is_current']) && !empty($grp['is_delivered']))
         ->values();
@@ -1153,7 +1225,55 @@
     @endforeach
 @endif
 
-{{-- ═══ LAMPIRAN KE-4: SUMMARY PURCHASE CONSUMABLE OPERATION (RIWAYAT TERKIRIM SEBELUMNYA) ═══ --}}
+{{-- ═══ LAMPIRAN INVENTORY STOCK (CONSUMABLE) ═══ --}}
+@if($isConsumablePr && $inventoryStocks->isNotEmpty())
+    <div class="sheet inventory-stock-section">
+        @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
+
+        <h2 class="csum-title">LAMPIRAN INVENTORY STOCK</h2>
+
+        <table class="inv-table">
+            <thead>
+                <tr>
+                    <th style="width: 5%;">No</th>
+                    <th style="width: 34%;">Consumable item</th>
+                    <th style="width: 9%;">Unit</th>
+                    <th style="width: 11%;">Min<br>Stock</th>
+                    <th style="width: 11%;">Last<br>Stock</th>
+                    <th style="width: 15%;">REQUIRED<br>TIME<br>(MONTH)</th>
+                    <th style="width: 15%;">REMARKS</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($inventoryStocks as $idx => $inv)
+                    @php
+                        $minVal   = (float) ($inv['min_stock'] ?? 0);
+                        $lastVal  = (float) ($inv['last_stock'] ?? 0);
+                        $remarks  = $inv['remarks'] ?? ($lastVal <= $minVal ? 'Need to buy' : 'Still OK');
+                        $isBuy    = strtolower(trim((string) $remarks)) === 'need to buy';
+                    @endphp
+                    <tr>
+                        <td style="text-align: center;">{{ $idx + 1 }}</td>
+                        <td>{{ $inv['item_name'] ?? '-' }}</td>
+                        <td style="text-align: center;">{{ $inv['unit'] ?? '-' }}</td>
+                        <td style="text-align: center; font-weight: bold;">
+                            {{ rtrim(rtrim(number_format($minVal, 2, '.', ''), '0'), '.') }}
+                        </td>
+                        <td style="text-align: center; font-weight: bold;">
+                            {{ rtrim(rtrim(number_format($lastVal, 2, '.', ''), '0'), '.') }}
+                        </td>
+                        <td style="text-align: center;">{{ $inv['required_months'] ?? 1 }}</td>
+                        <td style="text-align: center; font-weight: bold; color: {{ $isBuy ? '#b91c1c' : '#111827' }};">
+                            {{ $remarks }}
+                        </td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    </div>
+@endif
+
+{{-- ═══ LAMPIRAN SUMMARY PURCHASE CONSUMABLE OPERATION (RIWAYAT TERKIRIM SEBELUMNYA) ═══ --}}
 @if(!empty($p['is_consumable']) && $consumableSummary->isNotEmpty())
     <div class="sheet consumable-summary-section">
         @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
