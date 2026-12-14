@@ -165,6 +165,7 @@ class PurchaseController extends Controller
                 'estimated_arrival'      => $validated['estimated_arrival'] ?? null,
                 'status'                 => 'ordered',
                 'notes'                  => $validated['notes'] ?? null,
+                'received_date' => 'nullable|date|after_or_equal:order_date',
             ]);
 
             foreach ($vendor->items as $item) {
