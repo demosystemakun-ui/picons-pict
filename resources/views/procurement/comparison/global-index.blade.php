@@ -45,8 +45,8 @@
     </div>
 
     {{-- TABLE --}}
-    <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
-        <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/30">
+    <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-visible">
+        <header class="px-6 py-4 rounded-t-2xl border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/30">
             <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Procurement Requests with Vendors</h2>
             <p class="text-xs text-gray-500 dark:text-gray-400">{{ $procurements->total() }} procurement requests found</p>
         </header>
@@ -80,33 +80,95 @@
                             $prefillPr1 = $isDraftPr1 ? '' : (string) $procurement->no;
                             $prefillPr2 = ($finalNo && !$isDraftPr2) ? (string) $finalNo : '';
 
-                            $editUrl  = route('procurement.comparisons.final-pr.create', $procurement);
-                            $printUrl = route('procurement.print.final', $procurement);
-                            $fixUrl   = route('procurement.comparisons.fix-numbers', $procurement);
+                            $detailUrl  = route('procurement.show', $procurement);
+                            $editPr2Url = route('procurement.comparisons.final-pr.create', $procurement);
+                            $compUrl    = route('procurement.comparisons.index', $procurement);
+                            $printUrl   = route('procurement.print.final', $procurement);
+                            $fixUrl     = route('procurement.comparisons.fix-numbers', $procurement);
+                            $destroyUrl = \Illuminate\Support\Facades\Route::has('procurement.destroy')
+                                ? route('procurement.destroy', $procurement)
+                                : null;
+                            $menuId = 'pr-menu-' . $procurement->id;
                             $isHighlighted = (string) $highlightId === (string) $procurement->id;
                         @endphp
                         <tr class="transition-colors {{ $isHighlighted ? 'bg-emerald-50 dark:bg-emerald-900/20 ring-2 ring-inset ring-emerald-300 dark:ring-emerald-700' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50' }}">
-                            <td class="px-5 py-4">
+                            <td class="px-5 py-4 relative" data-pr-menu-root>
                                 <div class="flex flex-col gap-1">
-                                    {{-- PR 1 --}}
-                                    <span class="font-mono font-semibold text-gray-900 dark:text-white">
-                                        {{ $procurement->no }}
+                                    {{-- PR 1 (klik untuk menu Detail / Edit / Hapus) --}}
+                                    <button type="button"
+                                            onclick="togglePrMenu('{{ $menuId }}', event)"
+                                            class="group inline-flex flex-wrap items-center gap-1.5 text-left font-mono font-semibold text-gray-900 dark:text-white hover:text-teal-700 dark:hover:text-teal-400 focus:outline-none">
+                                        <span class="underline decoration-dotted decoration-gray-400 group-hover:decoration-teal-500">
+                                            {{ $procurement->no }}
+                                        </span>
                                         @if($isDraftPr1)
-                                            <span class="ml-1 rounded bg-amber-200 px-1 text-[10px] font-bold text-amber-900">DRAFT</span>
+                                            <span class="rounded bg-amber-200 px-1 text-[10px] font-bold text-amber-900">DRAFT</span>
                                         @endif
-                                    </span>
+                                    </button>
 
-                                    {{-- PR 2 --}}
+                                    {{-- PR 2 (klik untuk langsung buka Edit Final PR / menu) --}}
                                     @if($finalNo)
-                                        <span class="inline-flex items-center gap-1 text-xs font-mono text-indigo-600 dark:text-indigo-400 font-semibold bg-indigo-50 dark:bg-indigo-900/30 px-1.5 py-0.5 rounded w-max">
+                                        <button type="button"
+                                                onclick="togglePrMenu('{{ $menuId }}', event)"
+                                                class="inline-flex items-center gap-1 text-xs font-mono text-indigo-600 dark:text-indigo-400 font-semibold bg-indigo-50 dark:bg-indigo-900/30 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 px-1.5 py-0.5 rounded w-max transition">
                                             <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" /></svg>
                                             {{ $finalNo }}
                                             @if($isDraftPr2)
                                                 <span class="ml-1 rounded bg-amber-200 px-1 text-[10px] font-bold text-amber-900">DRAFT</span>
                                             @endif
-                                        </span>
+                                        </button>
                                     @else
                                         <span class="text-[10px] text-gray-400 italic">No Final PR yet</span>
+                                    @endif
+                                </div>
+
+                                {{-- POPOVER MENU SAAT PR NO DIKLIK --}}
+                                <div id="{{ $menuId }}"
+                                     class="pr-action-menu hidden absolute left-5 top-full mt-1 z-40 w-56 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-xl py-1.5 text-xs">
+                                    <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-gray-400 border-b border-gray-100 dark:border-gray-700 mb-1">
+                                        Aksi {{ $procurement->no }}
+                                    </div>
+
+                                    <a href="{{ $detailUrl }}"
+                                       class="flex items-center gap-2 px-3 py-2 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60">
+                                        <span>Detail PR 1</span>
+                                    </a>
+
+                                    <a href="{{ $editPr2Url }}"
+                                       class="flex items-center gap-2 px-3 py-2 text-indigo-700 dark:text-indigo-300 font-medium hover:bg-indigo-50 dark:hover:bg-indigo-900/30">
+                                        <span>Edit Final PR (PR 2)</span>
+                                    </a>
+
+                                    <a href="{{ $compUrl }}"
+                                       class="flex items-center gap-2 px-3 py-2 text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-900/30">
+                                        <span>View Comparison</span>
+                                    </a>
+
+                                    <a href="{{ $printUrl }}" target="_blank" rel="noopener"
+                                       class="flex items-center gap-2 px-3 py-2 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60">
+                                        <span>Print Final</span>
+                                    </a>
+
+                                    @if($hasDraftNumber && $isAdmin)
+                                        <button type="button"
+                                                onclick="closeAllPrMenus(); openFixPrNumberModal(@js($fixUrl), @js($procurement->no), @js($finalNo ?? '-'), @js($prefillPr1), @js($prefillPr2), @js($printUrl))"
+                                                class="w-full flex items-center gap-2 px-3 py-2 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-900/30 text-left">
+                                            <span>Set No. Fix PR</span>
+                                        </button>
+                                    @endif
+
+                                    @if($isAdmin && $destroyUrl)
+                                        <div class="border-t border-gray-100 dark:border-gray-700 mt-1 pt-1">
+                                            <form action="{{ $destroyUrl }}" method="POST"
+                                                  onsubmit="return confirm('Hapus PR {{ $procurement->no }} beserta datanya?')">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit"
+                                                        class="w-full flex items-center gap-2 px-3 py-2 text-rose-600 dark:text-rose-400 font-medium hover:bg-rose-50 dark:hover:bg-rose-900/30 text-left">
+                                                    <span>Hapus PR</span>
+                                                </button>
+                                            </form>
+                                        </div>
                                     @endif
                                 </div>
                             </td>
@@ -174,32 +236,21 @@
                                         <button type="button"
                                                 onclick="openFixPrNumberModal(@js($fixUrl), @js($procurement->no), @js($finalNo ?? '-'), @js($prefillPr1), @js($prefillPr2), @js($printUrl))"
                                                 class="inline-flex items-center gap-1 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/30 px-2.5 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition">
-                                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                                <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                                            </svg>
                                             Set No. Fix PR
                                         </button>
                                     @endif
 
-                                    <a href="{{ $editUrl }}"
+                                    <a href="{{ $editPr2Url }}"
                                        class="inline-flex items-center gap-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700/60 px-2.5 py-1.5 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487zm0 0L19.5 7.125" />
-                                        </svg>
                                         Edit Final PR
                                     </a>
 
-                                    <a href="{{ $printUrl }}"
-                                       target="_blank"
-                                       rel="noopener"
+                                    <a href="{{ $printUrl }}" target="_blank" rel="noopener"
                                        class="inline-flex items-center gap-1 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-900/30 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition">
-                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                                        </svg>
                                         Print
                                     </a>
 
-                                    <a href="{{ route('procurement.comparisons.index', $procurement) }}"
+                                    <a href="{{ $compUrl }}"
                                        class="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700 transition">
                                         View Comparison
                                     </a>
@@ -252,12 +303,7 @@
                 <label for="fixPr1NumberInput" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                     Nomor Fix PR 1 (PR Awal) <span class="text-rose-500">*</span>
                 </label>
-                <input type="text"
-                       name="pr1_number"
-                       id="fixPr1NumberInput"
-                       value="{{ old('pr1_number') }}"
-                       maxlength="100"
-                       required
+                <input type="text" name="pr1_number" id="fixPr1NumberInput" value="{{ old('pr1_number') }}" maxlength="100" required
                        placeholder="Contoh: 04/PR/OPS/PICT-XII-2026"
                        class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm font-mono px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
             </div>
@@ -266,31 +312,19 @@
                 <label for="fixPr2NumberInput" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                     Nomor Fix PR 2 (Final PR) <span class="text-rose-500">*</span>
                 </label>
-                <input type="text"
-                       name="final_number"
-                       id="fixPr2NumberInput"
-                       value="{{ old('final_number') }}"
-                       maxlength="100"
-                       required
+                <input type="text" name="final_number" id="fixPr2NumberInput" value="{{ old('final_number') }}" maxlength="100" required
                        placeholder="Contoh: 05/PR/OPS/PICT-XII-2026"
                        class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm font-mono px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100 dark:border-gray-700">
-                <a id="fixPrModalPrintBtn"
-                   href="#"
-                   target="_blank"
-                   rel="noopener"
+                <a id="fixPrModalPrintBtn" href="#" target="_blank" rel="noopener"
                    class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition">
-                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                    </svg>
                     Print Dokumen
                 </a>
 
                 <div class="flex items-center gap-2">
-                    <button type="button"
-                            onclick="closeFixPrNumberModal()"
+                    <button type="button" onclick="closeFixPrNumberModal()"
                             class="rounded-lg border border-gray-300 dark:border-gray-600 px-3.5 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700">
                         Batal
                     </button>
@@ -308,6 +342,25 @@
 
 @push('scripts')
 <script>
+    function closeAllPrMenus() {
+        document.querySelectorAll('.pr-action-menu').forEach(el => el.classList.add('hidden'));
+    }
+
+    function togglePrMenu(menuId, event) {
+        event?.stopPropagation();
+        const target = document.getElementById(menuId);
+        if (!target) return;
+        const willOpen = target.classList.contains('hidden');
+        closeAllPrMenus();
+        if (willOpen) target.classList.remove('hidden');
+    }
+
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('[data-pr-menu-root]')) {
+            closeAllPrMenus();
+        }
+    });
+
     function openFixPrNumberModal(actionUrl, draftPr1, draftPr2, prefillPr1, prefillPr2, printUrl) {
         const form = document.getElementById('fixPrNumberForm');
         if (!form) return;
@@ -330,6 +383,7 @@
 
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
+            closeAllPrMenus();
             closeFixPrNumberModal();
         }
     });
