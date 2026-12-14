@@ -2,23 +2,48 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\DepartmentStock;
 use App\Models\ProcurementRequest;
 use App\Models\Purchase;
 use App\Models\PurchaseItem;
-use App\Models\DepartmentStock;
 use App\Models\StockIn;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class PurchaseController extends Controller
 {
-    // Status PR 2 yang diizinkan untuk membuat PO
-    private const PO_ALLOWED_STATUSES = ['final_approved', 'received', 'completed'];
-    
-    // Helper untuk cek role yang boleh membuat/manage PO
+    // Status PR 2 yang diizinkan untuk membuat PO (tanpa tahap pending_review_final / pending_final_sign)
+    private const PO_ALLOWED_STATUSES = ['ready_to_print', 'final_approved', 'received', 'completed'];
+
     private function isAdminOrDeptAdmin(): bool
     {
         return auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Admin Departemen']);
+    }
+
+    private function isDraftNumber(?string $number): bool
+    {
+        $val = strtoupper(trim((string) $number));
+        return $val === '' || str_starts_with($val, 'DRAFT-');
+    }
+
+    private function validateProcurementForPo(ProcurementRequest $procurement): ?string
+    {
+        $finalComparison = $procurement->finalComparison;
+        $currentStatus   = $finalComparison?->status ?? $procurement->status;
+
+        if (!in_array($currentStatus, self::PO_ALLOWED_STATUSES, true)) {
+            return 'Purchase Order can only be created from a validated Final PR (Ready to Print / Final Approved). Current status: ' . ($currentStatus ?? 'unknown') . '.';
+        }
+
+        if ($this->isDraftNumber($procurement->no) || $this->isDraftNumber($finalComparison?->final_number)) {
+            return 'Nomor fix PR 1 dan Final PR harus diisi terlebih dahulu sebelum membuat PO.';
+        }
+
+        if (!$procurement->winnerVendor) {
+            return 'Pilih vendor pemenang terlebih dahulu sebelum membuat PO.';
+        }
+
+        return null;
     }
 
     /* ═══════════════════════════════════════════════════════════════
@@ -29,9 +54,6 @@ class PurchaseController extends Controller
         $user = auth()->user();
         $query = Purchase::with(['vendor', 'procurementRequest.department'])->latest();
 
-        // PEMBATASAN AKSES: 
-        // 1. Admin Departemen -> Hanya PO departemennya
-        // 2. User Biasa -> Hanya PO yang terkait dengan PR miliknya
         if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
             if ($user->hasRole('Admin Departemen')) {
                 $query->whereHas('procurementRequest', function ($q) use ($user) {
@@ -44,12 +66,10 @@ class PurchaseController extends Controller
             }
         }
 
-        // Fitur Filter Status
         if ($request->filled('status')) {
             $query->where('status', $request->status);
         }
 
-        // Fitur Pencarian
         if ($request->filled('search')) {
             $search = $request->search;
             $query->where(function ($q) use ($search) {
@@ -68,7 +88,6 @@ class PurchaseController extends Controller
     ═══════════════════════════════════════════════════════════════ */
     public function create(ProcurementRequest $procurement)
     {
-        // ═══ PENGAMANAN ROLE ═══
         if (!$this->isAdminOrDeptAdmin()) {
             abort(403, 'Only Admin can create a Purchase Order.');
         }
@@ -79,16 +98,14 @@ class PurchaseController extends Controller
             abort(403, 'Anda tidak memiliki akses untuk membuat PO dari PR departemen lain.');
         }
 
-        // ═══ CEK STATUS DARI PR 2 (FINAL COMPARISON) ═══
-        $currentStatus = $procurement->finalComparison?->status;
+        $procurement->loadMissing(['finalComparison', 'winnerVendor']);
 
-        if (!in_array($currentStatus, self::PO_ALLOWED_STATUSES, true)) {
+        if ($error = $this->validateProcurementForPo($procurement)) {
             return redirect()
                 ->route('procurement.show', $procurement)
-                ->with('error', 'Purchase Order can only be created from a validated Final PR (Final Approved). Current status: ' . ($currentStatus ?? 'unknown') . '.');
+                ->with('error', $error);
         }
 
-        // Cegah PO ganda
         $existingPo = Purchase::where('procurement_request_id', $procurement->id)->first();
         if ($existingPo) {
             return redirect()
@@ -105,7 +122,6 @@ class PurchaseController extends Controller
     ═══════════════════════════════════════════════════════════════ */
     public function store(Request $request, ProcurementRequest $procurement)
     {
-        // ═══ PENGAMANAN ROLE ═══
         if (!$this->isAdminOrDeptAdmin()) {
             abort(403, 'Only Admin can create a Purchase Order.');
         }
@@ -116,11 +132,10 @@ class PurchaseController extends Controller
             abort(403, 'Anda tidak memiliki akses untuk membuat PO dari PR departemen lain.');
         }
 
-        // ═══ CEK STATUS DARI PR 2 (FINAL COMPARISON) ═══
-        $currentStatus = $procurement->finalComparison?->status;
+        $procurement->loadMissing(['finalComparison', 'winnerVendor']);
 
-        if (!in_array($currentStatus, self::PO_ALLOWED_STATUSES, true)) {
-            return back()->with('error', 'Failed to create PO: Invalid PR status (' . ($currentStatus ?? 'unknown') . ').');
+        if ($error = $this->validateProcurementForPo($procurement)) {
+            return back()->with('error', 'Failed to create PO: ' . $error);
         }
 
         $existingPo = Purchase::where('procurement_request_id', $procurement->id)->first();
@@ -166,7 +181,6 @@ class PurchaseController extends Controller
             return redirect()
                 ->route('procurement.purchases.show', $purchase->id)
                 ->with('success', 'Purchase Order berhasil dibuat. Menunggu barang datang.');
-
         } catch (\Throwable $e) {
             DB::rollBack();
             return back()->with('error', 'Gagal membuat PO: ' . $e->getMessage());
@@ -180,15 +194,13 @@ class PurchaseController extends Controller
     {
         $user = auth()->user();
 
-        // Filter data sesuai role
         if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
+            $procurement = $purchase->procurementRequest;
             if ($user->hasRole('Admin Departemen')) {
-                $procurement = $purchase->procurementRequest;
                 if ($procurement->department_id !== $user->department_id) {
                     abort(403, 'Anda tidak memiliki akses ke PO departemen lain.');
                 }
             } else {
-                $procurement = $purchase->procurementRequest;
                 if ($procurement->user_id !== $user->id) {
                     abort(403, 'Anda tidak memiliki akses ke PO ini.');
                 }
@@ -204,7 +216,6 @@ class PurchaseController extends Controller
     ═══════════════════════════════════════════════════════════════ */
     public function receive(Request $request, Purchase $purchase)
     {
-        // ═══ PENGAMANAN ROLE ═══
         if (!$this->isAdminOrDeptAdmin()) {
             abort(403, 'Only Admin can process goods receipt.');
         }
@@ -261,7 +272,9 @@ class PurchaseController extends Controller
 
                     foreach ($data['breakdowns'] as $bd) {
                         $qty = (int) $bd['qty_received'];
-                        if ($qty <= 0) continue;
+                        if ($qty <= 0) {
+                            continue;
+                        }
 
                         $departmentStock = DepartmentStock::firstOrCreate(
                             [
@@ -285,12 +298,17 @@ class PurchaseController extends Controller
             }
 
             $purchase->update([
-                'status' => $allReceived ? 'completed' : 'partially_received'
+                'status' => $allReceived ? 'completed' : 'partially_received',
             ]);
 
             $procurementRequest = $purchase->procurementRequest;
-            if ($allReceived && $procurementRequest->finalComparison?->status === 'final_approved') {
-                $procurementRequest->finalComparison->update(['status' => ProcurementRequest::STATUS_RECEIVED]);
+            $finalComparison = $procurementRequest->finalComparison;
+            if (
+                $allReceived
+                && $finalComparison
+                && in_array($finalComparison->status, ['ready_to_print', 'final_approved'], true)
+            ) {
+                $finalComparison->update(['status' => ProcurementRequest::STATUS_RECEIVED]);
             }
 
             DB::commit();
