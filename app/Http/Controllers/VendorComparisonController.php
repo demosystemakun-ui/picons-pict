@@ -33,6 +33,21 @@ class VendorComparisonController extends Controller
         return $val === '' || str_starts_with($val, 'DRAFT-');
     }
 
+    private function isConsumableProcurement(ProcurementRequest $procurement): bool
+    {
+        if (!empty($procurement->is_consumable) || !empty($procurement->consumable_request_id)) {
+            return true;
+        }
+
+        $no = strtoupper(trim((string) ($procurement->no ?? '')));
+        if ($no !== '' && (str_contains($no, 'CONS') || str_contains($no, 'CONSUMABLE'))) {
+            return true;
+        }
+
+        $method = strtolower(trim((string) ($procurement->procurement_method ?? '')));
+        return in_array($method, ['consumable', 'consumables'], true);
+    }
+
     private function buildFullNumber(string $input, ProcurementRequest $procurement): string
     {
         $input = trim($input);
@@ -169,13 +184,15 @@ class VendorComparisonController extends Controller
         $suggestedFinalNumber = ($finalRecord?->final_number && !$this->isDraftNumber($finalRecord->final_number))
             ? $finalRecord->final_number
             : $this->makeDraftFinalNumber($procurement);
-        $signerOptions = $this->resolveSignerOptions($procurement);
+        $signerOptions  = $this->resolveSignerOptions($procurement);
+        $isConsumablePr = $this->isConsumableProcurement($procurement);
 
         return view('procurement.comparison.create-final-pr', compact(
             'procurement',
             'suggestedFinalNumber',
             'displayWinnerItems',
-            'signerOptions'
+            'signerOptions',
+            'isConsumablePr'
         ));
     }
 
@@ -505,24 +522,18 @@ class VendorComparisonController extends Controller
                 'status'               => $this->isDraftNumber($resolvedNumber) ? 'draft' : 'ready_to_print',
             ];
 
-            // =====================================================================
-            // PERBAIKAN: Sinkronisasi custom_signatures dari PR 1 ke Final PR
-            // =====================================================================
             if (Schema::hasColumn('procurement_comparisons', 'custom_signatures')) {
-                $rawCustom = $request->input('custom_signatures_json') 
-                    ?? $request->input('custom_signatures') 
-                    ?? $procurement->custom_signatures;
+                $rawJson = $request->input('custom_signatures_json');
 
-                if (is_string($rawCustom) && trim($rawCustom) !== '') {
-                    $decoded = json_decode($rawCustom, true);
-                    $rawCustom = is_array($decoded) ? $decoded : [];
-                }
-                
-                if (is_array($rawCustom)) {
-                    $fillData['custom_signatures'] = $rawCustom;
+                if (is_string($rawJson) && trim($rawJson) !== '') {
+                    $decoded = json_decode($rawJson, true);
+                    $fillData['custom_signatures'] = is_array($decoded) ? $decoded : [];
+                } elseif (is_array($request->input('custom_signatures'))) {
+                    $fillData['custom_signatures'] = $request->input('custom_signatures');
+                } else {
+                    $fillData['custom_signatures'] = [];
                 }
             }
-            // =====================================================================
 
             $finalData->fill($fillData);
             $finalData->save();

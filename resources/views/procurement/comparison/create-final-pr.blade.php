@@ -73,6 +73,14 @@
 
     $existingFinal = $procurement->finalComparison;
 
+    $isConsumablePr = (bool) (
+        ($isConsumablePr ?? false)
+        || !empty($procurement->is_consumable)
+        || !empty($procurement->consumable_request_id)
+        || str_contains(strtoupper((string) ($procurement->no ?? '')), 'CONS')
+        || in_array(strtolower(trim((string) ($procurement->procurement_method ?? ''))), ['consumable', 'consumables'], true)
+    );
+
     // 1. Ambil Master Signature langsung dari Signer
     $rawMaster = $masterSignatures ?? $signers ?? $signatures ?? null;
     if (is_null($rawMaster)) {
@@ -905,7 +913,9 @@
                                 Penandatangan (Opsional — Kotak Default Tetap Tampil)
                             </h3>
                             <p class="text-[11px] text-gray-500 dark:text-gray-400">
-                                Atas: Ops. MGR, COO, &amp; HRGA (bisa diganti PIC). Bawah: Accounting MGR, CFO, CEO. Nama boleh dikosongkan.
+                                {{ $isConsumablePr
+                                    ? 'PR Consumable: kanan 3 (Ops. MGR, COO, HRGA), bawah 3 (Accounting MGR, CFO, CEO).'
+                                    : 'PR Manual: default kanan 2 (Ops. MGR, COO), bawah 3 (Accounting MGR, CFO, CEO) — otomatis bertambah jika dipilih.' }}
                             </p>
                         </div>
 
@@ -1429,7 +1439,7 @@
                             </tr>
                         </table>
 
-                        {{-- DECISION BY OPERATION GROUP + KOLOM KANAN (3 DEFAULT: Ops. MGR, COO, fleksibel HRGA/PIC) --}}
+                        {{-- DECISION BY OPERATION GROUP + KOLOM KANAN (FLEKSIBEL: CONSUMABLE 3 / MANUAL 2-3) --}}
                         <div class="pr-decision-wrap">
                             <table style="width: 100%; border-collapse: collapse; border: none;">
                                 <tr>
@@ -1492,7 +1502,7 @@
                             </table>
                         </div>
 
-                        {{-- KOTAK TANDA TANGAN BAWAH (3 DEFAULT SEJAJAR: Accounting MGR, CFO, CEO, NAMA OPSIONAL) --}}
+                        {{-- KOTAK TANDA TANGAN BAWAH (3 DEFAULT SEJAJAR: Accounting MGR, CFO, CEO + EKSTRA) --}}
                         <div id="printBottomSignersContainer"></div>
                     </div>
                 </div>
@@ -1581,6 +1591,7 @@
 @push('scripts')
 <script>
     const MASTER_SIGNERS = @json($masterSignatureList);
+    const IS_CONSUMABLE_PR = @json($isConsumablePr);
 
     function escapeHtml(str) {
         return String(str ?? '')
@@ -1691,18 +1702,25 @@
 
         const hiddenWrap = document.getElementById('standardSignerHiddenInputs');
         if (hiddenWrap) {
-            const aliasMap = {
-                ops_mgr_name: ['ops_mgr_name', 'ops_manager_name'],
-                fem_mgr_name: ['fem_mgr_name', 'fem_manager_name'],
-            };
+            const byField = {};
+            selected.forEach(s => {
+                if (s.name_field && !byField[s.name_field]) {
+                    byField[s.name_field] = s.name;
+                }
+            });
 
-            hiddenWrap.innerHTML = selected
-                .filter(s => s.name_field)
-                .flatMap(s => {
-                    const fields = aliasMap[s.name_field] || [s.name_field];
-                    return fields.map(f => `<input type="hidden" name="${escapeHtml(f)}" value="${escapeHtml(s.name)}">`);
-                })
-                .join('');
+            const allFields = [
+                'ops_mgr_name',
+                'fem_mgr_name',
+                'coo_name',
+                'accounting_mgr_name',
+                'cfo_name',
+                'ceo_name',
+            ];
+
+            hiddenWrap.innerHTML = allFields.map(f =>
+                `<input type="hidden" name="${f}" value="${escapeHtml(byField[f] || '')}">`
+            ).join('');
         }
 
         const jsonInput = document.getElementById('customSignaturesJsonInput');
@@ -1868,35 +1886,51 @@
             return keywords.some(kw => r.includes(kw));
         }) || null;
 
-        const opsSig = findByRole(['ops', 'operational']);
-        const cooSig = findByRole(['coo']);
-        let flexTopSig = findByRole(['hrga', 'hr', 'ga', 'pic']);
-        if (!flexTopSig) {
-            flexTopSig = selected.find(s => {
-                const r = String(s.position || '').toLowerCase();
-                if (r.includes('accounting') || r.includes('cfo') || r.includes('ceo') || r.includes('president')) {
-                    return false;
-                }
-                return s !== opsSig && s !== cooSig;
-            }) || null;
-        }
+        const opsSig  = findByRole(['ops', 'operational']);
+        const cooSig  = findByRole(['coo']);
+        const hrgaSig = findByRole(['hrga', 'hr', 'ga']);
+        const accSig  = findByRole(['accounting']);
+        const cfoSig  = findByRole(['cfo']);
+        const ceoSig  = findByRole(['ceo', 'president']);
 
-        // 3 atas default: Ops. MGR, COO, & fleksibel HRGA / PIC (nama opsional / boleh kosong)
+        const usedKeys = new Set(
+            [opsSig, cooSig, hrgaSig, accSig, cfoSig, ceoSig]
+                .filter(Boolean)
+                .map(s => s.key)
+        );
+
+        const extraSelected = selected.filter(s => !usedKeys.has(s.key));
+
+        // Kanan:
+        // - Consumable PR -> default 3 (Ops. MGR, COO, HRGA)
+        // - Manual PR     -> default 2 (Ops. MGR, COO), otomatis jadi 3 jika user memilih HRGA atau signer ke-6
         const topSigners = [
             { role: 'Ops. MGR', name: opsSig?.name || '' },
             { role: 'COO',      name: cooSig?.name || '' },
-            { role: (flexTopSig?.position || 'HRGA').trim() || 'HRGA', name: flexTopSig?.name || '' },
         ];
 
-        const accSig = findByRole(['accounting']);
-        const cfoSig = findByRole(['cfo']);
-        const ceoSig = findByRole(['ceo', 'president']);
+        if (IS_CONSUMABLE_PR || hrgaSig) {
+            topSigners.push({
+                role: (hrgaSig?.position || 'HRGA').trim() || 'HRGA',
+                name: hrgaSig?.name || '',
+            });
+        } else if (extraSelected.length > 0) {
+            const extraTop = extraSelected.shift();
+            topSigners.push({
+                role: (extraTop.position || 'Signer').trim() || 'Signer',
+                name: extraTop.name || '',
+            });
+        }
 
-        // 3 bawah default sejajar: Accounting MGR, CFO, CEO (nama opsional / boleh kosong)
+        // Bawah: selalu 3 default sejajar (Accounting MGR, CFO, CEO) + ekstra jika dipilih > 6
         const bottomSigners = [
             { role: 'Accounting MGR', name: accSig?.name || '' },
             { role: 'CFO',            name: cfoSig?.name || '' },
             { role: 'CEO',            name: ceoSig?.name || '' },
+            ...extraSelected.map(s => ({
+                role: (s.position || 'Signer').trim() || 'Signer',
+                name: s.name || '',
+            })),
         ];
 
         const mainCol = document.getElementById('printDecisionMainCol');
@@ -1924,17 +1958,22 @@
 
         const bottomContainer = document.getElementById('printBottomSignersContainer');
         if (bottomContainer) {
-            const cells = bottomSigners.map(s => `
-                <td style="width: 33.333%; padding: 0 8px;">
-                    <div class="pr-sig-box">
-                        <div class="pr-sig-space">
-                            <div>${s.name ? escapeHtml(s.name) : '&nbsp;'}</div>
+            const rows = [];
+            for (let i = 0; i < bottomSigners.length; i += 3) {
+                const chunk = bottomSigners.slice(i, i + 3);
+                const cells = chunk.map(s => `
+                    <td style="width: 33.333%; padding: 0 8px;">
+                        <div class="pr-sig-box">
+                            <div class="pr-sig-space">
+                                <div>${s.name ? escapeHtml(s.name) : '&nbsp;'}</div>
+                            </div>
+                            <div class="pr-sig-label">${escapeHtml(s.role)}</div>
                         </div>
-                        <div class="pr-sig-label">${escapeHtml(s.role)}</div>
-                    </div>
-                </td>
-            `).join('');
-            bottomContainer.innerHTML = `<table class="pr-sign-table" style="table-layout: fixed; width: 100%; margin-top: 12px;"><tr>${cells}</tr></table>`;
+                    </td>
+                `).join('');
+                rows.push(`<table class="pr-sign-table" style="table-layout: fixed; width: 100%; margin-top: 12px;"><tr>${cells}</tr></table>`);
+            }
+            bottomContainer.innerHTML = rows.join('');
         }
     }
 
