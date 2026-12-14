@@ -7,11 +7,12 @@
     use Carbon\Carbon;
 
     $pr          = $purchase->procurementRequest;
+    $finalComp   = $pr?->finalComparison;
     $vendor      = $purchase->vendor;
     $items       = $purchase->items;
     $departments = \App\Models\Department::orderBy('name')->get(['id', 'name']);
     $stockItems  = \App\Models\Item::orderBy('item_name')->get(['id', 'item_code', 'item_name']);
-    
+
     // Ambil data kategori & unit untuk form tambah barang baru
     $categories  = \App\Models\Category::orderBy('name')->get(['id', 'name']);
     $units       = \App\Models\Unit::orderBy('name')->get(['id', 'name']);
@@ -95,8 +96,8 @@
             </div>
             <div class="sm:col-span-4">
                 <span class="text-xs text-gray-500 block mb-1">PR Referensi</span>
-                <span class="font-medium text-gray-900 dark:text-white font-mono">{{ $pr?->final_number ?? $pr?->no ?? '—' }}</span>
-                @if($pr?->final_number)
+                <span class="font-medium text-gray-900 dark:text-white font-mono">{{ $finalComp?->final_number ?? $pr?->no ?? '—' }}</span>
+                @if($finalComp?->final_number)
                     <span class="block text-xs text-gray-500 mt-0.5">PR Awal: <span class="font-mono">{{ $pr->no }}</span></span>
                 @endif
             </div>
@@ -111,6 +112,10 @@
             <div class="sm:col-span-4">
                 <span class="text-xs text-gray-500 block mb-1">Estimasi Tiba</span>
                 <span class="font-medium text-gray-900 dark:text-white">{{ $fmtDate($purchase->estimated_arrival) }}</span>
+            </div>
+            <div class="sm:col-span-4">
+                <span class="text-xs text-gray-500 block mb-1">Tanggal Barang Sampai</span>
+                <span class="font-medium text-gray-900 dark:text-white">{{ $fmtDate($purchase->received_date) }}</span>
             </div>
             <div class="sm:col-span-4">
                 <span class="text-xs text-gray-500 block mb-1">Total Order</span>
@@ -181,11 +186,22 @@
         @if($isAdmin)
             @if($canReceive && $items->isNotEmpty())
                 <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 space-y-5">
-                    <div>
-                        <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Penerimaan Barang</h2>
-                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                            Isi jumlah barang yang datang pada penerimaan ini. Jika alokasi per departemen diisi, totalnya harus sama dengan Qty Datang.
-                        </p>
+                    <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+                        <div>
+                            <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Penerimaan Barang</h2>
+                            <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                Isi jumlah barang yang datang pada penerimaan ini. Jika alokasi per departemen diisi, totalnya harus sama dengan Qty Datang.
+                            </p>
+                        </div>
+                        <div class="w-full sm:w-56">
+                            <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                                Tanggal Barang Sampai
+                            </label>
+                            <input type="date"
+                                   name="received_date"
+                                   value="{{ old('received_date', $purchase->received_date ? Carbon::parse($purchase->received_date)->format('Y-m-d') : date('Y-m-d')) }}"
+                                   class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white p-2 focus:ring-2 focus:ring-slate-500 focus:outline-none">
+                        </div>
                     </div>
 
                     @foreach($items as $i => $item)
@@ -236,9 +252,9 @@
                                             </option>
                                         @endforeach
                                     </select>
-                                    
+
                                     {{-- TOMBOL TAMBAH BARANG BARU --}}
-                                    <button type="button" 
+                                    <button type="button"
                                             onclick="openAddItemModal({{ $i }})"
                                             class="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition whitespace-nowrap shadow-sm">
                                         <i data-lucide="plus" class="w-4 h-4"></i> Barang Baru
@@ -293,11 +309,10 @@
 <div id="addItemModal" class="fixed inset-0 z-[100] hidden overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
     <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:p-0">
         <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity" onclick="closeAddItemModal()"></div>
-        
+
         <div class="relative inline-block align-bottom bg-white dark:bg-gray-800 rounded-xl text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full border border-gray-200 dark:border-gray-700">
             <form id="addItemForm" action="{{ route('items.store') }}" method="POST" class="p-6">
                 @csrf
-                <!-- Hidden input untuk menyimpan index baris penerimaan -->
                 <input type="hidden" name="row_index" id="modalRowIndex" value="">
 
                 <div class="flex items-start gap-4 mb-5 border-b border-gray-100 dark:border-gray-700 pb-4">
@@ -356,12 +371,12 @@
                     <div class="grid sm:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-xs font-medium mb-1 text-gray-700 dark:text-gray-300">Minimum Stock</label>
-                            <input type="number" min="0" name="minimum_stock" value="0" required 
+                            <input type="number" min="0" name="minimum_stock" value="0" required
                                    class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                         </div>
                         <div>
                             <label class="block text-xs font-medium mb-1 text-gray-700 dark:text-gray-300">Current Stock</label>
-                            <input type="number" min="0" name="current_stock" value="0" required 
+                            <input type="number" min="0" name="current_stock" value="0" required
                                    class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                         </div>
                     </div>
@@ -394,7 +409,6 @@
     const DEPARTMENTS = @json($departments);
     const counters = {};
 
-    // --- LOGIKA MODAL TAMBAH BARANG BARU ---
     @if($isAdmin)
     window.openAddItemModal = function(rowIndex) {
         document.getElementById('modalRowIndex').value = rowIndex;
@@ -406,13 +420,12 @@
         document.getElementById('addItemForm').reset();
     };
 
-    // Auto-select item baru setelah redirect (menggunakan session flash)
-    @if(session('new_item_id') && session('new_item_row') !== null)
+    @if(!is_null(session('new_item_id')) && session('new_item_row') !== null && session('new_item_row') !== '')
         document.addEventListener('DOMContentLoaded', function() {
-            const rowIndex = "{{ session('new_item_row') }}";
-            const newItemId = "{{ session('new_item_id') }}";
+            const rowIndex = @json((string) session('new_item_row'));
+            const newItemId = @json((string) session('new_item_id'));
             const selectElement = document.getElementById('stock-select-' + rowIndex);
-            
+
             if (selectElement) {
                 selectElement.value = newItemId;
                 selectElement.dispatchEvent(new Event('change'));
@@ -421,7 +434,6 @@
     @endif
     @endif
 
-    // --- LOGIKA ALOKASI DEPARTEMEN (BAWAAN) ---
     function deptOptions() {
         return '<option value="">Pilih departemen</option>' +
             DEPARTMENTS.map(d => `<option value="${d.id}">${String(d.name).replace(/</g, '&lt;')}</option>`).join('');
@@ -473,13 +485,11 @@
         updateSum(itemIndex);
     };
 
-    // Update total saat Qty Datang berubah
     document.querySelectorAll('[data-role="qty-received"]').forEach(el => {
         const idx = el.closest('[data-item]').dataset.item;
         el.addEventListener('input', () => updateSum(idx));
     });
 
-    // Cegah submit jika alokasi tidak sama dengan Qty Datang
     const form = document.getElementById('receiveForm');
     if (form) {
         form.addEventListener('submit', function (e) {
