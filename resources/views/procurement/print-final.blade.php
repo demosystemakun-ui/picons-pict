@@ -519,72 +519,45 @@
         $rawCustomSigs = is_array($decodedCustom) ? $decodedCustom : [];
     }
 
-    $topSignatures = array_values(array_filter($p['signatures'] ?? [], function ($sig) {
-        return is_array($sig) && trim((string) ($sig['name'] ?? '')) !== '';
-    }));
-
-    $bottomSignatures = array_values(array_filter($p['bottom_signatures'] ?? [], function ($sig) {
-        return is_array($sig) && trim((string) ($sig['name'] ?? '')) !== '';
-    }));
-
-    // Jika data dikirim via custom_signatures (hasil dropdown Master Signature), gabungkan/isi otomatis
     if (is_array($rawCustomSigs) && count($rawCustomSigs) > 0) {
-        if (empty($topSignatures) && empty($bottomSignatures)) {
-            foreach ($rawCustomSigs as $cs) {
-                if (!is_array($cs) || trim((string) ($cs['name'] ?? '')) === '') continue;
-                $slot = $classifySignatureSlot($cs);
-                $normalized = [
-                    'name'     => trim((string) $cs['name']),
-                    'role'     => $slot['label'],
-                    'order'    => $slot['order'],
-                    'approved' => !empty($cs['approved']),
-                ];
-                if ($slot['group'] === 'top') {
-                    $topSignatures[] = $normalized;
-                } else {
-                    $bottomSignatures[] = $normalized;
-                }
-            }
-        } else {
-            // Pastikan FEM. MGR & signer tambahan dari custom_signatures tetap ikut terbaca
-            $existingNames = collect(array_merge($topSignatures, $bottomSignatures))
-                ->map(fn ($s) => strtolower(trim((string) ($s['name'] ?? ''))))
-                ->all();
+        // Mode Custom: Jika data dari form ada 6 signer, kita bagi 3 di atas, sisanya di bawah
+        $allCustomSigs = array_values(array_filter($rawCustomSigs, function($s) {
+            return is_array($s) && trim((string) ($s['name'] ?? '')) !== '';
+        }));
 
-            foreach ($rawCustomSigs as $cs) {
-                if (!is_array($cs)) continue;
-                $cName = trim((string) ($cs['name'] ?? ''));
-                if ($cName === '' || in_array(strtolower($cName), $existingNames, true)) continue;
-                $slot = $classifySignatureSlot($cs);
-                $normalized = [
-                    'name'     => $cName,
-                    'role'     => $slot['label'],
-                    'order'    => $slot['order'],
-                    'approved' => !empty($cs['approved']),
-                ];
-                if ($slot['group'] === 'top') {
-                    $topSignatures[] = $normalized;
-                } else {
-                    $bottomSignatures[] = $normalized;
-                }
-            }
-        }
+        // Normalisasi role
+        $allCustomSigs = array_map(function($cs) use ($classifySignatureSlot) {
+            $slot = $classifySignatureSlot($cs);
+            $cs['role'] = $cs['role'] ?? $cs['position'] ?? $slot['label'];
+            return $cs;
+        }, $allCustomSigs);
+
+        $topSignatures    = array_slice($allCustomSigs, 0, 3);
+        $bottomSignatures = array_slice($allCustomSigs, 3);
+    } else {
+        // Fallback: Slot standar jika tidak ada custom signatures
+        $topSignatures = array_values(array_filter($p['signatures'] ?? [], function ($sig) {
+            return is_array($sig) && trim((string) ($sig['name'] ?? '')) !== '';
+        }));
+
+        $bottomSignatures = array_values(array_filter($p['bottom_signatures'] ?? [], function ($sig) {
+            return is_array($sig) && trim((string) ($sig['name'] ?? '')) !== '';
+        }));
+
+        $topSignatures = collect($topSignatures)->map(function ($sig) use ($classifySignatureSlot) {
+            $slot = $classifySignatureSlot($sig);
+            $sig['role']  = $sig['role'] ?? $slot['label'];
+            $sig['_sort'] = $slot['order'];
+            return $sig;
+        })->sortBy('_sort')->values()->all();
+
+        $bottomSignatures = collect($bottomSignatures)->map(function ($sig) use ($classifySignatureSlot) {
+            $slot = $classifySignatureSlot($sig);
+            $sig['role']  = $sig['role'] ?? $slot['label'];
+            $sig['_sort'] = $slot['order'];
+            return $sig;
+        })->sortBy('_sort')->values()->all();
     }
-
-    // Urutkan slot atas & bawah secara konsisten
-    $topSignatures = collect($topSignatures)->map(function ($sig) use ($classifySignatureSlot) {
-        $slot = $classifySignatureSlot($sig);
-        $sig['role']  = $sig['role'] ?? $slot['label'];
-        $sig['_sort'] = $slot['order'];
-        return $sig;
-    })->sortBy('_sort')->values()->all();
-
-    $bottomSignatures = collect($bottomSignatures)->map(function ($sig) use ($classifySignatureSlot) {
-        $slot = $classifySignatureSlot($sig);
-        $sig['role']  = $sig['role'] ?? $slot['label'];
-        $sig['_sort'] = $slot['order'];
-        return $sig;
-    })->sortBy('_sort')->values()->all();
 
     $topCount = count($topSignatures);
     $approvedRowspan = max(3, 1 + ($topCount * 2));

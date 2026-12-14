@@ -485,7 +485,7 @@ class VendorComparisonController extends Controller
                     : $this->makeDraftFinalNumber($procurement);
             }
 
-            $finalData->fill([
+            $fillData = [
                 'request_date'         => $validated['request_date'],
                 'request_by'           => $validated['request_by'],
                 'division'             => $validated['division'],
@@ -503,8 +503,28 @@ class VendorComparisonController extends Controller
                 'final_number'         => $resolvedNumber,
                 'is_selected'          => 1,
                 'status'               => $this->isDraftNumber($resolvedNumber) ? 'draft' : 'ready_to_print',
-            ]);
+            ];
 
+            // =====================================================================
+            // PERBAIKAN: Sinkronisasi custom_signatures dari PR 1 ke Final PR
+            // =====================================================================
+            if (Schema::hasColumn('procurement_comparisons', 'custom_signatures')) {
+                $rawCustom = $request->input('custom_signatures_json') 
+                    ?? $request->input('custom_signatures') 
+                    ?? $procurement->custom_signatures;
+
+                if (is_string($rawCustom) && trim($rawCustom) !== '') {
+                    $decoded = json_decode($rawCustom, true);
+                    $rawCustom = is_array($decoded) ? $decoded : [];
+                }
+                
+                if (is_array($rawCustom)) {
+                    $fillData['custom_signatures'] = $rawCustom;
+                }
+            }
+            // =====================================================================
+
+            $finalData->fill($fillData);
             $finalData->save();
 
             if ($procurement->procurement_method === 'cash_advance') {

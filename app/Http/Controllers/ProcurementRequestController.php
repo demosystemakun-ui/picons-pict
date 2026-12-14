@@ -503,7 +503,7 @@ class ProcurementRequestController extends Controller
             }
 
             if ($isBundle) {
-                $finalComparison = ProcurementComparison::create([
+                $finalData = [
                     'procurement_request_id' => $procurementRequest->id,
                     'vendor_name'            => $procurementRequest->vendor_suggestion ?: '-',
                     'request_date'           => $procurementRequest->date,
@@ -516,7 +516,14 @@ class ProcurementRequestController extends Controller
                     'final_number'           => $this->makeDraftNumber('PR2', $procurementRequest->id),
                     'status'                 => 'draft',
                     'is_selected'            => 1,
-                ]);
+                ];
+                
+                // PERBAIKAN: Simpan custom_signatures ke Final PR
+                if (Schema::hasColumn('procurement_comparisons', 'custom_signatures')) {
+                    $finalData['custom_signatures'] = $customSignatures;
+                }
+
+                $finalComparison = ProcurementComparison::create($finalData);
 
                 if ($procurementRequest->procurement_method === 'cash_advance') {
                     $ca = CashAdvance::create([
@@ -1077,6 +1084,44 @@ class ProcurementRequestController extends Controller
             ['role' => 'CFO',            'name' => $final?->cfo_name ?? '',            'approved' => false],
             ['role' => 'CEO',            'name' => $final?->ceo_name ?? '',            'approved' => false],
         ];
+
+        // =====================================================================
+        // PERBAIKAN: Meneruskan custom_signatures (6 signer) ke halaman cetak
+        // =====================================================================
+        $rawCustomSigs = $final?->custom_signatures
+            ?? $final?->custom_signatures_json
+            ?? $procurementRequest->custom_signatures
+            ?? null;
+
+        if (is_string($rawCustomSigs) && trim($rawCustomSigs) !== '') {
+            $decoded = json_decode($rawCustomSigs, true);
+            $rawCustomSigs = is_array($decoded) ? $decoded : [];
+        } elseif ($rawCustomSigs instanceof \Illuminate\Support\Collection) {
+            $rawCustomSigs = $rawCustomSigs->toArray();
+        } elseif (!is_array($rawCustomSigs)) {
+            $rawCustomSigs = [];
+        }
+
+        $procurement['custom_signatures'] = collect($rawCustomSigs)
+            ->map(function ($row) {
+                $row = is_array($row) ? $row : (array) $row;
+                if (isset($row['enabled']) && !$row['enabled']) return null;
+                $name = trim((string) ($row['name'] ?? ''));
+                $role = trim((string) ($row['role'] ?? $row['position'] ?? 'Signer'));
+                if ($name === '') return null;
+                return [
+                    'name'       => $name,
+                    'role'       => $role,
+                    'position'   => $role,
+                    'sort_order' => (int) ($row['sort_order'] ?? 999),
+                    'approved'   => (bool) ($row['approved'] ?? false),
+                ];
+            })
+            ->filter()
+            ->sortBy('sort_order')
+            ->values()
+            ->all();
+        // =====================================================================
 
         foreach ([
             'is_final_ops_approved', 'is_final_fem_approved', 'is_final_coo_approved',
