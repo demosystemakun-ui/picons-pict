@@ -111,7 +111,7 @@
             str_contains($p, 'coo')                                    => 'coo_name',
             str_contains($p, 'accounting')                             => 'accounting_mgr_name',
             str_contains($p, 'cfo')                                    => 'cfo_name',
-            str_contains($p, 'ceo')                                    => 'ceo_name',
+            str_contains($p, 'ceo') || str_contains($p, 'president director') => 'ceo_name',
             default                                                    => null,
         };
     };
@@ -124,7 +124,7 @@
             str_contains($p, 'coo')                                    => ['group' => 'top', 'order' => 3, 'label' => 'COO'],
             str_contains($p, 'accounting')                             => ['group' => 'bottom', 'order' => 1, 'label' => 'Accounting MGR'],
             str_contains($p, 'cfo')                                    => ['group' => 'bottom', 'order' => 2, 'label' => 'CFO'],
-            str_contains($p, 'ceo')                                    => ['group' => 'bottom', 'order' => 3, 'label' => 'CEO'],
+            str_contains($p, 'ceo') || str_contains($p, 'president director') => ['group' => 'bottom', 'order' => 3, 'label' => 'CEO'],
             default                                                    => ['group' => 'other', 'order' => 99, 'label' => $pos ?: 'Signer'],
         };
     };
@@ -173,16 +173,49 @@
         ['name', 'asc'],
     ])->values();
 
+    // 2. Pulihkan pilihan signer dari JSON tersimpan (prioritas utama), lalu fallback ke kolom standar
     $oldEnabledKeys = old('enabled_signers');
     if (is_array($oldEnabledKeys)) {
         $enabledSignerKeys = $oldEnabledKeys;
     } else {
-        $enabledSignerKeys = $masterSignatureList->filter(function ($item) use ($existingFinal, $procurement) {
-            $field = $item['name_field'];
-            if (!$field) return false;
-            $savedName = trim((string) ($existingFinal?->{$field} ?? $procurement->{$field} ?? ''));
-            return $savedName !== '' && strcasecmp($savedName, $item['name']) === 0;
-        })->pluck('key')->values()->all();
+        $savedCustomSigs = [];
+        foreach (['custom_signatures_json', 'custom_signatures', 'signatures', 'signers'] as $sigProp) {
+            $rawSig = $existingFinal?->{$sigProp} ?? null;
+            if (is_string($rawSig) && trim($rawSig) !== '') {
+                $decoded = json_decode($rawSig, true);
+                if (is_array($decoded) && count($decoded) > 0) {
+                    $savedCustomSigs = $decoded;
+                    break;
+                }
+            } elseif ((is_array($rawSig) || $rawSig instanceof \Illuminate\Support\Collection) && count($rawSig) > 0) {
+                $savedCustomSigs = collect($rawSig)->toArray();
+                break;
+            }
+        }
+
+        $savedKeys = collect($savedCustomSigs)->map(function ($s) {
+            $s = is_array($s) ? $s : (array) $s;
+            return (string) ($s['key'] ?? (isset($s['id']) ? 'sig_' . $s['id'] : ''));
+        })->filter()->values()->all();
+
+        $savedNames = collect($savedCustomSigs)->map(function ($s) {
+            $s = is_array($s) ? $s : (array) $s;
+            return strtolower(trim((string) ($s['name'] ?? '')));
+        })->filter()->values()->all();
+
+        if (!empty($savedKeys) || !empty($savedNames)) {
+            $enabledSignerKeys = $masterSignatureList->filter(function ($item) use ($savedKeys, $savedNames) {
+                return in_array($item['key'], $savedKeys, true)
+                    || in_array(strtolower(trim($item['name'])), $savedNames, true);
+            })->pluck('key')->values()->all();
+        } else {
+            $enabledSignerKeys = $masterSignatureList->filter(function ($item) use ($existingFinal, $procurement) {
+                $field = $item['name_field'];
+                if (!$field) return false;
+                $savedName = trim((string) ($existingFinal?->{$field} ?? $procurement->{$field} ?? ''));
+                return $savedName !== '' && strcasecmp($savedName, $item['name']) === 0;
+            })->pluck('key')->values()->all();
+        }
     }
 
     $rawPrNo = trim((string) $procurement->no);
@@ -1448,6 +1481,11 @@
                         <table class="pr-sign-table" style="table-layout: fixed; width: 100%; margin-top: 12px;">
                             <tr id="printBottomSignersRow"></tr>
                         </table>
+
+                        {{-- SIGNER TAMBAHAN (jika dipilih selain 6 slot utama) --}}
+                        <table class="pr-sign-table hidden" id="printOtherSignersTable" style="table-layout: fixed; width: 100%; margin-top: 10px;">
+                            <tr id="printOtherSignersRow"></tr>
+                        </table>
                     </div>
                 </div>
 
@@ -1859,6 +1897,29 @@
                     </td>
                 `;
             }).join('');
+        }
+
+        const otherSigners = selected.filter(s => s.slot_group === 'other');
+        const otherTable = document.getElementById('printOtherSignersTable');
+        const otherRow = document.getElementById('printOtherSignersRow');
+        if (otherTable && otherRow) {
+            if (otherSigners.length > 0) {
+                const widthPct = (100 / otherSigners.length).toFixed(3);
+                otherRow.innerHTML = otherSigners.map(s => `
+                    <td style="width: ${widthPct}%; padding: 0 8px;">
+                        <div class="pr-sig-box">
+                            <div class="pr-sig-space">
+                                <div>${escapeHtml(s.name)}</div>
+                            </div>
+                            <div class="pr-sig-label">${escapeHtml(s.position || s.slot_label)}</div>
+                        </div>
+                    </td>
+                `).join('');
+                otherTable.classList.remove('hidden');
+            } else {
+                otherRow.innerHTML = '';
+                otherTable.classList.add('hidden');
+            }
         }
     }
 

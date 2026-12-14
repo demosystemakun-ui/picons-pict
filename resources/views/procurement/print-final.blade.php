@@ -108,8 +108,8 @@
 
     /* Penanda approve (global: dipakai halaman 1 & 2) */
     .sig-ok {
-        margin-top: .5em;
-        font-size: .92em;
+        margin-top: .4em;
+        font-size: .88em;
         color: #15803d;
         font-weight: bold;
         letter-spacing: .05em;
@@ -164,18 +164,62 @@
     .fpr .final-body { height: 5.2em; }
 
     .fpr .approved-col { padding: 0 !important; vertical-align: top; }
-    .fpr table.inner { height: 100%; }
-    .fpr table.inner td { border: none !important; border-bottom: 1px solid #000 !important; padding: .35em .55em; }
+    .fpr table.inner { width: 100%; height: 100%; table-layout: fixed; }
+    .fpr table.inner td { border: none !important; border-bottom: 1px solid #000 !important; padding: .32em .5em; }
     .fpr table.inner tr.last td { border-bottom: none !important; }
 
-    .fpr .sig-space { height: 4.8em; text-align: center; vertical-align: top !important; padding-top: .45em !important; }
-    .fpr .sig-label { text-align: right; font-weight: bold; }
-    .fpr .sig-ok { margin-top: .65em; }
+    .fpr .sig-space {
+        height: 4.4em;
+        text-align: center;
+        vertical-align: top !important;
+        padding-top: .45em !important;
+        font-size: 10px;
+        line-height: 1.25;
+    }
+    .fpr .sig-label {
+        text-align: right;
+        font-weight: bold;
+        font-size: 10px;
+        background: #fff;
+    }
 
-    .fpr .sign-table { margin-top: 1.2em; }
-    .fpr .sign-table td { border: none; padding: 0; vertical-align: top; }
-    .fpr .sign-table td.sig-box-body { height: 4.8em; text-align: center; padding: .45em; border: 1px solid #000; }
-    .fpr .sign-table td.sig-box-role { border: 1px solid #000; text-align: center; padding: .35em 0; }
+    /* Format TTD Bawah yang Rapi & Simetris */
+    .fpr .sign-table {
+        width: 100%;
+        margin-top: 1.2em;
+        border-collapse: collapse;
+        table-layout: fixed;
+    }
+    .fpr .sign-table td.sig-col {
+        border: none;
+        padding: 0 8px;
+        vertical-align: top;
+    }
+    .fpr .sign-table td.sig-col:first-child {
+        padding-left: 0;
+    }
+    .fpr .sign-table td.sig-col:last-child {
+        padding-right: 0;
+    }
+    .fpr .sig-box {
+        border: 1px solid #000;
+        background: #fff;
+    }
+    .fpr .sig-box-body {
+        height: 4.8em;
+        text-align: center;
+        vertical-align: top;
+        padding: .5em .4em .3em .4em;
+        font-size: 10.5px;
+        line-height: 1.25;
+    }
+    .fpr .sig-box-role {
+        border-top: 1px solid #000;
+        text-align: center;
+        padding: .35em .3em;
+        font-weight: bold;
+        font-size: 10px;
+    }
 
     /* ═══ HALAMAN 3: PRICE COMPARISON ═══ */
     .price-comparison-section { color: #000; }
@@ -433,29 +477,129 @@
     $comparisonVendorsList = $comparisonVendorsCol->all();
     $vendorSummariesList   = $vendorSummariesCol->all();
 
+    /* ── Normalisasi TTD Atas (Approved by) & TTD Bawah ── */
+    $classifySignatureSlot = function (array $sig): array {
+        $role = strtolower(trim((string) ($sig['role'] ?? $sig['position'] ?? '')));
+        $group = strtolower(trim((string) ($sig['slot_group'] ?? '')));
+
+        if ($group === 'top' || str_contains($role, 'ops') || str_contains($role, 'fem') || str_contains($role, 'coo')) {
+            $order = match (true) {
+                str_contains($role, 'ops') => 1,
+                str_contains($role, 'fem') => 2,
+                str_contains($role, 'coo') => 3,
+                default                    => (int) ($sig['slot_order'] ?? 9),
+            };
+            $label = match (true) {
+                str_contains($role, 'ops') => 'Ops. MGR',
+                str_contains($role, 'fem') => 'FEM. MGR',
+                str_contains($role, 'coo') => 'COO',
+                default                    => ($sig['role'] ?? 'Approved'),
+            };
+            return ['group' => 'top', 'order' => $order, 'label' => $label];
+        }
+
+        $order = match (true) {
+            str_contains($role, 'accounting')                              => 1,
+            str_contains($role, 'cfo')                                     => 2,
+            str_contains($role, 'ceo') || str_contains($role, 'president') => 3,
+            default                                                        => (int) ($sig['slot_order'] ?? 99),
+        };
+        $label = match (true) {
+            str_contains($role, 'accounting')                              => 'Accounting MGR',
+            str_contains($role, 'cfo')                                     => 'CFO',
+            str_contains($role, 'ceo') || str_contains($role, 'president') => 'CEO',
+            default                                                        => ($sig['role'] ?? 'Signer'),
+        };
+        return ['group' => 'bottom', 'order' => $order, 'label' => $label];
+    };
+
+    $rawCustomSigs = $p['custom_signatures'] ?? $p['custom_signatures_json'] ?? [];
+    if (is_string($rawCustomSigs) && trim($rawCustomSigs) !== '') {
+        $decodedCustom = json_decode($rawCustomSigs, true);
+        $rawCustomSigs = is_array($decodedCustom) ? $decodedCustom : [];
+    }
+
     $topSignatures = array_values(array_filter($p['signatures'] ?? [], function ($sig) {
-        $role = strtolower(trim((string) ($sig['role'] ?? '')));
-        $name = trim((string) ($sig['name'] ?? ''));
-        return $name !== '' && !str_contains($role, 'fem');
+        return is_array($sig) && trim((string) ($sig['name'] ?? '')) !== '';
     }));
-    $topCount = count($topSignatures);
-    $approvedRowspan = max(3, 1 + ($topCount * 2));
 
     $bottomSignatures = array_values(array_filter($p['bottom_signatures'] ?? [], function ($sig) {
-        return trim((string) ($sig['name'] ?? '')) !== '';
+        return is_array($sig) && trim((string) ($sig['name'] ?? '')) !== '';
     }));
+
+    // Jika data dikirim via custom_signatures (hasil dropdown Master Signature), gabungkan/isi otomatis
+    if (is_array($rawCustomSigs) && count($rawCustomSigs) > 0) {
+        if (empty($topSignatures) && empty($bottomSignatures)) {
+            foreach ($rawCustomSigs as $cs) {
+                if (!is_array($cs) || trim((string) ($cs['name'] ?? '')) === '') continue;
+                $slot = $classifySignatureSlot($cs);
+                $normalized = [
+                    'name'     => trim((string) $cs['name']),
+                    'role'     => $slot['label'],
+                    'order'    => $slot['order'],
+                    'approved' => !empty($cs['approved']),
+                ];
+                if ($slot['group'] === 'top') {
+                    $topSignatures[] = $normalized;
+                } else {
+                    $bottomSignatures[] = $normalized;
+                }
+            }
+        } else {
+            // Pastikan FEM. MGR & signer tambahan dari custom_signatures tetap ikut terbaca
+            $existingNames = collect(array_merge($topSignatures, $bottomSignatures))
+                ->map(fn ($s) => strtolower(trim((string) ($s['name'] ?? ''))))
+                ->all();
+
+            foreach ($rawCustomSigs as $cs) {
+                if (!is_array($cs)) continue;
+                $cName = trim((string) ($cs['name'] ?? ''));
+                if ($cName === '' || in_array(strtolower($cName), $existingNames, true)) continue;
+                $slot = $classifySignatureSlot($cs);
+                $normalized = [
+                    'name'     => $cName,
+                    'role'     => $slot['label'],
+                    'order'    => $slot['order'],
+                    'approved' => !empty($cs['approved']),
+                ];
+                if ($slot['group'] === 'top') {
+                    $topSignatures[] = $normalized;
+                } else {
+                    $bottomSignatures[] = $normalized;
+                }
+            }
+        }
+    }
+
+    // Urutkan slot atas & bawah secara konsisten
+    $topSignatures = collect($topSignatures)->map(function ($sig) use ($classifySignatureSlot) {
+        $slot = $classifySignatureSlot($sig);
+        $sig['role']  = $sig['role'] ?? $slot['label'];
+        $sig['_sort'] = $slot['order'];
+        return $sig;
+    })->sortBy('_sort')->values()->all();
+
+    $bottomSignatures = collect($bottomSignatures)->map(function ($sig) use ($classifySignatureSlot) {
+        $slot = $classifySignatureSlot($sig);
+        $sig['role']  = $sig['role'] ?? $slot['label'];
+        $sig['_sort'] = $slot['order'];
+        return $sig;
+    })->sortBy('_sort')->values()->all();
+
+    $topCount = count($topSignatures);
+    $approvedRowspan = max(3, 1 + ($topCount * 2));
 
     $isSigApproved = function (array $sig) use ($p): bool {
         if (!empty($sig['approved'])) return true;
         $role = strtolower(trim((string) ($sig['role'] ?? '')));
         return match (true) {
-            str_contains($role, 'ops')        => !empty($p['is_final_ops_approved']),
-            str_contains($role, 'fem')        => !empty($p['is_final_fem_approved']),
-            str_contains($role, 'coo')        => !empty($p['is_final_coo_approved']),
-            str_contains($role, 'accounting') => !empty($p['is_accounting_approved']),
-            str_contains($role, 'cfo')        => !empty($p['is_cfo_approved']),
-            str_contains($role, 'ceo')        => !empty($p['is_ceo_approved']),
-            default                           => false,
+            str_contains($role, 'ops')                                     => !empty($p['is_final_ops_approved']),
+            str_contains($role, 'fem')                                     => !empty($p['is_final_fem_approved']),
+            str_contains($role, 'coo')                                     => !empty($p['is_final_coo_approved']),
+            str_contains($role, 'accounting')                              => !empty($p['is_accounting_approved']),
+            str_contains($role, 'cfo')                                     => !empty($p['is_cfo_approved']),
+            str_contains($role, 'ceo') || str_contains($role, 'president') => !empty($p['is_ceo_approved']),
+            default                                                        => false,
         };
     };
 
@@ -695,7 +839,7 @@
                         @foreach($topSignatures as $sIdx => $sig)
                             <tr>
                                 <td class="sig-space">
-                                    {{ $sig['name'] ?? '' }}
+                                    <div>{{ $sig['name'] ?? '' }}</div>
                                     @if($isSigApproved($sig))
                                         <div class="sig-ok">[ APPROVED ]</div>
                                     @endif
@@ -748,30 +892,25 @@
     </table>
 
     @if(!empty($bottomSignatures))
+        @php
+            $botCount = count($bottomSignatures);
+            $botWidth = number_format(100 / $botCount, 4, '.', '');
+        @endphp
         <table class="sign-table">
             <tr>
-                @php $botCount = count($bottomSignatures); @endphp
-                @foreach($bottomSignatures as $bIdx => $sig)
-                    <td class="sig-box-body" style="width: 20%;">
-                        {{ $sig['name'] ?? '' }}
-                        @if($isSigApproved($sig))
-                            <div class="sig-ok">[ APPROVED ]</div>
-                        @endif
+                @foreach($bottomSignatures as $sig)
+                    <td class="sig-col" style="width: {{ $botWidth }}%;">
+                        <div class="sig-box">
+                            <div class="sig-box-body">
+                                <div>{{ $sig['name'] ?? '' }}</div>
+                                @if($isSigApproved($sig))
+                                    <div class="sig-ok">[ APPROVED ]</div>
+                                @endif
+                            </div>
+                            <div class="sig-box-role">{{ $sig['role'] ?? '' }}</div>
+                        </div>
                     </td>
-                    @if($bIdx < $botCount - 1)
-                        <td style="width: 5%;"></td>
-                    @endif
                 @endforeach
-                <td></td>
-            </tr>
-            <tr>
-                @foreach($bottomSignatures as $bIdx => $sig)
-                    <td class="sig-box-role">{{ $sig['role'] ?? '' }}</td>
-                    @if($bIdx < $botCount - 1)
-                        <td></td>
-                    @endif
-                @endforeach
-                <td></td>
             </tr>
         </table>
     @endif
