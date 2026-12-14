@@ -80,6 +80,9 @@
                             $prefillPr1 = $isDraftPr1 ? '' : (string) $procurement->no;
                             $prefillPr2 = ($finalNo && !$isDraftPr2) ? (string) $finalNo : '';
 
+                            $editUrl  = \Illuminate\Support\Facades\Route::has('procurement.edit')
+                                ? route('procurement.edit', $procurement)
+                                : route('procurement.show', $procurement);
                             $printUrl = route('procurement.print.final', $procurement);
                             $fixUrl   = route('procurement.comparisons.fix-numbers', $procurement);
                             $isHighlighted = (string) $highlightId === (string) $procurement->id;
@@ -179,6 +182,14 @@
                                             Set No. Fix PR
                                         </button>
                                     @endif
+
+                                    <a href="{{ $editUrl }}"
+                                       class="inline-flex items-center gap-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700/60 px-2.5 py-1.5 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487zm0 0L19.5 7.125" />
+                                        </svg>
+                                        Edit
+                                    </a>
 
                                     <a href="{{ $printUrl }}"
                                        target="_blank"
