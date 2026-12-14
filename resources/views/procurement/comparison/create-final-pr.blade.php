@@ -81,6 +81,58 @@
         || in_array(strtolower(trim((string) ($procurement->procurement_method ?? ''))), ['consumable', 'consumables'], true)
     );
 
+    // Ambil semua kandidat vendor untuk blok "Candidates of suppliers" di Halaman 2 (Final PR)
+    $rawCandidateVendors = $vendors ?? $comparisonVendors ?? null;
+    if (is_null($rawCandidateVendors)) {
+        foreach (['vendors', 'comparisonVendors', 'comparisons'] as $relName) {
+            try {
+                if (isset($procurement->{$relName}) && $procurement->{$relName} instanceof \Illuminate\Support\Collection) {
+                    $rawCandidateVendors = $procurement->{$relName};
+                    break;
+                } elseif (method_exists($procurement, $relName)) {
+                    $loaded = $procurement->{$relName}()->get();
+                    if ($loaded->isNotEmpty()) {
+                        $rawCandidateVendors = $loaded;
+                        break;
+                    }
+                }
+            } catch (\Throwable $e) {}
+        }
+    }
+
+    $candidateVendors = collect($rawCandidateVendors ?? [])->map(function ($v) {
+        $name = trim((string) (
+            (is_array($v) ? ($v['company_name'] ?? $v['vendor_name'] ?? '') : ($v->company_name ?? $v->vendor_name ?? ''))
+        ));
+        $total = (float) (is_array($v) ? ($v['total_price'] ?? 0) : ($v->total_price ?? 0));
+        $tax   = (float) (is_array($v) ? ($v['tax_ppn'] ?? 0) : ($v->tax_ppn ?? 0));
+        return [
+            'name'        => $name,
+            'total_price' => $total,
+            'tax_label'   => $tax > 0 ? 'Including Tax' : 'Exclude Tax',
+        ];
+    })->filter(fn ($v) => $v['name'] !== '' || $v['total_price'] > 0)->values();
+
+    if ($candidateVendors->isEmpty() && $winner) {
+        $wName = trim((string) (($winner->company_name ?? '') ?: ($winner->vendor_name ?? '')));
+        $candidateVendors = collect([[
+            'name'        => $wName,
+            'total_price' => (float) ($winner->total_price ?? 0),
+            'tax_label'   => ((float) ($winner->tax_ppn ?? 0)) > 0 ? 'Including Tax' : 'Exclude Tax',
+        ]]);
+    }
+
+    $candidateVendorChunks = $candidateVendors->chunk(3);
+    if ($candidateVendorChunks->isEmpty()) {
+        $candidateVendorChunks = collect([collect()]);
+    }
+
+    $winnerDisplayName = $winner
+        ? (trim((string) (($winner->company_name ?? '') ?: ($winner->vendor_name ?? ''))) ?: '-')
+        : '-';
+    $winnerTotalPrice = (float) ($winner?->total_price ?? 0);
+    $winnerTaxLabel   = ((float) ($winner?->tax_ppn ?? 0)) > 0 ? 'Including Tax' : 'Exclude Tax';
+
     // 1. Ambil Master Signature langsung dari Signer
     $rawMaster = $masterSignatures ?? $signers ?? $signatures ?? null;
     if (is_null($rawMaster)) {
@@ -288,7 +340,7 @@
         ];
     })->values();
 
-    /* ═══ DATA TEMPLATE SURAT RESMI ═══ */
+    /* ═══ DATA TEMPLATE SURAT RESMI (PR 1) ═══ */
     $orderType = [
         'new_order'    => (bool) $procurement->is_new_order,
         'repeat_order' => (bool) $procurement->is_repeat_order,
@@ -372,22 +424,6 @@
     $rowCount   = max((int) ceil($itemCount / 2), 4);
     $leftItems  = array_slice($rawItems, 0, $rowCount);
     $rightItems = array_slice($rawItems, $rowCount);
-
-    $rawWinnerItems = [];
-    foreach ($itemsToShow as $wItem) {
-        $wName = trim((string) ($wItem->product_name ?? $wItem->item_name ?? '-'));
-        $rawWinnerItems[] = [
-            'item'        => $wName,
-            'item_name'   => $wName,
-            'specs'       => trim((string) ($wItem->variant ?? '')),
-            'requirement' => '',
-            'quantity'    => (int) ($wItem->quantity ?? $wItem->qty ?? 1),
-        ];
-    }
-    $winnerItemCount  = count($rawWinnerItems);
-    $winnerRowCount   = max((int) ceil($winnerItemCount / 2), 4);
-    $winnerLeftItems  = array_slice($rawWinnerItems, 0, $winnerRowCount);
-    $winnerRightItems = array_slice($rawWinnerItems, $winnerRowCount);
 
     $resolvedPr1Sigs = method_exists($procurement, 'resolvedSignatures')
         ? $procurement->resolvedSignatures()
@@ -485,15 +521,122 @@
     .pr-sig-space { height: 54px; text-align: center; vertical-align: top; font-size: 9.5px; padding-top: 5px; }
     .pr-sig-label { border-top: 1px solid #000; text-align: center; font-size: 9.5px; font-weight: bold; padding: 4px 0; background-color: #fff; }
 
-    .pr-decision-wrap { margin-top: 10px; width: 100%; }
-    .pr-decision-table { width: 100%; table-layout: fixed; border-collapse: collapse; border: 1.5px solid #000; }
-    .pr-decision-table td,
-    .pr-decision-table th {
+    /* ═══ HALAMAN 2: FINAL PR (FORMAT EXCEL) ═══ */
+    .fpr-sheet {
+        font-family: Calibri, Arial, Helvetica, sans-serif;
+        font-size: 10.5px;
+        color: #000;
+        background: #fff;
+        position: relative;
+        min-width: 720px;
+        max-width: 794px;
+    }
+    .fpr-sheet table { width: 100%; border-collapse: collapse; }
+    .fpr-main-table { table-layout: fixed; border: 1.5px solid #000; }
+    .fpr-main-table td {
+        border: 1px solid #000;
+        padding: 4px 7px;
+        vertical-align: middle;
+        word-wrap: break-word;
+        color: #000;
+    }
+    .fpr-title-cell { text-align: center; padding: 6px 0 4px 0 !important; }
+    .fpr-bold-underline-title {
+        font-size: 19px;
+        font-weight: bold;
+        display: inline-block;
+        border-bottom: 2px solid #000;
+        padding-bottom: 2px;
+        line-height: 1.15;
+    }
+    .fpr-no-cell { text-align: center; padding: 4px 0 !important; font-size: 11px; }
+    .fpr-label-col { font-weight: bold; font-size: 10px; }
+    .fpr-center { text-align: center; }
+    .fpr-bold { font-weight: bold; }
+    .fpr-hdr { text-align: center; font-weight: bold; font-size: 10.5px; }
+    .fpr-sub { font-weight: bold; font-size: 10.5px; }
+    .fpr-note { color: #c0392b !important; font-size: 9.2px; line-height: 1.4; }
+    .fpr-chk { font-size: 15px; line-height: 1; }
+    .fpr-cand-total { height: 42px; }
+
+    .fpr-decision-wrap { width: 100%; margin-top: 8px; }
+    .fpr-decision-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .fpr-decision-grid > tbody > tr > td { border: none; vertical-align: top; padding: 0; }
+    .fpr-decision-left { width: 74%; padding-right: 10px !important; }
+    .fpr-decision-right { width: 26%; }
+
+    .fpr-box-table {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+        border: 1.5px solid #000;
+    }
+    .fpr-box-table th,
+    .fpr-box-table td {
         border: 1px solid #000;
         padding: 4px 6px;
+        vertical-align: middle;
+        word-wrap: break-word;
         font-size: 10px;
         color: #000;
-        word-wrap: break-word;
+    }
+    .fpr-reason-body {
+        height: 88px;
+        text-align: center;
+        vertical-align: middle !important;
+        line-height: 1.35;
+        padding: 6px 10px !important;
+    }
+    .fpr-approved-space {
+        height: 44px;
+        text-align: center;
+        vertical-align: top !important;
+        padding-top: 4px !important;
+        font-size: 9.5px;
+        line-height: 1.25;
+    }
+    .fpr-approved-role {
+        text-align: center;
+        font-size: 9.5px;
+        font-weight: bold;
+        padding: 2px 4px !important;
+    }
+    .fpr-final-wrap { width: 100%; margin-top: 8px; }
+
+    .fpr-bottom-sigs {
+        width: 100%;
+        margin-top: 12px;
+        border-collapse: collapse;
+        table-layout: fixed;
+    }
+    .fpr-bottom-sigs td.sig-slot {
+        width: 33.3333%;
+        border: none;
+        vertical-align: top;
+        padding: 0 8px;
+    }
+    .fpr-bottom-sigs td.sig-slot:first-child { padding-left: 0; }
+    .fpr-bottom-sigs td.sig-slot:last-child { padding-right: 0; }
+    .fpr-sig-card {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+        border: 1.2px solid #000;
+    }
+    .fpr-sig-card td.sig-card-space {
+        height: 50px;
+        text-align: center;
+        vertical-align: top;
+        padding: 5px 4px 2px 4px;
+        font-size: 10px;
+        line-height: 1.25;
+        border-bottom: 1px solid #000;
+    }
+    .fpr-sig-card td.sig-card-role {
+        text-align: center;
+        padding: 3px 4px;
+        font-weight: bold;
+        font-size: 10px;
     }
 
     @page {
@@ -550,7 +693,8 @@
             page-break-before: always;
         }
 
-        .pr-doc-sheet {
+        .pr-doc-sheet,
+        .fpr-sheet {
             min-width: 0 !important;
             max-width: none !important;
             width: 100% !important;
@@ -569,10 +713,6 @@
 
         .pr-sig-space {
             height: 38px !important;
-        }
-
-        .pr-decision-wrap {
-            margin-top: 6px !important;
         }
     }
 </style>
@@ -1281,19 +1421,25 @@
                     </div>
                 </div>
 
-                {{-- HALAMAN 2: FINAL PR --}}
+                {{-- HALAMAN 2: FINAL PR (FORMAT EXCEL IDENTIK DENGAN print-final.blade.php) --}}
                 <div class="print-sheet overflow-x-auto rounded-xl border border-gray-300 bg-white p-6 shadow-sm">
-                    <div class="pr-doc-sheet mx-auto relative">
+                    <div class="fpr-sheet mx-auto relative">
                         <div class="print-draft-watermark pr-watermark hidden">DRAFT</div>
 
-                        <table class="pr-main-table">
+                        <table class="fpr-main-table">
+                            <colgroup>
+                                @for($i = 0; $i < 12; $i++)
+                                    <col style="width: 8.3333%;">
+                                @endfor
+                            </colgroup>
+
                             <tr>
-                                <td colspan="5" class="pr-title-cell">
-                                    <span class="pr-bold-underline-title">Procurement Request Form</span>
+                                <td colspan="12" class="fpr-title-cell">
+                                    <span class="fpr-bold-underline-title">Procurement Request form</span>
                                 </td>
                             </tr>
                             <tr>
-                                <td colspan="5" class="pr-no-cell">
+                                <td colspan="12" class="fpr-no-cell">
                                     <strong>No.</strong>
                                     &nbsp;&nbsp;&nbsp;&nbsp;
                                     <strong id="printFinalNumber">-</strong>
@@ -1301,178 +1447,113 @@
                             </tr>
 
                             <tr>
-                                <td class="pr-label-col">DATE</td>
+                                <td colspan="2" class="fpr-label-col">DATE</td>
                                 <td colspan="4" id="printDate">-</td>
+                                <td colspan="2" rowspan="3" class="fpr-center">Budget<br>Issue</td>
+                                <td colspan="2" class="fpr-center">Budgeted</td>
+                                <td colspan="2" class="fpr-center">Non<br>Budgeted</td>
                             </tr>
                             <tr>
-                                <td class="pr-label-col">REQUEST BY</td>
+                                <td colspan="2" class="fpr-label-col">REQUEST BY</td>
                                 <td colspan="4" id="printRequestBy">-</td>
+                                <td colspan="2" rowspan="2" class="fpr-center">
+                                    <span class="fpr-chk" id="printChkBudgeted">&#9744;</span>
+                                </td>
+                                <td colspan="2" rowspan="2" class="fpr-center">
+                                    <span class="fpr-chk" id="printChkNonBudgeted">&#9744;</span>
+                                </td>
                             </tr>
                             <tr>
-                                <td class="pr-label-col">DIVISION</td>
+                                <td colspan="2" class="fpr-label-col">DIVISION</td>
                                 <td colspan="4" id="printDivision">-</td>
                             </tr>
                             <tr>
-                                <td class="pr-label-col">PREPARED BY</td>
-                                <td colspan="4" id="printPreparedBy">-</td>
+                                <td colspan="2" class="fpr-label-col">PREPARED BY</td>
+                                <td colspan="10" id="printPreparedBy">-</td>
                             </tr>
                             <tr>
-                                <td class="pr-label-col">DESCRIPTIONS</td>
-                                <td colspan="4" id="printDescription">-</td>
+                                <td colspan="2" class="fpr-label-col">DESCRIPTIONS</td>
+                                <td colspan="10" id="printDescription">-</td>
                             </tr>
 
-                            <tr>
-                                <td class="pr-label-col">ORDER TYPE</td>
-                                @foreach($orderTypeCells as $cell)
-                                    <td style="width: {{ $cell['width'] }};">
-                                        <span class="pr-chk">{!! pr_form_checkbox($orderType[$cell['key']] ?? false) !!}</span>
-                                        {{ $cell['label'] }}
-                                    </td>
-                                @endforeach
-                            </tr>
-                            <tr>
-                                <td class="pr-label-col">BUDGET TYPE</td>
-                                <td colspan="2">
-                                    <span class="pr-chk" id="printChkBudgeted">&#9744;</span> Budgeted
-                                </td>
-                                <td colspan="2">
-                                    <span class="pr-chk" id="printChkNonBudgeted">&#9744;</span> Non Budgeted
-                                </td>
-                            </tr>
+                            <tr><td colspan="12" class="fpr-sub">&bull; Candidates of suppliers</td></tr>
 
-                            @foreach($textSections as $section)
+                            @foreach($candidateVendorChunks as $chunk)
+                                @php $cells = $chunk->values()->all(); @endphp
                                 <tr>
-                                    <td class="pr-section-label">{{ $section['label'] }}</td>
-                                    <td colspan="4" class="pr-section-hint">{{ $section['hint'] }}</td>
+                                    @for($i = 0; $i < 3; $i++)
+                                        <td colspan="4" class="fpr-center">Company name</td>
+                                    @endfor
                                 </tr>
                                 <tr>
-                                    @if($section['label'] === 'Required spec' && $itemCount > 1)
-                                        <td colspan="5" style="padding: 0; border: 1px solid #000;">
-                                            <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
-                                                <colgroup>
-                                                    <col style="width: 5%;">
-                                                    <col style="width: 45%;">
-                                                    <col style="width: 5%;">
-                                                    <col style="width: 45%;">
-                                                </colgroup>
-                                                <tr>
-                                                    <th style="text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
-                                                    <th style="text-align: left; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail &amp; Reason</th>
-                                                    <th style="text-align: center; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-weight: normal; font-size: 10px;">No</th>
-                                                    <th style="text-align: left; border-bottom: 1px solid #000; padding: 4px 6px; font-weight: normal; font-size: 10px;">Detail &amp; Reason</th>
-                                                </tr>
-                                                @for($i = 0; $i < $rowCount; $i++)
-                                                    @php
-                                                        $left         = $leftItems[$i] ?? null;
-                                                        $right        = $rightItems[$i] ?? null;
-                                                        $leftDetails  = pr_form_detail_text($left);
-                                                        $rightDetails = pr_form_detail_text($right);
-                                                        $rowBorder    = $i < $rowCount - 1 ? 'border-bottom: 1px solid #000;' : '';
-                                                    @endphp
-                                                    <tr>
-                                                        <td style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 2px; font-size: 10px;">{{ $left ? $i + 1 : '' }}</td>
-                                                        <td style="border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 6px; font-size: 10px; line-height: 1.25; vertical-align: top;">{{ $leftDetails }}</td>
-                                                        <td style="text-align: center; vertical-align: top; border-right: 1px solid #000; {{ $rowBorder }} padding: 4px 2px; font-size: 10px;">{{ $right ? $i + $rowCount + 1 : '' }}</td>
-                                                        <td style="{{ $rowBorder }} padding: 4px 6px; font-size: 10px; line-height: 1.25; vertical-align: top;">{{ $rightDetails }}</td>
-                                                    </tr>
-                                                @endfor
-                                            </table>
+                                    @for($i = 0; $i < 3; $i++)
+                                        @php $v = $cells[$i] ?? null; @endphp
+                                        <td colspan="4" class="fpr-center fpr-bold">{{ $v ? $v['name'] : '' }}</td>
+                                    @endfor
+                                </tr>
+                                <tr>
+                                    @for($i = 0; $i < 3; $i++)
+                                        <td colspan="4" class="fpr-center">TOTAL price</td>
+                                    @endfor
+                                </tr>
+                                <tr>
+                                    @for($i = 0; $i < 3; $i++)
+                                        @php $v = $cells[$i] ?? null; @endphp
+                                        <td colspan="4" class="fpr-center fpr-cand-total">
+                                            @if($v)
+                                                <strong>Total : {{ number_format((float) $v['total_price'], 0, ',', '.') }}</strong><br>
+                                                <strong>{{ $v['tax_label'] }}</strong>
+                                            @endif
                                         </td>
-                                    @else
-                                        <td colspan="5" class="pr-section-body">{!! pr_form_nl2p($section['value']) !!}</td>
-                                    @endif
+                                    @endfor
                                 </tr>
                             @endforeach
 
                             <tr>
-                                <td colspan="5" style="padding: 0; border: 1px solid #000;">
-                                    <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
-                                        <colgroup>
-                                            <col style="width: 5%;">
-                                            <col style="width: 35%;">
-                                            <col style="width: 10%;">
-                                            <col style="width: 5%;">
-                                            <col style="width: 35%;">
-                                            <col style="width: 10%;">
-                                        </colgroup>
-                                        <tr>
-                                            <td colspan="6" style="text-align: center; font-style: italic; font-size: 9px; border: none; border-bottom: 1px solid #000; padding: 3px 6px;">
-                                                (Is it match to our requirement?)
-                                            </td>
-                                        </tr>
-                                        <tr>
-                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">No.</th>
-                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
-                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">Quantity</th>
-                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px;">No.</th>
-                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 6px;">Request purchase item</th>
-                                            <th style="text-align: center; font-weight: normal; font-size: 10px; border: none; border-bottom: 1px solid #000; padding: 4px 2px;">Quantity</th>
-                                        </tr>
-                                        @for($i = 0; $i < $winnerRowCount; $i++)
-                                            @php
-                                                $left         = $winnerLeftItems[$i] ?? null;
-                                                $right        = $winnerRightItems[$i] ?? null;
-                                                $isLastRow    = ($i === $winnerRowCount - 1);
-                                                $bottomBorder = $isLastRow ? 'border-bottom: none;' : 'border-bottom: 1px solid #000;';
-                                                $leftText     = $left ? ($left['item'] ?? '') : '';
-                                                $rightText    = $right ? ($right['item'] ?? '') : '';
-                                            @endphp
-                                            <tr>
-                                                <td class="pr-qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">{{ $left ? $i + 1 : '' }}</td>
-                                                <td class="pr-item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">{{ $leftText }}</td>
-                                                <td class="pr-qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">{{ $left !== null ? (int) ($left['quantity'] ?? 0) : '' }}</td>
-                                                <td class="pr-qty" style="border: none; border-right: 1px solid #000; padding: 4px 2px; {{ $bottomBorder }}">{{ $right ? $i + $winnerRowCount + 1 : '' }}</td>
-                                                <td class="pr-item-cell" style="border: none; border-right: 1px solid #000; {{ $bottomBorder }}">{{ $rightText }}</td>
-                                                <td class="pr-qty" style="border: none; padding: 4px 2px; {{ $bottomBorder }}">{{ $right !== null ? (int) ($right['quantity'] ?? 0) : '' }}</td>
-                                            </tr>
-                                        @endfor
-                                    </table>
+                                <td colspan="12" class="fpr-note">
+                                    &#8251; The contents of quotation should be attached (At least 3 or more)<br>
+                                    &#8251; If the supplier recommend similar products instead of our request, please indicate the reason
                                 </td>
-                            </tr>
-
-                            <tr>
-                                <td class="pr-section-label">Target to purchase</td>
-                                <td colspan="4" class="pr-section-hint">(Consider the install schedule)</td>
-                            </tr>
-                            <tr>
-                                <td colspan="5" class="pr-target-body">{!! pr_form_nl2p($procurement->target_purchase ?? '') !!}</td>
                             </tr>
                         </table>
 
-                        {{-- DECISION BY OPERATION GROUP + KOLOM KANAN (FLEKSIBEL: CONSUMABLE 3 / MANUAL 2-3) --}}
-                        <div class="pr-decision-wrap">
-                            <table style="width: 100%; border-collapse: collapse; border: none;">
+                        {{-- BLOK DECISION BY OPERATION GROUP (KIRI) + APPROVED BY (KANAN) --}}
+                        <div class="fpr-decision-wrap">
+                            <table class="fpr-decision-grid">
                                 <tr>
-                                    <td id="printDecisionMainCol" style="width: 74%; vertical-align: top; padding: 0 8px 0 0; border: none;">
-                                        <table class="pr-decision-table">
+                                    <td id="printDecisionMainCol" class="fpr-decision-left">
+                                        <table class="fpr-box-table">
                                             <tr>
-                                                <th colspan="2" style="text-align: center; font-weight: bold;">Decision by Operation group</th>
+                                                <th colspan="2" class="fpr-hdr">Decision by Operation group</th>
                                             </tr>
                                             <tr>
-                                                <th style="width: 55%; text-align: center; font-weight: normal;">Vendor/Supplier name</th>
-                                                <th style="width: 45%; text-align: center; font-weight: normal;">Total Price</th>
+                                                <th style="width: 55%;" class="fpr-center fpr-bold">Vendor/Supplier name</th>
+                                                <th style="width: 45%;" class="fpr-center fpr-bold">Total Price</th>
                                             </tr>
                                             <tr>
-                                                <td style="height: 62px; text-align: center; vertical-align: middle; font-weight: bold;">
-                                                    {{ $winner?->vendor_name ?? '-' }}
+                                                <td style="height: 62px;" class="fpr-center fpr-bold">{{ $winnerDisplayName }}</td>
+                                                <td style="height: 62px;" class="fpr-center">
+                                                    @if($winner)
+                                                        <strong>Total : {{ number_format($winnerTotalPrice, 0, ',', '.') }}</strong><br>
+                                                        <strong>{{ $winnerTaxLabel }}</strong>
+                                                    @else
+                                                        -
+                                                    @endif
                                                 </td>
-                                                <td style="height: 62px; text-align: center; vertical-align: middle;">
-                                                    <div style="font-weight: bold;">Total : {{ number_format((float) ($winner?->total_price ?? 0), 0, ',', '.') }}</div>
-                                                    <div style="font-size: 9px;">Including Tax</div>
-                                                </td>
                                             </tr>
                                             <tr>
-                                                <th colspan="2" style="text-align: center; font-weight: normal;">Reason why choose this vendor/supplier</th>
+                                                <th colspan="2" class="fpr-hdr">Reason why choose this vendor/supplier</th>
                                             </tr>
                                             <tr>
-                                                <td colspan="2" id="printReason" style="height: 78px; text-align: center; vertical-align: middle; padding: 6px;">-</td>
+                                                <td colspan="2" id="printReason" class="fpr-reason-body">-</td>
                                             </tr>
                                         </table>
                                     </td>
-                                    <td id="printTopSignersWrap" style="width: 26%; vertical-align: top; padding: 0; border: none;">
-                                        <table class="pr-decision-table" id="printTopSignersTable">
+
+                                    <td id="printTopSignersWrap" class="fpr-decision-right">
+                                        <table class="fpr-box-table" id="printTopSignersTable">
                                             <tr>
-                                                <th style="text-align: center; font-weight: bold;">Approved by</th>
+                                                <th class="fpr-hdr">Approved by</th>
                                             </tr>
                                             <tbody id="printTopSignersCol"></tbody>
                                         </table>
@@ -1481,28 +1562,31 @@
                             </table>
                         </div>
 
-                        <div class="pr-decision-wrap">
-                            <table class="pr-decision-table">
+                        {{-- BLOK FINAL DECISION --}}
+                        <div class="fpr-final-wrap">
+                            <table class="fpr-box-table">
                                 <tr>
-                                    <th colspan="2" style="text-align: center; font-weight: bold;">Final decision</th>
+                                    <th colspan="2" class="fpr-hdr">Final decision</th>
                                 </tr>
                                 <tr>
-                                    <th style="width: 55%; text-align: center; font-weight: normal;">Vendor/Supplier name</th>
-                                    <th style="width: 45%; text-align: center; font-weight: normal;">Total Price</th>
+                                    <th style="width: 55%;" class="fpr-center fpr-bold">Vendor/Supplier name</th>
+                                    <th style="width: 45%;" class="fpr-center fpr-bold">Total Price</th>
                                 </tr>
                                 <tr>
-                                    <td style="height: 58px; text-align: center; vertical-align: middle; font-weight: bold;">
-                                        {{ $winner?->vendor_name ?? '-' }}
-                                    </td>
-                                    <td style="height: 58px; text-align: center; vertical-align: middle;">
-                                        <div style="font-weight: bold;">Total : {{ number_format((float) ($winner?->total_price ?? 0), 0, ',', '.') }}</div>
-                                        <div style="font-size: 9px;">Including Tax</div>
+                                    <td style="height: 56px;" class="fpr-center fpr-bold">{{ $winnerDisplayName }}</td>
+                                    <td style="height: 56px;" class="fpr-center">
+                                        @if($winner)
+                                            <strong>Total : {{ number_format($winnerTotalPrice, 0, ',', '.') }}</strong><br>
+                                            <strong>{{ $winnerTaxLabel }}</strong>
+                                        @else
+                                            -
+                                        @endif
                                     </td>
                                 </tr>
                             </table>
                         </div>
 
-                        {{-- KOTAK TANDA TANGAN BAWAH (3 DEFAULT SEJAJAR: Accounting MGR, CFO, CEO + EKSTRA) --}}
+                        {{-- KOTAK TTD BAWAH: 3 KOLOM SEJAJAR (Accounting MGR | CFO | CEO) --}}
                         <div id="printBottomSignersContainer"></div>
                     </div>
                 </div>
@@ -1872,7 +1956,12 @@
         setText('printPreparedBy', val('prepared_by'));
         setText('printDivision', val('division'));
         setText('printDescription', val('final_description'));
-        setText('printReason', val('reason_choose_vendor', 'Otomatis oleh sistem'));
+
+        const reasonEl = document.getElementById('printReason');
+        if (reasonEl) {
+            const rawReason = val('reason_choose_vendor', 'Otomatis oleh sistem');
+            reasonEl.innerHTML = escapeHtml(rawReason).replace(/\n/g, '<br>');
+        }
 
         const budgetVal = val('budget_type', '');
         const chkBudget = document.getElementById('printChkBudgeted');
@@ -1899,7 +1988,11 @@
                 .map(s => s.key)
         );
 
-        const extraSelected = selected.filter(s => !usedKeys.has(s.key));
+        const extraSelected = selected.filter(s => {
+            const r = String(s.position || '').toLowerCase();
+            if (r === 'pic' || r.includes('pic')) return false;
+            return !usedKeys.has(s.key);
+        });
 
         // Kanan:
         // - Consumable PR -> default 3 (Ops. MGR, COO, HRGA)
@@ -1922,34 +2015,23 @@
             });
         }
 
-        // Bawah: selalu 3 default sejajar (Accounting MGR, CFO, CEO) + ekstra jika dipilih > 6
+        // Bawah: selalu 3 default sejajar (Accounting MGR, CFO, CEO)
         const bottomSigners = [
             { role: 'Accounting MGR', name: accSig?.name || '' },
             { role: 'CFO',            name: cfoSig?.name || '' },
             { role: 'CEO',            name: ceoSig?.name || '' },
-            ...extraSelected.map(s => ({
-                role: (s.position || 'Signer').trim() || 'Signer',
-                name: s.name || '',
-            })),
         ];
 
-        const mainCol = document.getElementById('printDecisionMainCol');
-        const topWrap = document.getElementById('printTopSignersWrap');
-        const topCol  = document.getElementById('printTopSignersCol');
-
-        if (topCol && topWrap && mainCol) {
-            mainCol.style.width = '74%';
-            mainCol.style.paddingRight = '8px';
-            topWrap.classList.remove('hidden');
-
+        const topCol = document.getElementById('printTopSignersCol');
+        if (topCol) {
             topCol.innerHTML = topSigners.map(s => `
                 <tr>
-                    <td style="height: 44px; text-align: center; vertical-align: top; padding-top: 4px; font-size: 9.5px;">
-                        ${s.name ? escapeHtml(s.name) : '&nbsp;'}
+                    <td class="fpr-approved-space">
+                        ${s.name ? `<div>${escapeHtml(s.name)}</div>` : '&nbsp;'}
                     </td>
                 </tr>
                 <tr>
-                    <td style="text-align: center; font-size: 9.5px; font-weight: bold; padding: 2px 4px;">
+                    <td class="fpr-approved-role">
                         ${escapeHtml(s.role)}
                     </td>
                 </tr>
@@ -1958,22 +2040,21 @@
 
         const bottomContainer = document.getElementById('printBottomSignersContainer');
         if (bottomContainer) {
-            const rows = [];
-            for (let i = 0; i < bottomSigners.length; i += 3) {
-                const chunk = bottomSigners.slice(i, i + 3);
-                const cells = chunk.map(s => `
-                    <td style="width: 33.333%; padding: 0 8px;">
-                        <div class="pr-sig-box">
-                            <div class="pr-sig-space">
-                                <div>${s.name ? escapeHtml(s.name) : '&nbsp;'}</div>
-                            </div>
-                            <div class="pr-sig-label">${escapeHtml(s.role)}</div>
-                        </div>
-                    </td>
-                `).join('');
-                rows.push(`<table class="pr-sign-table" style="table-layout: fixed; width: 100%; margin-top: 12px;"><tr>${cells}</tr></table>`);
-            }
-            bottomContainer.innerHTML = rows.join('');
+            const cells = bottomSigners.map(s => `
+                <td class="sig-slot">
+                    <table class="fpr-sig-card">
+                        <tr>
+                            <td class="sig-card-space">
+                                ${s.name ? `<div>${escapeHtml(s.name)}</div>` : '&nbsp;'}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="sig-card-role">${escapeHtml(s.role)}</td>
+                        </tr>
+                    </table>
+                </td>
+            `).join('');
+            bottomContainer.innerHTML = `<table class="fpr-bottom-sigs"><tr>${cells}</tr></table>`;
         }
     }
 
