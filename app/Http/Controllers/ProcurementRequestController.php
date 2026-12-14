@@ -86,7 +86,6 @@ class ProcurementRequestController extends Controller
                     }
                 }
 
-                // Kecualikan yang delivery date-nya masih Pending / kosong
                 if (is_null($deliveryDateRaw)) {
                     return null;
                 }
@@ -907,7 +906,7 @@ class ProcurementRequestController extends Controller
     }
 
     /**
-     * Filter lampiran secara dinamis mengikuti vendor pemenang aktif (is_winner / winnerVendor).
+     * Filter lampiran secara dinamis mengikuti vendor pemenang aktif (winnerVendor / procurement_vendor_id).
      */
     private function filterAttachmentsForWinner(ProcurementRequest $procurementRequest)
     {
@@ -916,7 +915,7 @@ class ProcurementRequestController extends Controller
         $attachments = $procurementRequest->attachments ?? collect();
 
         if (!$winner || $attachments->isEmpty()) {
-            return $attachments->values();
+            return collect();
         }
 
         $winnerId = (int) $winner->id;
@@ -929,13 +928,14 @@ class ProcurementRequestController extends Controller
             return array_filter(preg_split('/[\s\-\/_,]+/', trim((string) $str)));
         })->filter(fn ($k) => strlen($k) >= 3)->unique()->values();
 
-        $matched = $attachments->filter(function ($att) use ($winnerId, $winnerKeywords) {
-            $attVendorId = $att->vendor_id ?? ($att->procurement_vendor_id ?? null);
-            if ($attVendorId !== null) {
+        return $attachments->filter(function ($att) use ($winnerId, $winnerKeywords) {
+            $attVendorId = $att->procurement_vendor_id ?? ($att->vendor_id ?? null);
+            if ($attVendorId !== null && (string) $attVendorId !== '') {
                 return (int) $attVendorId === $winnerId;
             }
 
             $haystack = strtolower(implode(' ', [
+                (string) ($att->mode ?? ''),
                 (string) ($att->original_name ?? ''),
                 (string) ($att->file_path ?? ''),
                 (string) ($att->notes ?? ''),
@@ -951,8 +951,6 @@ class ProcurementRequestController extends Controller
 
             return false;
         })->values();
-
-        return $matched->isNotEmpty() ? $matched : $attachments->values();
     }
 
     private function buildFinalPrViewData(ProcurementRequest $procurementRequest, bool $embedImages = true): array
@@ -1058,7 +1056,7 @@ class ProcurementRequestController extends Controller
 
         $procurement['attachments'] = $attachmentsForPrint->map(function ($att) use ($embedImages) {
             $arr = $att->toArray();
-            $arr['vendor_id']          = $att->vendor_id ?? ($att->procurement_vendor_id ?? null);
+            $arr['vendor_id']          = $att->procurement_vendor_id ?? ($att->vendor_id ?? null);
             $arr['vendor_name']        = $att->vendor?->vendor_name ?? null;
             $arr['vendor_marketplace'] = $att->vendor?->marketplace ?? null;
             $arr['image_url']          = $this->resolveAttachmentPublicUrl($arr);
@@ -1108,21 +1106,8 @@ class ProcurementRequestController extends Controller
         $isDraft2 = $this->isDraftNumber($final?->final_number);
         $isDraft  = $isDraft1 || $isDraft2;
 
-        $pr1Raw = $this->mapToPrintData($procurementRequest);
-        $pr1 = [
-            'no'          => $pr1Raw['no'],
-            'date'        => optional($procurementRequest->date)->format('d F Y'),
-            'division'    => $procurementRequest->division,
-            'request_by'  => $procurementRequest->request_by,
-            'prepared_by' => $procurementRequest->prepared_by,
-            'description' => $procurementRequest->description,
-            'items'       => $procurementRequest->items->map(fn ($i) => [
-                'item_name' => $i->item_name,
-                'quantity'  => $i->quantity,
-                'unit'      => $i->unit,
-            ])->all(),
-            'signatures'  => $pr1Raw['signatures'],
-        ];
+        $pr1 = $this->mapToPrintData($procurementRequest);
+        $pr1['is_draft'] = $isDraft1;
 
         return view('procurement.print-final', compact('procurement', 'pr1', 'isDraft', 'isDraft1', 'isDraft2'));
     }
