@@ -777,34 +777,20 @@
         $startM      = $refDate->copy()->startOfMonth();
         $endM        = $refDate->copy()->endOfMonth();
         $deptId      = $p['department_id'] ?? null;
-        $usageTable  = \Illuminate\Support\Facades\Schema::hasTable('stock_outs')
-            ? 'stock_outs'
-            : (\Illuminate\Support\Facades\Schema::hasTable('stock_usages') ? 'stock_usages' : null);
-        $usageQtyCol = ($usageTable && \Illuminate\Support\Facades\Schema::hasColumn($usageTable, 'quantity_out'))
-            ? 'quantity_out'
-            : 'quantity';
-        $usageDateCol = ($usageTable && \Illuminate\Support\Facades\Schema::hasColumn($usageTable, 'used_at'))
-            ? 'used_at'
-            : 'created_at';
-        $hasStockIn  = \Illuminate\Support\Facades\Schema::hasTable('stock_ins');
+        // Kolom sesuai skema database: stock_usages.quantity_used, stock_ins.quantity_in (keduanya memakai created_at)
+        $usageByDs = \Illuminate\Support\Facades\DB::table('stock_usages')
+            ->selectRaw('department_stock_id, DAY(created_at) as day_num, SUM(quantity_used) as total_u')
+            ->whereBetween('created_at', [$startM->toDateTimeString(), $endM->toDateTimeString()])
+            ->groupBy('department_stock_id', 'day_num')
+            ->get()
+            ->groupBy('department_stock_id');
 
-        $usageByDs = $usageTable
-            ? \Illuminate\Support\Facades\DB::table($usageTable)
-                ->selectRaw("department_stock_id, DAY({$usageDateCol}) as day_num, SUM({$usageQtyCol}) as total_u")
-                ->whereBetween($usageDateCol, [$startM->toDateTimeString(), $endM->toDateTimeString()])
-                ->groupBy('department_stock_id', 'day_num')
-                ->get()
-                ->groupBy('department_stock_id')
-            : collect();
-
-        $inByDs = $hasStockIn
-            ? \Illuminate\Support\Facades\DB::table('stock_ins')
-                ->selectRaw('department_stock_id, DAY(created_at) as day_num, SUM(quantity_in) as total_i')
-                ->whereBetween('created_at', [$startM->toDateTimeString(), $endM->toDateTimeString()])
-                ->groupBy('department_stock_id', 'day_num')
-                ->get()
-                ->groupBy('department_stock_id')
-            : collect();
+        $inByDs = \Illuminate\Support\Facades\DB::table('stock_ins')
+            ->selectRaw('department_stock_id, DAY(created_at) as day_num, SUM(quantity_in) as total_i')
+            ->whereBetween('created_at', [$startM->toDateTimeString(), $endM->toDateTimeString()])
+            ->groupBy('department_stock_id', 'day_num')
+            ->get()
+            ->groupBy('department_stock_id');
 
         $dailyInventory = $inventoryStocks->map(function ($inv) use ($daysInMonth, $deptId, $usageByDs, $inByDs) {
             $name = (string) ($inv['item_name'] ?? '-');
