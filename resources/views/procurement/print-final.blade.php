@@ -10,6 +10,10 @@
         size: A4 portrait;
         margin: 8mm 10mm;
     }
+    @page daily_landscape {
+        size: A4 landscape;
+        margin: 6mm;
+    }
 
     *, *::before, *::after {
         box-sizing: border-box;
@@ -41,7 +45,7 @@
         box-shadow: 0 2px 8px rgba(0,0,0,0.2);
     }
     .toolbar-info { font-size: 12.5px; }
-    .toolbar-actions { display: flex; align-items: center; gap: 8px; }
+    .toolbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .btn {
         border: none;
         border-radius: 6px;
@@ -75,6 +79,11 @@
         overflow: hidden;
     }
     .sheet + .sheet { margin-top: 24px; }
+    .sheet.daily-inventory-section {
+        page: daily_landscape;
+        max-width: none;
+        width: 100%;
+    }
 
     .sheet > .pr1-sheet {
         padding: 0 !important;
@@ -168,37 +177,14 @@
 
     .fpr .cand-total { height: 42px; }
 
-    /* Wrapper Decision by Operation group (kiri) + Approved by (kanan, ada gap seperti kolom W Excel) */
-    .fpr-decision-wrap {
-        width: 100%;
-        margin-top: 8px;
-    }
-    .fpr-decision-grid {
-        width: 100%;
-        border-collapse: collapse;
-        table-layout: fixed;
-    }
-    .fpr-decision-grid > tbody > tr > td {
-        border: none;
-        vertical-align: top;
-        padding: 0;
-    }
-    .fpr-decision-left {
-        width: 74%;
-        padding-right: 10px !important;
-    }
-    .fpr-decision-right {
-        width: 26%;
-    }
+    .fpr-decision-wrap { width: 100%; margin-top: 8px; }
+    .fpr-decision-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .fpr-decision-grid > tbody > tr > td { border: none; vertical-align: top; padding: 0; }
+    .fpr-decision-left { width: 74%; padding-right: 10px !important; }
+    .fpr-decision-right { width: 26%; }
 
-    .fpr-box-table {
-        width: 100%;
-        border-collapse: collapse;
-        table-layout: fixed;
-        border: 1.5px solid #000;
-    }
-    .fpr-box-table th,
-    .fpr-box-table td {
+    .fpr-box-table { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1.5px solid #000; }
+    .fpr-box-table th, .fpr-box-table td {
         border: 1px solid #000;
         padding: 4px 6px;
         vertical-align: middle;
@@ -206,86 +192,22 @@
         font-size: 10px;
     }
 
-    .fpr-reason-body {
-        height: 88px;
-        text-align: center;
-        vertical-align: middle !important;
-        line-height: 1.35;
-        padding: 6px 10px !important;
-    }
+    .fpr-reason-body { height: 88px; text-align: center; vertical-align: middle !important; line-height: 1.35; padding: 6px 10px !important; }
+    .fpr-approved-space { height: 44px; text-align: center; vertical-align: top !important; padding-top: 4px !important; font-size: 9.5px; line-height: 1.25; }
+    .fpr-approved-role { text-align: center; font-size: 9.5px; font-weight: bold; padding: 2px 4px !important; }
+    .fpr-final-wrap { width: 100%; margin-top: 8px; }
 
-    .fpr-approved-space {
-        height: 44px;
-        text-align: center;
-        vertical-align: top !important;
-        padding-top: 4px !important;
-        font-size: 9.5px;
-        line-height: 1.25;
-    }
-    .fpr-approved-role {
-        text-align: center;
-        font-size: 9.5px;
-        font-weight: bold;
-        padding: 2px 4px !important;
-    }
-
-    /* Final decision (lebar penuh di bawah Decision by Operation group) */
-    .fpr-final-wrap {
-        width: 100%;
-        margin-top: 8px;
-    }
-
-    /* Kotak TTD Bawah (selalu grid 3 kolom sejajar seperti Accounting MGR | CFO | CEO di Excel) */
-    .fpr-bottom-sigs {
-        width: 100%;
-        margin-top: 12px;
-        border-collapse: collapse;
-        table-layout: fixed;
-    }
-    .fpr-bottom-sigs td.sig-slot {
-        width: 33.3333%;
-        border: none;
-        vertical-align: top;
-        padding: 0 8px;
-    }
-    .fpr-bottom-sigs td.sig-slot:first-child {
-        padding-left: 0;
-    }
-    .fpr-bottom-sigs td.sig-slot:last-child {
-        padding-right: 0;
-    }
-    .fpr-sig-card {
-        width: 100%;
-        border-collapse: collapse;
-        table-layout: fixed;
-        border: 1.2px solid #000;
-    }
-    .fpr-sig-card td.sig-card-space {
-        height: 50px;
-        text-align: center;
-        vertical-align: top;
-        padding: 5px 4px 2px 4px;
-        font-size: 10px;
-        line-height: 1.25;
-        border-bottom: 1px solid #000;
-    }
-    .fpr-sig-card td.sig-card-role {
-        text-align: center;
-        padding: 3px 4px;
-        font-weight: bold;
-        font-size: 10px;
-    }
+    .fpr-bottom-sigs { width: 100%; margin-top: 12px; border-collapse: collapse; table-layout: fixed; }
+    .fpr-bottom-sigs td.sig-slot { width: 33.3333%; border: none; vertical-align: top; padding: 0 8px; }
+    .fpr-bottom-sigs td.sig-slot:first-child { padding-left: 0; }
+    .fpr-bottom-sigs td.sig-slot:last-child { padding-right: 0; }
+    .fpr-sig-card { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1.2px solid #000; }
+    .fpr-sig-card td.sig-card-space { height: 50px; text-align: center; vertical-align: top; padding: 5px 4px 2px 4px; font-size: 10px; line-height: 1.25; border-bottom: 1px solid #000; }
+    .fpr-sig-card td.sig-card-role { text-align: center; padding: 3px 4px; font-weight: bold; font-size: 10px; }
 
     /* ═══ HALAMAN 3: PRICE COMPARISON ═══ */
     .price-comparison-section { color: #000; }
-    .pc-title {
-        text-align: center;
-        font-size: 14px;
-        font-weight: bold;
-        letter-spacing: 0.5px;
-        text-transform: uppercase;
-        margin: 0 0 12px 0;
-    }
+    .pc-title { text-align: center; font-size: 14px; font-weight: bold; letter-spacing: 0.5px; text-transform: uppercase; margin: 0 0 12px 0; }
     .pc-table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
     .pc-table th, .pc-table td { border: 1px solid #000; padding: 5px 7px; vertical-align: middle; }
     .pc-table thead th { text-align: center; font-weight: bold; font-size: 11px; padding: 6px; background-color: #ffffff; }
@@ -312,56 +234,39 @@
     .att-img-wrap { text-align: center; height: 210px; display: flex; align-items: center; justify-content: center; }
     .att-img-wrap img { max-width: 100%; max-height: 205px; width: auto; height: auto; object-fit: contain; }
 
-    /* ═══ LAMPIRAN INVENTORY STOCK & SUMMARY PURCHASE CONSUMABLE OPERATION ═══ */
-    .csum-title {
-        text-align: center;
-        font-size: 13px;
-        font-weight: bold;
-        letter-spacing: 0.4px;
-        text-transform: uppercase;
-        margin: 0 0 10px 0;
-    }
-    .csum-table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 9.5px;
-        color: #000;
-    }
-    .csum-table th,
-    .csum-table td {
-        border: 1px solid #000;
-        padding: 4px 5px;
-        vertical-align: middle;
-    }
-    .csum-table thead th {
-        background: #f3f4f6;
-        font-weight: bold;
-        text-align: center;
-    }
-    .inv-table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 10.5px;
-        color: #000;
-    }
-    .inv-table th,
-    .inv-table td {
-        border: 1px solid #000;
-        padding: 5px 7px;
-        vertical-align: middle;
-    }
-    .inv-table thead th {
-        background: #f3f4f6;
-        font-weight: bold;
-        text-align: center;
-    }
+    /* ═══ LAMPIRAN INVENTORY STOCK, DAILY INVENTORY & SUMMARY ═══ */
+    .csum-title { text-align: center; font-size: 13px; font-weight: bold; letter-spacing: 0.4px; text-transform: uppercase; margin: 0 0 10px 0; }
+    .csum-table { width: 100%; border-collapse: collapse; font-size: 9.5px; color: #000; }
+    .csum-table th, .csum-table td { border: 1px solid #000; padding: 4px 5px; vertical-align: middle; }
+    .csum-table thead th { background: #f3f4f6; font-weight: bold; text-align: center; }
+    .inv-table { width: 100%; border-collapse: collapse; font-size: 10.5px; color: #000; }
+    .inv-table th, .inv-table td { border: 1px solid #000; padding: 5px 7px; vertical-align: middle; }
+    .inv-table thead th { background: #f3f4f6; font-weight: bold; text-align: center; }
+
+    .daily-table { width: 100%; border-collapse: collapse; font-size: 7px; color: #000; margin-bottom: 10px; }
+    .daily-table th, .daily-table td { border: 1px solid #000; padding: 2px 2px; text-align: center; vertical-align: middle; }
+    .daily-hdr-main { background: #1f4e78; color: #fff; font-weight: bold; }
+    .daily-hdr-day { background: #d9e1f2; font-weight: bold; }
+    .col-u { background: #ddebf7; }
+    .col-i { background: #fff2cc; }
+    .col-s { background: #e2efda; font-weight: 600; }
+    .daily-table .col-item { text-align: left; padding-left: 4px; white-space: nowrap; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
+@php
+    $p = $procurement;
+    $selectedPeriod  = request('daily_period', $p['daily_period'] ?? now()->format('Y-m'));
+    $availableMonths = collect($p['available_daily_periods'] ?? [
+        now()->format('Y-m'),
+        now()->subMonth()->format('Y-m'),
+        now()->subMonths(2)->format('Y-m'),
+    ])->unique()->values();
+@endphp
 
 <div class="toolbar no-print">
     <div class="toolbar-info">
-        <strong>Procurement Request Form (Final)</strong> — {{ $procurement['no'] ?? '-' }}
+        <strong>Procurement Request Form (Final)</strong> — {{ $p['no'] ?? '-' }}
         @if(!empty($isDraft1))
             <span style="margin-left:8px; background:#f59e0b; color:#111827; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">PR 1 DRAFT</span>
         @endif
@@ -370,6 +275,22 @@
         @endif
     </div>
     <div class="toolbar-actions">
+        <form method="GET" action="{{ url()->current() }}" style="display:inline-flex; align-items:center; gap:6px; margin-right:6px;">
+            @foreach(request()->except('daily_period') as $k => $v)
+                @if(is_scalar($v))
+                    <input type="hidden" name="{{ $k }}" value="{{ $v }}">
+                @endif
+            @endforeach
+            <label for="daily_period" style="font-size:11.5px; color:#d1d5db;">Bulan Daily:</label>
+            <select id="daily_period" name="daily_period" onchange="this.form.submit()"
+                    style="border-radius:6px; padding:6px 10px; font-size:12px; color:#111827; background:#fff;">
+                @foreach($availableMonths as $ym)
+                    <option value="{{ $ym }}" {{ $selectedPeriod === $ym ? 'selected' : '' }}>
+                        {{ \Carbon\Carbon::createFromFormat('Y-m', $ym)->translatedFormat('F Y') }}
+                    </option>
+                @endforeach
+            </select>
+        </form>
         <button type="button" class="btn btn-print" onclick="window.print()">Print Sekarang</button>
         <button type="button" class="btn btn-close" onclick="window.close()">Tutup</button>
     </div>
@@ -383,7 +304,6 @@
         }
     }
 
-    $p              = $procurement;
     $pr1            = $pr1 ?? ($p['pr1'] ?? null);
     $vendors        = collect($p['vendors'] ?? [])->values();
     $winner         = $p['winner'] ?? null;
@@ -549,7 +469,7 @@
     $comparisonVendorsList = $comparisonVendorsCol->all();
     $vendorSummariesList   = $vendorSummariesCol->all();
 
-    /* ── TTD Atas (Consumable: 3 kotak; Manual: default 2 kotak, otomatis 3 jika dipilih) & TTD Bawah (3 sejajar: Accounting MGR, CFO, CEO + ekstra) ── */
+    /* ── TTD Atas & Bawah ── */
     $isConsumablePr = !empty($p['is_consumable'])
         || str_contains(strtoupper((string) ($p['no'] ?? '')), 'CONS')
         || str_contains(strtoupper((string) ($p['pr_awal_no'] ?? '')), 'CONS')
@@ -591,15 +511,11 @@
         ->map(fn ($s) => strtolower(trim((string) ($s['name'] ?? '')) . '|' . trim((string) ($s['role'] ?? $s['position'] ?? ''))))
         ->values();
 
-    // Signer ekstra yang memang dicentang user di luar 6 jabatan utama (mis. PIC / FEM / custom)
     $extraSelected = $customList->filter(function ($s) use ($usedSigKeys) {
         $key = strtolower(trim((string) ($s['name'] ?? '')) . '|' . trim((string) ($s['role'] ?? $s['position'] ?? '')));
         return !$usedSigKeys->contains($key);
     })->values();
 
-    // Kanan:
-    // - Consumable PR -> default 3 (Ops. MGR, COO, HRGA)
-    // - Manual PR     -> default 2 (Ops. MGR, COO), otomatis jadi 3 jika user memilih HRGA atau signer ke-6
     $topSignatures = [
         [
             'role'     => 'Ops. MGR',
@@ -628,7 +544,6 @@
         ];
     }
 
-    // Bawah: selalu 3 default sejajar (Accounting MGR, CFO, CEO) + ekstra jika dipilih > 6
     $bottomSignatures = [
         [
             'role'     => 'Accounting MGR',
@@ -685,9 +600,7 @@
     })->filter(fn ($k) => strlen($k) >= 3)->unique()->values();
 
     $matchesWinnerAttachment = function ($att) use ($winner, $winnerId, $winnerKeywords): bool {
-        if (!$winner) {
-            return true;
-        }
+        if (!$winner) return true;
 
         $attVendorId = is_array($att)
             ? ($att['procurement_vendor_id'] ?? $att['vendor_id'] ?? null)
@@ -704,9 +617,7 @@
         ]));
 
         foreach ($winnerKeywords as $kw) {
-            if (str_contains($haystack, $kw)) {
-                return true;
-            }
+            if (str_contains($haystack, $kw)) return true;
         }
 
         return false;
@@ -788,10 +699,10 @@
         }
     }
 
-    $evidenceRowsList  = $evidenceRowsCol->all();
-    $hasEvidence       = count($evidenceRowsList) > 0;
-    $attachmentCount   = $attachments->count();
-    $evidencePages     = array_chunk($evidenceRowsList, 3);
+    $evidenceRowsList = $evidenceRowsCol->all();
+    $hasEvidence      = count($evidenceRowsList) > 0;
+    $attachmentCount  = $attachments->count();
+    $evidencePages    = array_chunk($evidenceRowsList, 3);
 
     /* ── Lampiran Inventory Stock (untuk PR Consumable) ── */
     $inventoryStocks = collect($p['inventory_stocks'] ?? $p['stock_attachments'] ?? [])->values();
@@ -800,9 +711,9 @@
         $deptId = $p['department_id'] ?? null;
 
         $inventoryStocks = $prItemsCol->map(function ($it) use ($deptId) {
-            $itemName = (string) (is_array($it) ? ($it['item_name'] ?? $it['name'] ?? '-') : ($it->item_name ?? $it->name ?? '-'));
-            $unit     = (string) (is_array($it) ? ($it['unit_name'] ?? $it['unit'] ?? 'pcs') : ($it->unit->name ?? $it->unit ?? 'pcs'));
-            $minStock = is_array($it) ? ($it['min_stock'] ?? null) : ($it->min_stock ?? null);
+            $itemName  = (string) (is_array($it) ? ($it['item_name'] ?? $it['name'] ?? '-') : ($it->item_name ?? $it->name ?? '-'));
+            $unit      = (string) (is_array($it) ? ($it['unit_name'] ?? $it['unit'] ?? 'pcs') : ($it->unit->name ?? $it->unit ?? 'pcs'));
+            $minStock  = is_array($it) ? ($it['min_stock'] ?? null) : ($it->min_stock ?? null);
             $lastStock = is_array($it) ? ($it['last_stock'] ?? null) : ($it->last_stock ?? null);
             $reqMonths = (int) (is_array($it) ? ($it['required_months'] ?? $it['required_time'] ?? 1) : ($it->required_months ?? $it->required_time ?? 1));
             $remarks   = is_array($it) ? ($it['remarks'] ?? null) : ($it->remarks ?? null);
@@ -816,17 +727,11 @@
                         ->first();
 
                 if ($stockItem) {
-                    if ($minStock === null) {
-                        $minStock = (float) ($stockItem->min_stock ?? $stockItem->minimum_stock ?? 0);
-                    }
-                    if ($unit === '' || $unit === '-') {
-                        $unit = (string) ($stockItem->unit ?? 'pcs');
-                    }
+                    if ($minStock === null) $minStock = (float) ($stockItem->min_stock ?? $stockItem->minimum_stock ?? 0);
+                    if ($unit === '' || $unit === '-') $unit = (string) ($stockItem->unit ?? 'pcs');
                     if ($lastStock === null && class_exists(\App\Models\DepartmentStock::class)) {
                         $stockQuery = \App\Models\DepartmentStock::where('item_id', $stockItem->id);
-                        if ($deptId) {
-                            $stockQuery->where('department_id', $deptId);
-                        }
+                        if ($deptId) $stockQuery->where('department_id', $deptId);
                         $lastStock = (float) $stockQuery->sum('stock');
                     }
                 }
@@ -846,12 +751,110 @@
         })->values();
     }
 
+    /* ── Lampiran Daily Inventory (U | I | Stock dari Daily Log per Bulan) ── */
+    $dailyInventory = collect($p['daily_inventory'] ?? [])->values();
+    $refPeriod      = preg_match('/^\d{4}-\d{2}$/', (string) $selectedPeriod) ? $selectedPeriod : now()->format('Y-m');
+    $refDate        = \Carbon\Carbon::createFromFormat('Y-m', $refPeriod);
+    $dailyMonth     = $p['daily_inventory_month'] ?? $refDate->translatedFormat('F Y');
+    $daysInMonth    = (int) ($p['daily_inventory_days'] ?? $refDate->daysInMonth);
+
+    if ($dailyInventory->isEmpty() && $isConsumablePr && $inventoryStocks->isNotEmpty()) {
+        $startM      = $refDate->copy()->startOfMonth();
+        $endM        = $refDate->copy()->endOfMonth();
+        $deptId      = $p['department_id'] ?? null;
+        $usageTable  = \Illuminate\Support\Facades\Schema::hasTable('stock_outs')
+            ? 'stock_outs'
+            : (\Illuminate\Support\Facades\Schema::hasTable('stock_usages') ? 'stock_usages' : null);
+        $usageQtyCol = ($usageTable && \Illuminate\Support\Facades\Schema::hasColumn($usageTable, 'quantity_out'))
+            ? 'quantity_out'
+            : 'quantity';
+        $usageDateCol = ($usageTable && \Illuminate\Support\Facades\Schema::hasColumn($usageTable, 'used_at'))
+            ? 'used_at'
+            : 'created_at';
+        $hasStockIn  = \Illuminate\Support\Facades\Schema::hasTable('stock_ins');
+
+        $usageByDs = $usageTable
+            ? \Illuminate\Support\Facades\DB::table($usageTable)
+                ->selectRaw("department_stock_id, DAY({$usageDateCol}) as day_num, SUM({$usageQtyCol}) as total_u")
+                ->whereBetween($usageDateCol, [$startM->toDateTimeString(), $endM->toDateTimeString()])
+                ->groupBy('department_stock_id', 'day_num')
+                ->get()
+                ->groupBy('department_stock_id')
+            : collect();
+
+        $inByDs = $hasStockIn
+            ? \Illuminate\Support\Facades\DB::table('stock_ins')
+                ->selectRaw('department_stock_id, DAY(created_at) as day_num, SUM(quantity_in) as total_i')
+                ->whereBetween('created_at', [$startM->toDateTimeString(), $endM->toDateTimeString()])
+                ->groupBy('department_stock_id', 'day_num')
+                ->get()
+                ->groupBy('department_stock_id')
+            : collect();
+
+        $dailyInventory = $inventoryStocks->map(function ($inv) use ($daysInMonth, $deptId, $usageByDs, $inByDs) {
+            $name = (string) ($inv['item_name'] ?? '-');
+            $rawDays = [];
+            for ($d = 1; $d <= $daysInMonth; $d++) {
+                $rawDays[$d] = ['u' => 0.0, 'i' => 0.0, 'stock' => 0.0];
+            }
+
+            if (class_exists(\App\Models\DepartmentStock::class)) {
+                $dsQuery = \App\Models\DepartmentStock::query()
+                    ->when($deptId, fn ($q) => $q->where('department_id', $deptId));
+
+                if (!empty($inv['item_id'])) {
+                    $dsQuery->where('item_id', $inv['item_id']);
+                } elseif (class_exists(\App\Models\Item::class)) {
+                    $itemModel = \App\Models\Item::whereRaw('LOWER(TRIM(name)) = ?', [strtolower(trim($name))])->first();
+                    if ($itemModel) $dsQuery->where('item_id', $itemModel->id);
+                }
+
+                foreach ($dsQuery->pluck('id') as $dsId) {
+                    foreach ($usageByDs->get($dsId, collect()) as $row) {
+                        $d = (int) $row->day_num;
+                        if (isset($rawDays[$d])) $rawDays[$d]['u'] += (float) $row->total_u;
+                    }
+                    foreach ($inByDs->get($dsId, collect()) as $row) {
+                        $d = (int) $row->day_num;
+                        if (isset($rawDays[$d])) $rawDays[$d]['i'] += (float) $row->total_i;
+                    }
+                }
+            }
+
+            $totalU    = collect($rawDays)->sum('u');
+            $totalI    = collect($rawDays)->sum('i');
+            $closing   = (float) ($inv['last_stock'] ?? 0);
+            $prevStock = $closing - $totalI + $totalU;
+
+            $running = $prevStock;
+            for ($d = 1; $d <= $daysInMonth; $d++) {
+                $running = $running - $rawDays[$d]['u'] + $rawDays[$d]['i'];
+                $rawDays[$d]['stock'] = $running;
+            }
+
+            return [
+                'item_name'  => $name,
+                'unit'       => $inv['unit'] ?? 'Pieces',
+                'prev_stock' => $prevStock,
+                'days'       => $rawDays,
+                'total_u'    => $totalU,
+                'total_i'    => $totalI,
+                'last_stock' => $closing,
+            ];
+        })->values();
+    }
+
+    $dayRanges = [
+        ['start' => 1,  'end' => min(16, $daysInMonth), 'show_summary' => false],
+        ['start' => 17, 'end' => $daysInMonth,          'show_summary' => true],
+    ];
+
     $consumableSummary = collect($p['consumable_summary'] ?? [])
         ->filter(fn ($grp) => empty($grp['is_current']) && !empty($grp['is_delivered']))
         ->values();
 @endphp
 
-{{-- ═══ HALAMAN 1: PR 1 (INITIAL PURCHASE REQUEST — PAKAI TEMPLATE print.blade.php) ═══ --}}
+{{-- ═══ HALAMAN 1: PR 1 ═══ --}}
 @if(!empty($pr1) && is_array($pr1))
     <div class="sheet">
         @if(!empty($isDraft1))<div class="watermark">DRAFT</div>@endif
@@ -864,7 +867,7 @@
     </div>
 @endif
 
-{{-- ═══ HALAMAN 2: PR 2 (FINAL PR — FORMAT IDENTIK EXCEL) ═══ --}}
+{{-- ═══ HALAMAN 2: PR 2 (FINAL PR) ═══ --}}
 <div class="sheet fpr">
     @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
 
@@ -875,19 +878,8 @@
             @endfor
         </colgroup>
 
-        <tr>
-            <td colspan="12" class="title-cell">
-                <span class="bold-underline-title">Procurement Request form</span>
-            </td>
-        </tr>
-        <tr>
-            <td colspan="12" class="no-cell">
-                <strong>No.</strong>
-                &nbsp;&nbsp;&nbsp;&nbsp;
-                <strong>{{ $p['no'] ?? '' }}</strong>
-            </td>
-        </tr>
-
+        <tr><td colspan="12" class="title-cell"><span class="bold-underline-title">Procurement Request form</span></td></tr>
+        <tr><td colspan="12" class="no-cell"><strong>No.</strong> &nbsp;&nbsp;&nbsp;&nbsp; <strong>{{ $p['no'] ?? '' }}</strong></td></tr>
         <tr>
             <td colspan="2" class="label-col">DATE</td>
             <td colspan="4">{{ $p['date'] ?? '' }}</td>
@@ -905,35 +897,20 @@
             <td colspan="2" class="label-col">DIVISION</td>
             <td colspan="4">{{ $p['division'] ?? '' }}</td>
         </tr>
-        <tr>
-            <td colspan="2" class="label-col">PREPARED BY</td>
-            <td colspan="10">{{ $p['prepared_by'] ?? '' }}</td>
-        </tr>
-        <tr>
-            <td colspan="2" class="label-col">DESCRIPTIONS</td>
-            <td colspan="10">{{ $p['description'] ?? '' }}</td>
-        </tr>
-
+        <tr><td colspan="2" class="label-col">PREPARED BY</td><td colspan="10">{{ $p['prepared_by'] ?? '' }}</td></tr>
+        <tr><td colspan="2" class="label-col">DESCRIPTIONS</td><td colspan="10">{{ $p['description'] ?? '' }}</td></tr>
         <tr><td colspan="12" class="sub">&bull; Candidates of suppliers</td></tr>
 
         @foreach($vendorRowsList as $row)
             @php $cells = $row->values()->all(); @endphp
-            <tr>
-                @for($i = 0; $i < 3; $i++)
-                    <td colspan="4" class="center">Company name</td>
-                @endfor
-            </tr>
+            <tr>@for($i = 0; $i < 3; $i++)<td colspan="4" class="center">Company name</td>@endfor</tr>
             <tr>
                 @for($i = 0; $i < 3; $i++)
                     @php $v = $cells[$i] ?? null; @endphp
                     <td colspan="4" class="center bold">{{ $v ? $vName($v) : '' }}</td>
                 @endfor
             </tr>
-            <tr>
-                @for($i = 0; $i < 3; $i++)
-                    <td colspan="4" class="center">TOTAL price</td>
-                @endfor
-            </tr>
+            <tr>@for($i = 0; $i < 3; $i++)<td colspan="4" class="center">TOTAL price</td>@endfor</tr>
             <tr>
                 @for($i = 0; $i < 3; $i++)
                     @php $v = $cells[$i] ?? null; @endphp
@@ -955,15 +932,12 @@
         </tr>
     </table>
 
-    {{-- BLOK DECISION BY OPERATION GROUP (KIRI) + APPROVED BY (KANAN, ADA CELAH SEPERTI EXCEL) --}}
     <div class="fpr-decision-wrap">
         <table class="fpr-decision-grid">
             <tr>
                 <td class="fpr-decision-left" style="{{ $topCount > 0 ? '' : 'width:100%; padding-right:0 !important;' }}">
                     <table class="fpr-box-table">
-                        <tr>
-                            <th colspan="2" class="hdr">Decision by Operation group</th>
-                        </tr>
+                        <tr><th colspan="2" class="hdr">Decision by Operation group</th></tr>
                         <tr>
                             <th style="width: 55%;" class="center bold">Vendor/Supplier name</th>
                             <th style="width: 45%;" class="center bold">Total Price</th>
@@ -974,40 +948,26 @@
                                 @if($winner)
                                     <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
                                     <strong>{{ $taxLabel($winner) }}</strong>
-                                @else
-                                    -
-                                @endif
+                                @else - @endif
                             </td>
                         </tr>
-                        <tr>
-                            <th colspan="2" class="hdr">Reason why choose this vendor/supplier</th>
-                        </tr>
-                        <tr>
-                            <td colspan="2" class="fpr-reason-body">{!! nl2br(e($p['reason_choose_vendor'] ?? '-')) !!}</td>
-                        </tr>
+                        <tr><th colspan="2" class="hdr">Reason why choose this vendor/supplier</th></tr>
+                        <tr><td colspan="2" class="fpr-reason-body">{!! nl2br(e($p['reason_choose_vendor'] ?? '-')) !!}</td></tr>
                     </table>
                 </td>
 
                 @if($topCount > 0)
                     <td class="fpr-decision-right">
                         <table class="fpr-box-table">
-                            <tr>
-                                <th class="hdr">Approved by</th>
-                            </tr>
+                            <tr><th class="hdr">Approved by</th></tr>
                             @foreach($topSignatures as $sig)
                                 <tr>
                                     <td class="fpr-approved-space">
-                                        @if(($sig['name'] ?? '') !== '')
-                                            <div>{{ $sig['name'] }}</div>
-                                        @endif
-                                        @if($isSigApproved($sig))
-                                            <div class="sig-ok">[ APPROVED ]</div>
-                                        @endif
+                                        @if(($sig['name'] ?? '') !== '')<div>{{ $sig['name'] }}</div>@endif
+                                        @if($isSigApproved($sig))<div class="sig-ok">[ APPROVED ]</div>@endif
                                     </td>
                                 </tr>
-                                <tr>
-                                    <td class="fpr-approved-role">{{ $sig['role'] }}</td>
-                                </tr>
+                                <tr><td class="fpr-approved-role">{{ $sig['role'] }}</td></tr>
                             @endforeach
                         </table>
                     </td>
@@ -1016,12 +976,9 @@
         </table>
     </div>
 
-    {{-- BLOK FINAL DECISION (LEBAR PENUH DI BAWAH DECISION BY OPERATION GROUP) --}}
     <div class="fpr-final-wrap">
         <table class="fpr-box-table">
-            <tr>
-                <th colspan="2" class="hdr">Final decision</th>
-            </tr>
+            <tr><th colspan="2" class="hdr">Final decision</th></tr>
             <tr>
                 <th style="width: 55%;" class="center bold">Vendor/Supplier name</th>
                 <th style="width: 45%;" class="center bold">Total Price</th>
@@ -1032,15 +989,12 @@
                     @if($winner)
                         <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
                         <strong>{{ $taxLabel($winner) }}</strong>
-                    @else
-                        -
-                    @endif
+                    @else - @endif
                 </td>
             </tr>
         </table>
     </div>
 
-    {{-- KOTAK TTD BAWAH: SELALU 3 KOLOM SEJAJAR (Accounting MGR | CFO | CEO), NAMA OPSIONAL --}}
     @foreach($bottomChunks as $chunk)
         <table class="fpr-bottom-sigs">
             <tr>
@@ -1049,17 +1003,11 @@
                         <table class="fpr-sig-card">
                             <tr>
                                 <td class="sig-card-space">
-                                    @if(($sig['name'] ?? '') !== '')
-                                        <div>{{ $sig['name'] }}</div>
-                                    @endif
-                                    @if($isSigApproved($sig))
-                                        <div class="sig-ok">[ APPROVED ]</div>
-                                    @endif
+                                    @if(($sig['name'] ?? '') !== '')<div>{{ $sig['name'] }}</div>@endif
+                                    @if($isSigApproved($sig))<div class="sig-ok">[ APPROVED ]</div>@endif
                                 </td>
                             </tr>
-                            <tr>
-                                <td class="sig-card-role">{{ $sig['role'] }}</td>
-                            </tr>
+                            <tr><td class="sig-card-role">{{ $sig['role'] }}</td></tr>
                         </table>
                     </td>
                 @endforeach
@@ -1099,9 +1047,7 @@
                         @foreach($comparisonVendorsList as $vIdx => $cv)
                             @php $itemPrice = $mappedVendorPrices[$vIdx][$idx] ?? null; @endphp
                             <td class="pc-price-rp">Rp</td>
-                            <td class="pc-price-val">
-                                {{ ($itemPrice !== null && $itemPrice > 0) ? $money($itemPrice) : '-' }}
-                            </td>
+                            <td class="pc-price-val">{{ ($itemPrice !== null && $itemPrice > 0) ? $money($itemPrice) : '-' }}</td>
                         @endforeach
                     </tr>
                 @endforeach
@@ -1111,36 +1057,28 @@
                     <td class="pc-summary-label">Total</td>
                     @foreach($vendorSummariesList as $sum)
                         <td class="pc-price-rp pc-summary-val">Rp</td>
-                        <td class="pc-price-val pc-summary-val">
-                            {{ $sum['total_barang'] > 0 ? $money($sum['total_barang']) : '-' }}
-                        </td>
+                        <td class="pc-price-val pc-summary-val">{{ $sum['total_barang'] > 0 ? $money($sum['total_barang']) : '-' }}</td>
                     @endforeach
                 </tr>
                 <tr>
                     <td class="pc-summary-label">Delivery Fee, Admin Fee,<br>Diskon Fee</td>
                     @foreach($vendorSummariesList as $sum)
                         <td class="pc-price-rp pc-summary-val">Rp</td>
-                        <td class="pc-price-val pc-summary-val">
-                            {{ $sum['extra_fee'] != 0 ? $money($sum['extra_fee']) : '-' }}
-                        </td>
+                        <td class="pc-price-val pc-summary-val">{{ $sum['extra_fee'] != 0 ? $money($sum['extra_fee']) : '-' }}</td>
                     @endforeach
                 </tr>
                 <tr>
                     <td class="pc-summary-label">PPN</td>
                     @foreach($vendorSummariesList as $sum)
                         <td class="pc-price-rp pc-summary-val">Rp</td>
-                        <td class="pc-price-val pc-summary-val">
-                            {{ $sum['ppn'] > 0 ? $money($sum['ppn']) : '-' }}
-                        </td>
+                        <td class="pc-price-val pc-summary-val">{{ $sum['ppn'] > 0 ? $money($sum['ppn']) : '-' }}</td>
                     @endforeach
                 </tr>
                 <tr>
                     <td class="pc-summary-label">Sub Total</td>
                     @foreach($vendorSummariesList as $sum)
                         <td class="pc-price-rp pc-summary-val">Rp</td>
-                        <td class="pc-price-val pc-summary-val">
-                            {{ $sum['sub_total'] > 0 ? $money($sum['sub_total']) : '-' }}
-                        </td>
+                        <td class="pc-price-val pc-summary-val">{{ $sum['sub_total'] > 0 ? $money($sum['sub_total']) : '-' }}</td>
                     @endforeach
                 </tr>
             </tbody>
@@ -1148,7 +1086,7 @@
     </div>
 @endif
 
-{{-- ═══ LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR TERPILIH (6 gambar / halaman) ═══ --}}
+{{-- ═══ LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR TERPILIH ═══ --}}
 @if($hasEvidence)
     @foreach($evidencePages as $pageIdx => $pageRows)
         <div class="sheet attachment-section">
@@ -1162,10 +1100,7 @@
                             <div class="att-doc-meta">
                                 <div><strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp; <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }}</div>
                                 @if($winner)
-                                    <div>
-                                        <strong>Vendor Terpilih:</strong> {{ $winnerLabel }}
-                                        (Rp {{ $money($winner['total_price'] ?? 0) }})
-                                    </div>
+                                    <div><strong>Vendor Terpilih:</strong> {{ $winnerLabel }} (Rp {{ $money($winner['total_price'] ?? 0) }})</div>
                                 @endif
                             </div>
                         </td>
@@ -1199,18 +1134,14 @@
                                                     &nbsp;<span class="winner-badge">&#10003; {{ $winnerLabel }}</span>
                                                 @endif
                                             </td>
-                                            <td style="text-align: right;">
-                                                {{ \Illuminate\Support\Str::limit($cleanAttachmentName($cell['item']), 26) }}
-                                            </td>
+                                            <td style="text-align: right;">{{ \Illuminate\Support\Str::limit($cleanAttachmentName($cell['item']), 26) }}</td>
                                         </tr>
                                     </table>
                                     <div class="att-img-wrap">
                                         @if($imgSrc)
                                             <img src="{{ $imgSrc }}" alt="{{ $cell['label'] }}">
                                         @else
-                                            <div style="padding: 40px 10px; color: #6b7280; font-style: italic; font-size: 11px;">
-                                                Gambar lampiran tidak tersedia
-                                            </div>
+                                            <div style="padding: 40px 10px; color: #6b7280; font-style: italic; font-size: 11px;">Gambar lampiran tidak tersedia</div>
                                         @endif
                                     </div>
                                 </td>
@@ -1247,25 +1178,19 @@
             <tbody>
                 @foreach($inventoryStocks as $idx => $inv)
                     @php
-                        $minVal   = (float) ($inv['min_stock'] ?? 0);
-                        $lastVal  = (float) ($inv['last_stock'] ?? 0);
-                        $remarks  = $inv['remarks'] ?? ($lastVal <= $minVal ? 'Need to buy' : 'Still OK');
-                        $isBuy    = strtolower(trim((string) $remarks)) === 'need to buy';
+                        $minVal  = (float) ($inv['min_stock'] ?? 0);
+                        $lastVal = (float) ($inv['last_stock'] ?? 0);
+                        $remarks = $inv['remarks'] ?? ($lastVal <= $minVal ? 'Need to buy' : 'Still OK');
+                        $isBuy   = strtolower(trim((string) $remarks)) === 'need to buy';
                     @endphp
                     <tr>
                         <td style="text-align: center;">{{ $idx + 1 }}</td>
                         <td>{{ $inv['item_name'] ?? '-' }}</td>
                         <td style="text-align: center;">{{ $inv['unit'] ?? '-' }}</td>
-                        <td style="text-align: center; font-weight: bold;">
-                            {{ rtrim(rtrim(number_format($minVal, 2, '.', ''), '0'), '.') }}
-                        </td>
-                        <td style="text-align: center; font-weight: bold;">
-                            {{ rtrim(rtrim(number_format($lastVal, 2, '.', ''), '0'), '.') }}
-                        </td>
+                        <td style="text-align: center; font-weight: bold;">{{ rtrim(rtrim(number_format($minVal, 2, '.', ''), '0'), '.') }}</td>
+                        <td style="text-align: center; font-weight: bold;">{{ rtrim(rtrim(number_format($lastVal, 2, '.', ''), '0'), '.') }}</td>
                         <td style="text-align: center;">{{ $inv['required_months'] ?? 1 }}</td>
-                        <td style="text-align: center; font-weight: bold; color: {{ $isBuy ? '#b91c1c' : '#111827' }};">
-                            {{ $remarks }}
-                        </td>
+                        <td style="text-align: center; font-weight: bold; color: {{ $isBuy ? '#b91c1c' : '#111827' }};">{{ $remarks }}</td>
                     </tr>
                 @endforeach
             </tbody>
@@ -1273,7 +1198,71 @@
     </div>
 @endif
 
-{{-- ═══ LAMPIRAN SUMMARY PURCHASE CONSUMABLE OPERATION (RIWAYAT TERKIRIM SEBELUMNYA) ═══ --}}
+{{-- ═══ LAMPIRAN DAILY INVENTORY (U | I | Stock PER HARI) ═══ --}}
+@if($isConsumablePr && $dailyInventory->isNotEmpty())
+    <div class="sheet daily-inventory-section">
+        @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
+
+        <h2 class="csum-title">DAILY CONSUMABLE INVENTORY — {{ strtoupper($dailyMonth) }}</h2>
+
+        @foreach($dayRanges as $range)
+            @if($range['start'] <= $range['end'])
+                <table class="daily-table">
+                    <thead>
+                        <tr>
+                            <th rowspan="2" class="daily-hdr-main" style="width: 2.5%;">No</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: 14%;">Consumable Item</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: 5.5%;">Unit</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: 5.5%;">Prev.<br>Stock</th>
+                            @for($d = $range['start']; $d <= $range['end']; $d++)
+                                <th colspan="3" class="daily-hdr-day">{{ $d }}</th>
+                            @endfor
+                            @if($range['show_summary'])
+                                <th rowspan="2" class="daily-hdr-main" style="width: 4.5%;">Tot<br>U</th>
+                                <th rowspan="2" class="daily-hdr-main" style="width: 4.5%;">Tot<br>I</th>
+                                <th rowspan="2" class="daily-hdr-main" style="width: 5.5%;">Last<br>Stock</th>
+                            @endif
+                        </tr>
+                        <tr>
+                            @for($d = $range['start']; $d <= $range['end']; $d++)
+                                <th class="col-u">U</th>
+                                <th class="col-i">I</th>
+                                <th class="col-s">Stock</th>
+                            @endfor
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($dailyInventory as $idx => $row)
+                            <tr>
+                                <td>{{ $idx + 1 }}</td>
+                                <td class="col-item">{{ $row['item_name'] ?? '-' }}</td>
+                                <td>{{ $row['unit'] ?? '-' }}</td>
+                                <td style="font-weight: bold;">{{ (float) ($row['prev_stock'] ?? 0) + 0 }}</td>
+                                @for($d = $range['start']; $d <= $range['end']; $d++)
+                                    @php
+                                        $uVal = (float) ($row['days'][$d]['u'] ?? 0);
+                                        $iVal = (float) ($row['days'][$d]['i'] ?? 0);
+                                        $sVal = (float) ($row['days'][$d]['stock'] ?? 0);
+                                    @endphp
+                                    <td class="col-u">{{ $uVal > 0 ? ($uVal + 0) : '' }}</td>
+                                    <td class="col-i">{{ $iVal > 0 ? ($iVal + 0) : '' }}</td>
+                                    <td class="col-s">{{ $sVal + 0 }}</td>
+                                @endfor
+                                @if($range['show_summary'])
+                                    <td style="font-weight: bold;">{{ (float) ($row['total_u'] ?? 0) + 0 }}</td>
+                                    <td style="font-weight: bold;">{{ (float) ($row['total_i'] ?? 0) + 0 }}</td>
+                                    <td style="font-weight: bold;">{{ (float) ($row['last_stock'] ?? 0) + 0 }}</td>
+                                @endif
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            @endif
+        @endforeach
+    </div>
+@endif
+
+{{-- ═══ LAMPIRAN SUMMARY PURCHASE CONSUMABLE OPERATION ═══ --}}
 @if(!empty($p['is_consumable']) && $consumableSummary->isNotEmpty())
     <div class="sheet consumable-summary-section">
         @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
@@ -1312,9 +1301,7 @@
                             <td>{{ $it['item_name'] ?? '-' }}</td>
 
                             @if($i === 0)
-                                <td rowspan="{{ $rowspan }}" style="text-align: center; font-weight: bold;">
-                                    {{ $grp['division'] ?? '-' }}
-                                </td>
+                                <td rowspan="{{ $rowspan }}" style="text-align: center; font-weight: bold;">{{ $grp['division'] ?? '-' }}</td>
                             @endif
 
                             <td style="text-align: center; white-space: nowrap;">

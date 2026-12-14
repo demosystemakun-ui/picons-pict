@@ -42,7 +42,6 @@ class ProcurementRequest extends Model
         'quantity',
         'target_purchase',
 
-        // Slot penandatangan (nama & role custom untuk cetak fisik, tanpa validasi TTD di sistem)
         'pic_name',
         'ops_manager_name',
         'fem_manager_name',
@@ -65,10 +64,6 @@ class ProcurementRequest extends Model
         'is_services'       => 'boolean',
         'custom_signatures' => 'array',
     ];
-
-    /* ═══════════════════════════════════════════════════════════════
-       RELATIONS
-    ═══════════════════════════════════════════════════════════════ */
 
     public function items()
     {
@@ -123,9 +118,6 @@ class ProcurementRequest extends Model
         return $this->morphMany(DocumentArchive::class, 'documentable');
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       BOOT
-    ═══════════════════════════════════════════════════════════════ */
     protected static function booted()
     {
         static::saving(function ($model) {
@@ -147,19 +139,12 @@ class ProcurementRequest extends Model
         });
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       HELPERS
-    ═══════════════════════════════════════════════════════════════ */
-
     public function isDraftNumber(): bool
     {
         $val = strtoupper(trim((string) $this->no));
         return $val === '' || str_starts_with($val, 'DRAFT-');
     }
 
-    /**
-     * Daftar penandatangan PR 1 (custom dinamis, tidak wajib PIC/Ops/FEM/COO).
-     */
     public function resolvedSignatures(): array
     {
         $raw = $this->custom_signatures;
@@ -205,10 +190,6 @@ class ProcurementRequest extends Model
 
         return "/PR/{$division}/{$prefix}-{$monthRoman}-{$year}";
     }
-
-    /* ═══════════════════════════════════════════════════════════════
-       SCOPES
-    ═══════════════════════════════════════════════════════════════ */
 
     public function scopePending($query)
     {
