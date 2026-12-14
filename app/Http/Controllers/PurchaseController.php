@@ -9,6 +9,7 @@ use App\Models\PurchaseItem;
 use App\Models\StockIn;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class PurchaseController extends Controller
 {
@@ -26,9 +27,21 @@ class PurchaseController extends Controller
         return $val === '' || str_starts_with($val, 'DRAFT-');
     }
 
+    private function resolveFinalComparison(ProcurementRequest $procurement)
+    {
+        if ($procurement->relationLoaded('finalComparison') && $procurement->finalComparison) {
+            return $procurement->finalComparison;
+        }
+
+        return $procurement->finalComparison()
+            ->orderByDesc('is_selected')
+            ->orderByDesc('id')
+            ->first();
+    }
+
     private function validateProcurementForPo(ProcurementRequest $procurement): ?string
     {
-        $finalComparison = $procurement->finalComparison;
+        $finalComparison = $this->resolveFinalComparison($procurement);
         $currentStatus   = $finalComparison?->status ?? $procurement->status;
 
         if (!in_array($currentStatus, self::PO_ALLOWED_STATUSES, true)) {
@@ -46,9 +59,6 @@ class PurchaseController extends Controller
         return null;
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       INDEX — Daftar Purchase Order (Semua role bisa melihat)
-    ═══════════════════════════════════════════════════════════════ */
     public function index(Request $request)
     {
         $user = auth()->user();
@@ -83,9 +93,6 @@ class PurchaseController extends Controller
         return view('procurement.purchase.index', compact('purchases'));
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       CREATE — Form Checkout (HANYA ADMIN/ADMIN DEPT)
-    ═══════════════════════════════════════════════════════════════ */
     public function create(ProcurementRequest $procurement)
     {
         if (!$this->isAdminOrDeptAdmin()) {
@@ -117,9 +124,6 @@ class PurchaseController extends Controller
         return view('procurement.purchase.create', compact('procurement'));
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       STORE — Proses Simpan PO (HANYA ADMIN/ADMIN DEPT)
-    ═══════════════════════════════════════════════════════════════ */
     public function store(Request $request, ProcurementRequest $procurement)
     {
         if (!$this->isAdminOrDeptAdmin()) {
@@ -150,6 +154,7 @@ class PurchaseController extends Controller
             'po_number'         => 'required|string|unique:purchases,po_number',
             'order_date'        => 'required|date',
             'estimated_arrival' => 'nullable|date|after_or_equal:order_date',
+            'received_date'     => 'nullable|date|after_or_equal:order_date',
             'notes'             => 'nullable|string',
         ]);
 
@@ -157,7 +162,7 @@ class PurchaseController extends Controller
         try {
             $vendor = $procurement->vendors()->findOrFail($validated['vendor_id']);
 
-            $purchase = Purchase::create([
+            $payload = [
                 'procurement_request_id' => $procurement->id,
                 'vendor_id'              => $vendor->id,
                 'po_number'              => $validated['po_number'],
@@ -165,8 +170,13 @@ class PurchaseController extends Controller
                 'estimated_arrival'      => $validated['estimated_arrival'] ?? null,
                 'status'                 => 'ordered',
                 'notes'                  => $validated['notes'] ?? null,
-                'received_date' => 'nullable|date|after_or_equal:order_date',
-            ]);
+            ];
+
+            if (Schema::hasColumn('purchases', 'received_date')) {
+                $payload['received_date'] = $validated['received_date'] ?? null;
+            }
+
+            $purchase = Purchase::create($payload);
 
             foreach ($vendor->items as $item) {
                 PurchaseItem::create([
@@ -188,9 +198,6 @@ class PurchaseController extends Controller
         }
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       SHOW — Detail PO & Form Penerimaan Barang
-    ═══════════════════════════════════════════════════════════════ */
     public function show(Purchase $purchase)
     {
         $user = auth()->user();
@@ -208,13 +215,10 @@ class PurchaseController extends Controller
             }
         }
 
-        $purchase->load('items', 'procurementRequest.items.department', 'vendor');
+        $purchase->load('items', 'procurementRequest.items.department', 'procurementRequest.finalComparison', 'vendor');
         return view('procurement.purchase.show', compact('purchase'));
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       RECEIVE — Proses Penerimaan Barang (HANYA ADMIN/ADMIN DEPT)
-    ═══════════════════════════════════════════════════════════════ */
     public function receive(Request $request, Purchase $purchase)
     {
         if (!$this->isAdminOrDeptAdmin()) {
@@ -231,6 +235,7 @@ class PurchaseController extends Controller
         }
 
         $validated = $request->validate([
+            'received_date' => 'nullable|date',
             'items' => 'required|array',
             'items.*.id' => 'required|exists:purchase_items,id',
             'items.*.qty_received' => 'required|integer|min:0',
@@ -298,12 +303,20 @@ class PurchaseController extends Controller
                 }
             }
 
-            $purchase->update([
+            $purchaseUpdate = [
                 'status' => $allReceived ? 'completed' : 'partially_received',
-            ]);
+            ];
+
+            if (Schema::hasColumn('purchases', 'received_date')) {
+                $purchaseUpdate['received_date'] = $validated['received_date']
+                    ?? $purchase->received_date
+                    ?? now()->toDateString();
+            }
+
+            $purchase->update($purchaseUpdate);
 
             $procurementRequest = $purchase->procurementRequest;
-            $finalComparison = $procurementRequest->finalComparison;
+            $finalComparison = $procurementRequest ? $this->resolveFinalComparison($procurementRequest) : null;
             if (
                 $allReceived
                 && $finalComparison

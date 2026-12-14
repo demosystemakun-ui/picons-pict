@@ -32,7 +32,7 @@
     @media print {
         .no-print { display: none !important; }
         body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
-        .summary-card { border: none !important; box-shadow: none !important; padding: 0 !important; }
+        .summary-card { border: none !important; box-shadow: none !important; padding: 0 !important; overflow: visible !important; }
         .summary-table { font-size: 10px; }
         .summary-table th, .summary-table td { padding: 4px 6px; }
         .summary-group { break-inside: avoid; page-break-inside: avoid; }
@@ -133,7 +133,7 @@
         <table class="summary-table">
             <thead>
                 <tr>
-                    <th style="width: 11%;"> Number PR / Request Date</th>
+                    <th style="width: 11%;">Number PR / Request Date</th>
                     <th style="width: 28%;">Item</th>
                     <th style="width: 10%;">Divisi</th>
                     <th style="width: 8%;">Qty</th>

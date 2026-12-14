@@ -93,7 +93,19 @@ class ProcurementRequest extends Model
     public function finalComparison()
     {
         return $this->hasOne(ProcurementComparison::class)
-                    ->whereNotNull('final_number');
+            ->whereNotNull('final_number')
+            ->orderByDesc('is_selected')
+            ->orderByDesc('id');
+    }
+
+    public function purchases()
+    {
+        return $this->hasMany(Purchase::class, 'procurement_request_id');
+    }
+
+    public function purchase()
+    {
+        return $this->hasOne(Purchase::class, 'procurement_request_id')->latestOfMany('id');
     }
 
     public function user()
