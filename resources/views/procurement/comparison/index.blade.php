@@ -95,8 +95,8 @@
     };
 
     /* ═══════════════════════════════════════════════════════════════
-    CHECKLIST TRACKING BARANG PR AWAL VS HASIL SCAN/COMPARE VENDOR
-    (Minimal 2 vendor berbeda harus cocok agar otomatis tercentang)
+    CHECKLIST TRACKING BARANG PR AWAL PER VENDOR
+    (Shopee & Monotaro otomatis tercentang saat terdeteksi; vendor lain opsional)
     ═══════════════════════════════════════════════════════════════ */
     $prItemsList = ($procurement->items && $procurement->items->count() > 0)
         ? $procurement->items
@@ -114,13 +114,33 @@
         ]]);
 
     $comparedEntries = [];
+    $vendorTabs = [
+        'shopee'   => ['key' => 'shopee',   'label' => 'Shopee',   'required' => true],
+        'monotaro' => ['key' => 'monotaro', 'label' => 'Monotaro', 'required' => true],
+    ];
+
     foreach ($vendorsCollection as $v) {
         $vLabel = $v->vendor_name . ($v->marketplace ? " ({$v->marketplace})" : '');
+        $rawVendorKey = mb_strtolower(trim(($v->marketplace ?? '') . ' ' . ($v->vendor_name ?? '')));
+
+        if (str_contains($rawVendorKey, 'shopee')) {
+            $vendorKey = 'shopee';
+        } elseif (str_contains($rawVendorKey, 'monotaro')) {
+            $vendorKey = 'monotaro';
+        } else {
+            $vendorKey = 'other:' . md5($vLabel);
+            $vendorTabs[$vendorKey] = [
+                'key'      => $vendorKey,
+                'label'    => $vLabel,
+                'required' => false,
+            ];
+        }
 
         foreach (($v->items ?? collect()) as $vi) {
             $comparedEntries[] = [
-                'vendor' => $vLabel,
-                'text'   => mb_strtolower(trim($vi->product_name . ' ' . ($vi->variant ?? ''))),
+                'vendor'     => $vLabel,
+                'vendor_key' => $vendorKey,
+                'text'       => mb_strtolower(trim($vi->product_name . ' ' . ($vi->variant ?? ''))),
             ];
         }
     }
@@ -128,7 +148,7 @@
     $stopWords = ['unit', 'pcs', 'set', 'box', 'rim', 'botol', 'pack', 'buah', 'untuk', 'dan', 'dengan', 'yang', 'all', 'in', 'one'];
 
     $prChecklist = $prItemsList->values()->map(function ($prItem, $idx) use ($comparedEntries, $stopWords) {
-        $rawName = trim((string) ($prItem->item_name ?? ''));
+        $rawName   = trim((string) ($prItem->item_name ?? ''));
         $cleanName = trim((string) preg_replace('/\([^)]*\)\s*$/', '', $rawName));
 
         $specParts = array_filter([
@@ -143,7 +163,7 @@
             fn ($t) => mb_strlen($t) >= 3 && !in_array($t, $stopWords, true)
         ));
 
-        $matchedVendors = [];
+        $matchedByVendorKey = [];
         foreach ($comparedEntries as $entry) {
             if (empty($nameTokens)) {
                 continue;
@@ -159,27 +179,44 @@
 
             $requiredHits = count($nameTokens) >= 2 ? 2 : 1;
             if ($isDirectMatch || $nameHitCount >= $requiredHits) {
-                $matchedVendors[$entry['vendor']] = true;
+                $matchedByVendorKey[$entry['vendor_key']][] = $entry['vendor'];
             }
+        }
+
+        foreach ($matchedByVendorKey as $k => $names) {
+            $matchedByVendorKey[$k] = array_values(array_unique($names));
         }
 
         $uniqueKey = ($prItem->id ?? 0) > 0
             ? 'id_' . $prItem->id
             : 'idx_' . $idx . '_' . md5($rawName);
 
-        $matchedVendorNames     = array_keys($matchedVendors);
-        $isComparedByTwoVendors = count($matchedVendorNames) >= 2;
+        $hasShopee   = !empty($matchedByVendorKey['shopee']);
+        $hasMonotaro = !empty($matchedByVendorKey['monotaro']);
+
+        $otherMatches = [];
+        foreach ($matchedByVendorKey as $k => $names) {
+            if (str_starts_with($k, 'other:')) {
+                $otherMatches = array_merge($otherMatches, $names);
+            }
+        }
+        $otherMatches = array_values(array_unique($otherMatches));
 
         return [
-            'key'             => $uniqueKey,
-            'item_name'       => $rawName,
-            'spec_summary'    => implode(' • ', $specParts),
-            'specs_detail'    => $prItem->specs,
-            'note'            => $prItem->item_requirement_note,
-            'quantity'        => $prItem->quantity,
-            'unit'            => $prItem->unit ?? '',
-            'auto_compared'   => $isComparedByTwoVendors,
-            'matched_vendors' => $matchedVendorNames,
+            'key'              => $uniqueKey,
+            'item_name'        => $rawName,
+            'spec_summary'     => implode(' • ', $specParts),
+            'specs_detail'     => $prItem->specs,
+            'note'             => $prItem->item_requirement_note,
+            'quantity'         => $prItem->quantity,
+            'unit'             => $prItem->unit ?? '',
+            'shopee_auto'      => $hasShopee,
+            'monotaro_auto'    => $hasMonotaro,
+            'other_auto'       => count($otherMatches) > 0,
+            'shopee_vendors'   => $matchedByVendorKey['shopee'] ?? [],
+            'monotaro_vendors' => $matchedByVendorKey['monotaro'] ?? [],
+            'other_vendors'    => $otherMatches,
+            'auto_compared'    => $hasShopee || $hasMonotaro,
         ];
     });
 
@@ -248,10 +285,10 @@
         </div>
     @endif
 
-    {{-- ═══ CHECKLIST TARGET BARANG YANG HARUS DIBELI (PR AWAL) ═══ --}}
+    {{-- ═══ CHECKLIST TARGET BARANG PER VENDOR (PR AWAL) ═══ --}}
     <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden"
             x-data="prChecklistManager({{ \Illuminate\Support\Js::from([
-                'storageKey' => 'pr_manual_checked_' . $procurement->id,
+                'storageKey' => 'pr_manual_checked_v2_' . $procurement->id,
                 'items'      => $prChecklist->map(fn ($c) => [
                     'key'          => $c['key'],
                     'autoCompared' => $c['auto_compared'],
@@ -268,10 +305,10 @@
                 </div>
                 <div>
                     <h2 class="text-sm font-semibold text-gray-900 dark:text-white">
-                        Daftar Barang PR Awal yang Harus Dicari &amp; Di-compare
+                        Daftar Barang PR Awal yang Harus Dicari &amp; Di-compare (Per Vendor)
                     </h2>
                     <p class="text-xs text-gray-500 dark:text-gray-400">
-                        Otomatis tercentang saat nama barang cocok di minimal 2 vendor, atau centang manual jika istilah produk berbeda
+                        Otomatis tercentang jika barang cocok di Shopee atau Monotaro (vendor lain opsional), atau centang manual jika istilah berbeda
                     </p>
                 </div>
             </div>
@@ -294,138 +331,148 @@
             </div>
         </div>
 
-        <div x-show="showChecklist" x-transition class="p-5 space-y-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
+        <div x-show="showChecklist" x-transition class="p-5 space-y-4" x-data="{ activeVendorTab: 'shopee' }">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="inline-flex flex-wrap rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 p-1 text-xs gap-1">
+                    <button type="button" @click="activeVendorTab = 'shopee'"
+                            :class="activeVendorTab === 'shopee' ? 'bg-orange-500 text-white shadow-sm font-semibold' : 'text-gray-600 dark:text-gray-300 hover:bg-white/70'"
+                            class="px-3 py-1.5 rounded-md transition">
+                        Shopee ({{ $prChecklist->where('shopee_auto', true)->count() }}/{{ $totalPrItemsCount }})
+                    </button>
+                    <button type="button" @click="activeVendorTab = 'monotaro'"
+                            :class="activeVendorTab === 'monotaro' ? 'bg-blue-600 text-white shadow-sm font-semibold' : 'text-gray-600 dark:text-gray-300 hover:bg-white/70'"
+                            class="px-3 py-1.5 rounded-md transition">
+                        Monotaro ({{ $prChecklist->where('monotaro_auto', true)->count() }}/{{ $totalPrItemsCount }})
+                    </button>
+                    <button type="button" @click="activeVendorTab = 'other'"
+                            :class="activeVendorTab === 'other' ? 'bg-slate-700 text-white shadow-sm font-semibold' : 'text-gray-600 dark:text-gray-300 hover:bg-white/70'"
+                            class="px-3 py-1.5 rounded-md transition">
+                        Vendor Lainnya (Opsional)
+                    </button>
+                </div>
+
                 <div class="inline-flex rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 p-1 text-xs">
                     <button type="button" @click="filterStatus = 'all'"
-                            :class="filterStatus === 'all' ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white shadow-sm font-semibold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700'"
+                            :class="filterStatus === 'all' ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white shadow-sm font-semibold' : 'text-gray-500 dark:text-gray-400'"
                             class="px-3 py-1 rounded-md transition">
                         Semua (<span x-text="totalCount">{{ $totalPrItemsCount }}</span>)
                     </button>
                     <button type="button" @click="filterStatus = 'pending'"
-                            :class="filterStatus === 'pending' ? 'bg-amber-500 text-white shadow-sm font-semibold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700'"
+                            :class="filterStatus === 'pending' ? 'bg-amber-500 text-white shadow-sm font-semibold' : 'text-gray-500 dark:text-gray-400'"
                             class="px-3 py-1 rounded-md transition">
-                        Belum Di-compare (<span x-text="pendingCount">{{ $pendingPrItemsCount }}</span>)
+                        Belum
                     </button>
                     <button type="button" @click="filterStatus = 'done'"
-                            :class="filterStatus === 'done' ? 'bg-emerald-600 text-white shadow-sm font-semibold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700'"
+                            :class="filterStatus === 'done' ? 'bg-emerald-600 text-white shadow-sm font-semibold' : 'text-gray-500 dark:text-gray-400'"
                             class="px-3 py-1 rounded-md transition">
-                        Sudah Di-compare (<span x-text="doneCount">{{ $comparedPrItemsCount }}</span>)
+                        Sudah
                     </button>
                 </div>
-                <span class="text-[11px] text-gray-400 dark:text-gray-500">
-                    Otomatis aktif jika terdeteksi di ≥ 2 vendor (atau centang manual jika istilah berbeda)
-                </span>
             </div>
 
-            <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
-                <table class="w-full text-left text-xs">
-                    <thead>
-                        <tr class="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/60 text-gray-600 dark:text-gray-300">
-                            <th class="px-3 py-2.5 w-12 text-center font-semibold" title="Centang Manual">Cek</th>
-                            <th class="px-3 py-2.5 w-10 text-center font-semibold">No</th>
-                            <th class="px-3.5 py-2.5 font-semibold">Barang &amp; Spesifikasi Diminta</th>
-                            <th class="px-3.5 py-2.5 w-20 text-center font-semibold">Qty</th>
-                            <th class="px-3.5 py-2.5 w-48 text-center font-semibold">Status Compare</th>
-                            <th class="px-3.5 py-2.5 font-semibold">Terdeteksi di Vendor</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-gray-100 dark:divide-gray-700/80">
-                        @foreach($prChecklist as $idx => $chk)
-                            <tr x-show="shouldShowRow('{{ $chk['key'] }}')"
-                                :class="isItemDone('{{ $chk['key'] }}')
-                                    ? 'bg-emerald-50/35 dark:bg-emerald-950/15'
-                                    : 'bg-amber-50/25 dark:bg-amber-950/10'">
-                                <td class="px-3 py-2.5 text-center">
-                                    <label class="inline-flex items-center justify-center cursor-pointer"
-                                        title="{{ $chk['auto_compared'] ? 'Terdeteksi otomatis di ≥ 2 vendor' : 'Centang manual jika sudah di-compare' }}">
-                                        <input type="checkbox"
-                                            :checked="isItemDone('{{ $chk['key'] }}')"
-                                            @change="toggleManualCheck('{{ $chk['key'] }}', $event.target.checked)"
-                                            {{ $chk['auto_compared'] ? 'disabled' : '' }}
-                                            class="h-4 w-4 rounded border-gray-300 dark:border-gray-600 text-emerald-600 focus:ring-emerald-500 {{ $chk['auto_compared'] ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer' }}">
-                                    </label>
-                                </td>
-                                <td class="px-3 py-2.5 text-center font-mono text-gray-500 dark:text-gray-400">
-                                    {{ $idx + 1 }}
-                                </td>
-                                <td class="px-3.5 py-2.5">
-                                    <div class="font-semibold text-gray-900 dark:text-white">
-                                        {{ $chk['item_name'] }}
-                                    </div>
-                                    @if(!empty($chk['spec_summary']))
-                                        <div class="text-[11px] text-indigo-700 dark:text-indigo-300 font-medium mt-0.5">
-                                            {{ $chk['spec_summary'] }}
-                                        </div>
-                                    @endif
-                                    @if(!empty($chk['specs_detail']))
-                                        <div class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
-                                            Spec: {{ $chk['specs_detail'] }}
-                                        </div>
-                                    @endif
-                                    @if(!empty($chk['note']))
-                                        <div class="text-[11px] text-gray-400 dark:text-gray-500 italic mt-0.5">
-                                            Note: {{ $chk['note'] }}
-                                        </div>
-                                    @endif
-                                </td>
-                                <td class="px-3.5 py-2.5 text-center font-bold text-gray-800 dark:text-gray-200">
-                                    {{ rtrim(rtrim(number_format((float) $chk['quantity'], 2, '.', ''), '0'), '.') }}
-                                </td>
-                                <td class="px-3.5 py-2.5 text-center">
-                                    @if($chk['auto_compared'])
-                                        <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                            ✓ Sudah Di-compare
-                                        </span>
-                                    @else
-                                        <template x-if="isManualChecked('{{ $chk['key'] }}')">
-                                            <button type="button"
-                                                    @click="toggleManualCheck('{{ $chk['key'] }}', false)"
-                                                    title="Klik untuk membatalkan centang manual"
-                                                    class="inline-flex items-center gap-1 rounded-full bg-teal-100 dark:bg-teal-900/50 border border-teal-200 dark:border-teal-800 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-200/70 transition">
-                                                ✓ Sudah (Manual)
-                                            </button>
-                                        </template>
-                                        <template x-if="!isManualChecked('{{ $chk['key'] }}')">
-                                            <button type="button"
-                                                    @click="toggleManualCheck('{{ $chk['key'] }}', true)"
-                                                    title="Klik untuk menandai sudah di-compare secara manual"
-                                                    class="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/50 border border-amber-200 dark:border-amber-800 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-200/70 transition">
-                                                ⏳ Belum Di-compare
-                                            </button>
-                                        </template>
-                                    @endif
-                                </td>
-                                <td class="px-3.5 py-2.5 text-[11px]">
-                                    @if(count($chk['matched_vendors']) > 0)
-                                        <div class="flex flex-wrap items-center gap-1">
-                                            @foreach($chk['matched_vendors'] as $mv)
-                                                <span class="rounded bg-white dark:bg-gray-800 border {{ $chk['auto_compared'] ? 'border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300' : 'border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300' }} px-2 py-0.5 font-medium">
-                                                    {{ $mv }}
+            @foreach([
+                ['key' => 'shopee',   'title' => 'Checklist Vendor: Shopee',            'badge' => 'Wajib / Utama'],
+                ['key' => 'monotaro', 'title' => 'Checklist Vendor: Monotaro',          'badge' => 'Wajib / Utama'],
+                ['key' => 'other',    'title' => 'Checklist Vendor Lainnya (Opsional)', 'badge' => 'Opsional'],
+            ] as $tab)
+                @php $tabKey = $tab['key']; @endphp
+                <div x-show="activeVendorTab === '{{ $tabKey }}'" x-cloak class="space-y-2">
+                    <div class="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+                        <span class="font-semibold text-gray-800 dark:text-gray-200">{{ $tab['title'] }}</span>
+                        <span class="rounded-full px-2.5 py-0.5 text-[11px] font-medium {{ $tabKey === 'other' ? 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300' : 'bg-teal-50 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300' }}">
+                            {{ $tab['badge'] }}
+                        </span>
+                    </div>
+
+                    <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
+                        <table class="w-full text-left text-xs">
+                            <thead>
+                                <tr class="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/60 text-gray-600 dark:text-gray-300">
+                                    <th class="px-3 py-2.5 w-12 text-center font-semibold">Cek</th>
+                                    <th class="px-3 py-2.5 w-10 text-center font-semibold">No</th>
+                                    <th class="px-3.5 py-2.5 font-semibold">Barang &amp; Spesifikasi Diminta</th>
+                                    <th class="px-3.5 py-2.5 w-20 text-center font-semibold">Qty</th>
+                                    <th class="px-3.5 py-2.5 w-44 text-center font-semibold">Status {{ ucfirst($tabKey) }}</th>
+                                    <th class="px-3.5 py-2.5 font-semibold">Detail Kecocokan</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100 dark:divide-gray-700/80">
+                                @foreach($prChecklist as $idx => $chk)
+                                    @php
+                                        $autoFlag = match ($tabKey) {
+                                            'shopee'   => $chk['shopee_auto'],
+                                            'monotaro' => $chk['monotaro_auto'],
+                                            default    => $chk['other_auto'],
+                                        };
+                                        $vendorMatches = match ($tabKey) {
+                                            'shopee'   => $chk['shopee_vendors'],
+                                            'monotaro' => $chk['monotaro_vendors'],
+                                            default    => $chk['other_vendors'],
+                                        };
+                                        $itemVendorKey = $chk['key'] . '__' . $tabKey;
+                                    @endphp
+                                    <tr x-show="shouldShowVendorRow('{{ $itemVendorKey }}', {{ $autoFlag ? 'true' : 'false' }})"
+                                        :class="isVendorItemDone('{{ $itemVendorKey }}', {{ $autoFlag ? 'true' : 'false' }})
+                                            ? 'bg-emerald-50/35 dark:bg-emerald-950/15'
+                                            : 'bg-amber-50/25 dark:bg-amber-950/10'">
+                                        <td class="px-3 py-2.5 text-center">
+                                            <input type="checkbox"
+                                                :checked="isVendorItemDone('{{ $itemVendorKey }}', {{ $autoFlag ? 'true' : 'false' }})"
+                                                @change="toggleManualCheck('{{ $itemVendorKey }}', $event.target.checked)"
+                                                {{ $autoFlag ? 'disabled' : '' }}
+                                                class="h-4 w-4 rounded border-gray-300 dark:border-gray-600 text-emerald-600 focus:ring-emerald-500 {{ $autoFlag ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer' }}">
+                                        </td>
+                                        <td class="px-3 py-2.5 text-center font-mono text-gray-500 dark:text-gray-400">{{ $idx + 1 }}</td>
+                                        <td class="px-3.5 py-2.5">
+                                            <div class="font-semibold text-gray-900 dark:text-white">{{ $chk['item_name'] }}</div>
+                                            @if(!empty($chk['spec_summary']))
+                                                <div class="text-[11px] text-indigo-700 dark:text-indigo-300 font-medium mt-0.5">{{ $chk['spec_summary'] }}</div>
+                                            @endif
+                                            @if(!empty($chk['note']))
+                                                <div class="text-[11px] text-gray-400 dark:text-gray-500 italic mt-0.5">Note: {{ $chk['note'] }}</div>
+                                            @endif
+                                        </td>
+                                        <td class="px-3.5 py-2.5 text-center font-bold text-gray-800 dark:text-gray-200">
+                                            {{ rtrim(rtrim(number_format((float) $chk['quantity'], 2, '.', ''), '0'), '.') }}
+                                        </td>
+                                        <td class="px-3.5 py-2.5 text-center">
+                                            @if($autoFlag)
+                                                <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                                    ✓ Terdeteksi
                                                 </span>
-                                            @endforeach
-                                            @if(!$chk['auto_compared'])
-                                                <span class="text-[10px] text-amber-700 dark:text-amber-400 font-medium">
-                                                    (baru 1 vendor, butuh ≥ 2)
+                                            @else
+                                                <button type="button"
+                                                        @click="toggleManualCheck('{{ $itemVendorKey }}', !isManualChecked('{{ $itemVendorKey }}'))"
+                                                        :class="isManualChecked('{{ $itemVendorKey }}')
+                                                            ? 'bg-teal-100 text-teal-800 border-teal-200'
+                                                            : 'bg-amber-100 text-amber-800 border-amber-200'"
+                                                        class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition">
+                                                    <span x-text="isManualChecked('{{ $itemVendorKey }}') ? '✓ Manual' : '⏳ Belum'"></span>
+                                                </button>
+                                            @endif
+                                        </td>
+                                        <td class="px-3.5 py-2.5 text-[11px]">
+                                            @if(count($vendorMatches) > 0)
+                                                <div class="flex flex-wrap gap-1">
+                                                    @foreach($vendorMatches as $vm)
+                                                        <span class="rounded bg-white dark:bg-gray-800 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 font-medium">
+                                                            {{ $vm }}
+                                                        </span>
+                                                    @endforeach
+                                                </div>
+                                            @else
+                                                <span class="text-gray-400 dark:text-gray-500 italic">
+                                                    Belum terdeteksi di {{ $tabKey === 'other' ? 'vendor lain' : ucfirst($tabKey) }} — centang manual jika ada
                                                 </span>
                                             @endif
-                                        </div>
-                                    @else
-                                        <span x-show="isManualChecked('{{ $chk['key'] }}')" x-cloak
-                                            class="inline-flex items-center gap-1 rounded bg-teal-50 dark:bg-teal-900/30 border border-teal-200 dark:border-teal-800 px-2 py-0.5 font-medium text-teal-700 dark:text-teal-300">
-                                            Ditandai selesai secara manual (istilah berbeda)
-                                        </span>
-                                        <span x-show="!isManualChecked('{{ $chk['key'] }}')"
-                                            class="text-gray-400 dark:text-gray-500 italic">
-                                            Belum terdeteksi otomatis — centang manual jika sudah ada di vendor
-                                        </span>
-                                    @endif
-                                </td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            @endforeach
         </div>
     </section>
 
@@ -1042,16 +1089,18 @@
                 return Boolean(this.manualMap[key]);
             },
 
-            isItemDone(key) {
-                const found = this.items.find(i => i.key === key);
-                if (!found) return false;
-                return Boolean(found.autoCompared) || Boolean(this.manualMap[key]);
+            isVendorItemDone(vendorKey, autoFlag) {
+                return Boolean(autoFlag) || Boolean(this.manualMap[vendorKey]);
+            },
+
+            shouldShowVendorRow(vendorKey, autoFlag) {
+                const done = this.isVendorItemDone(vendorKey, autoFlag);
+                if (this.filterStatus === 'done') return done;
+                if (this.filterStatus === 'pending') return !done;
+                return true;
             },
 
             toggleManualCheck(key, checked) {
-                const found = this.items.find(i => i.key === key);
-                if (!found || found.autoCompared) return;
-
                 if (checked) {
                     this.manualMap = { ...this.manualMap, [key]: true };
                 } else {
@@ -1062,19 +1111,17 @@
                 this.saveManualMap();
             },
 
-            shouldShowRow(key) {
-                const done = this.isItemDone(key);
-                if (this.filterStatus === 'done') return done;
-                if (this.filterStatus === 'pending') return !done;
-                return true;
-            },
-
             get totalCount() {
                 return this.items.length;
             },
 
             get doneCount() {
-                return this.items.filter(i => Boolean(i.autoCompared) || Boolean(this.manualMap[i.key])).length;
+                return this.items.filter(i => {
+                    if (Boolean(i.autoCompared)) return true;
+                    return Boolean(this.manualMap[`${i.key}__shopee`])
+                        || Boolean(this.manualMap[`${i.key}__monotaro`])
+                        || Boolean(this.manualMap[`${i.key}__other`]);
+                }).length;
             },
 
             get pendingCount() {
