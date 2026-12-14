@@ -1268,12 +1268,17 @@
 @endif
 
 {{-- ═══ LAMPIRAN SUMMARY PURCHASE CONSUMABLE OPERATION ═══ --}}
-@if(!empty($p['is_consumable']) && $consumableSummary->isNotEmpty())
+@if(!empty($p['is_consumable']))
     <div class="sheet consumable-summary-section">
         @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
 
         <h2 class="csum-title">SUMMARY PURCHASE CONSUMABLE OPERATION</h2>
 
+        @if($consumableSummary->isEmpty())
+            <p style="text-align:center; color:#6b7280; font-style:italic; margin-top:40px;">
+                Belum ada riwayat pembelian consumable yang sudah diterima.
+            </p>
+        @else
         <table class="csum-table">
             <thead>
                 <tr>
@@ -1327,6 +1332,7 @@
                 </tbody>
             @endforeach
         </table>
+        @endif
     </div>
 @endif
 </div>
