@@ -21,6 +21,9 @@
             : null);
 
     $fixErrorsActive = $isAdmin && ($errors->has('pr1_number') || $errors->has('final_number'));
+    $highlightedProcurement = $highlightId
+        ? $procurements->firstWhere('id', $highlightId)
+        : null;
 @endphp
 
 <div class="max-w-7xl mx-auto space-y-6 pb-12">
@@ -462,11 +465,14 @@
 @endsection
 
 @push('scripts')
-<script>
-    const FIX_PR_OLD_VALUES = @json($fixErrorsActive ? [
+@php
+    $fixPrOldValues = $fixErrorsActive ? [
         'pr1_number'   => old('pr1_number', ''),
         'final_number' => old('final_number', ''),
-    ] : null);
+    ] : null;
+@endphp
+<script>
+    const FIX_PR_OLD_VALUES = {{ \Illuminate\Support\Js::from($fixPrOldValues) }};
 
     function closeAllPrMenus() {
         document.querySelectorAll('.pr-action-menu').forEach(el => el.classList.add('hidden'));
@@ -536,15 +542,15 @@
         }
     });
 
-    @if($fixErrorsActive && $highlightId)
+    @if($fixErrorsActive && $highlightedProcurement)
         document.addEventListener('DOMContentLoaded', () => {
             openFixPrNumberModal(
-                @js(route('procurement.comparisons.fix-numbers', $highlightId)),
-                'DRAFT',
-                'DRAFT',
-                @js(old('pr1_number', '')),
-                @js(old('final_number', '')),
-                @js(route('procurement.print.final', $highlightId))
+                {{ \Illuminate\Support\Js::from(route('procurement.comparisons.fix-numbers', $highlightedProcurement)) }},
+                {{ \Illuminate\Support\Js::from($highlightedProcurement->no) }},
+                {{ \Illuminate\Support\Js::from($highlightedProcurement->finalComparison?->final_number ?? '-') }},
+                {{ \Illuminate\Support\Js::from(old('pr1_number', '')) }},
+                {{ \Illuminate\Support\Js::from(old('final_number', '')) }},
+                {{ \Illuminate\Support\Js::from(route('procurement.print.final', $highlightedProcurement)) }}
             );
         });
     @endif
