@@ -570,8 +570,10 @@
         $rawCustomSigs = $rawCustomSigs->toArray();
     }
 
+    // PIC tidak dicetak sebagai penandatangan. Default hanya Ops. MGR & COO (kanan) + Accounting MGR, CFO, CEO (bawah).
     $customList = collect(is_array($rawCustomSigs) ? $rawCustomSigs : [])
         ->filter(fn ($s) => is_array($s) && (!isset($s['enabled']) || $s['enabled']))
+        ->filter(fn ($s) => !str_contains(strtolower(trim((string) ($s['role'] ?? $s['position'] ?? ''))), 'pic'))
         ->values();
 
     $findByRole = function (array $keywords) use ($customList): ?array {
@@ -621,13 +623,6 @@
             'role'     => trim((string) ($hrgaSig['role'] ?? $hrgaSig['position'] ?? 'HRGA')) ?: 'HRGA',
             'name'     => trim((string) ($hrgaSig['name'] ?? '')),
             'approved' => !empty($p['is_final_hrga_approved']),
-        ];
-    } elseif ($extraSelected->isNotEmpty()) {
-        $extraTop = $extraSelected->shift();
-        $topSignatures[] = [
-            'role'     => trim((string) ($extraTop['role'] ?? $extraTop['position'] ?? 'Signer')) ?: 'Signer',
-            'name'     => trim((string) ($extraTop['name'] ?? '')),
-            'approved' => false,
         ];
     }
 
