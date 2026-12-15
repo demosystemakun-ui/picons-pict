@@ -1330,19 +1330,19 @@
             <table class="att-header-table">
                 <tr>
                     <td>
-                        <div class="att-doc-title">LAMPIRAN BUKTI SCREENSHOT</div>
+                        <div class="att-doc-title">SCREENSHOT EVIDENCE ATTACHMENT</div>
                         <div class="att-doc-meta">
-                            <strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp;
-                            <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }} &nbsp;|&nbsp;
-                            <strong>Mode:</strong> {{ $isManualPr ? 'Manual (Semua Lampiran)' : 'Vendor Terpilih' }}
+                            <strong>Final PR:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp;
+                            <strong>Initial PR:</strong> {{ $p['pr_awal_no'] ?? '-' }} &nbsp;|&nbsp;
+                            <strong>Mode:</strong> {{ $isManualPr ? 'Manual (All Attachments)' : 'Selected Vendor' }}
                             @if(!$isManualPr && $winner)
-                                &nbsp;|&nbsp; <strong>Vendor Terpilih:</strong> {{ $winnerLabel }} (Rp {{ $money($winner['total_price'] ?? 0) }})
+                                &nbsp;|&nbsp; <strong>Selected Vendor:</strong> {{ $winnerLabel }} (Rp {{ $money($winner['total_price'] ?? 0) }})
                             @endif
                         </div>
                     </td>
                     <td class="att-doc-meta" style="text-align: right; white-space: nowrap;">
-                        <div><strong>Halaman Lampiran:</strong> {{ $sheetIdx + 1 }}/{{ $evTotal }}</div>
-                        <div><strong>Total:</strong> {{ $attachmentCount }} gambar &nbsp;|&nbsp; <strong>Cetak:</strong> {{ now()->format('d/m/Y H:i') }}</div>
+                        <div><strong>Attachment Page:</strong> {{ $sheetIdx + 1 }}/{{ $evTotal }}</div>
+                        <div><strong>Total:</strong> {{ $attachmentCount }} images &nbsp;|&nbsp; <strong>Printed:</strong> {{ now()->format('d/m/Y H:i') }}</div>
                     </td>
                 </tr>
             </table>
@@ -1359,7 +1359,7 @@
                             <td>
                                 <span class="att-group-chip">{{ $slot['group_badge'] }}</span>
                                 &nbsp;<strong>{{ $slot['label'] }}</strong>
-                                <span style="color:#6b7280;">&nbsp;({{ $slot['pos'] }}/{{ $slot['group_count'] }} gambar {{ $slot['group_label'] }})</span>
+                                <span style="color:#6b7280;">&nbsp;({{ $slot['pos'] }}/{{ $slot['group_count'] }} Image {{ $slot['group_label'] }})</span>
                             </td>
                             <td style="text-align: right;">{{ \Illuminate\Support\Str::limit($cleanAttachmentName($slot['item']), 40) }}</td>
                         </tr>
@@ -1368,7 +1368,7 @@
                         @if($imgSrc)
                             <img src="{{ $imgSrc }}" alt="{{ $slot['label'] }}">
                         @else
-                            <div style="padding: 40px 10px; color: #6b7280; font-style: italic; font-size: 11px;">Gambar lampiran tidak tersedia</div>
+                            <div style="padding: 40px 10px; color: #6b7280; font-style: italic; font-size: 11px;">Image attachment not available</div>
                         @endif
                     </div>
                 </div>

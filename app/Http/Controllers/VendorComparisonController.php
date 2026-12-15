@@ -213,7 +213,7 @@ class VendorComparisonController extends Controller
             'decision'     => 'required|in:revision,rejected',
             'review_notes' => 'required|string|max:1000',
         ], [
-            'review_notes.required' => 'Catatan revisi atau penolakan wajib diisi.',
+            'review_notes.required' => 'Revision or rejection notes are required.',
         ]);
 
         $comparison = $this->findFinalComparison($procurement);
@@ -232,8 +232,8 @@ class VendorComparisonController extends Controller
             DB::commit();
 
             $label = $validated['decision'] === 'rejected'
-                ? 'Final PR ditolak.'
-                : 'Final PR dikembalikan untuk revisi.';
+                ? 'Final PR rejected.'
+                : 'Final PR returned for revision.';
 
             return redirect()
                 ->route('procurement.comparisons.index', ['procurement' => $procurement->id])
@@ -245,7 +245,7 @@ class VendorComparisonController extends Controller
                 'decision'       => $validated['decision'],
             ]);
 
-            return back()->withInput()->with('error', 'Gagal memproses keputusan Final PR: ' . $e->getMessage());
+            return back()->withInput()->with('error', 'Failed to process Final PR decision: ' . $e->getMessage());
         }
     }
 
@@ -287,7 +287,7 @@ class VendorComparisonController extends Controller
                 if ($sameBatch && $sameGroup && $sameName && $samePrice && empty($row['is_recommended'])) {
                     $row['is_recommended'] = true;
                     $row['group_key']      = 'manual_override_' . substr(md5($validated['product_name'] . uniqid()), 0, 8);
-                    $row['category_label'] = 'Diloloskan Manual: ' . $validated['product_name'];
+                    $row['category_label'] = 'Manually Approved: ' . $validated['product_name'];
                     $promotedItem = $row;
                     break;
                 }
@@ -296,7 +296,7 @@ class VendorComparisonController extends Controller
 
             if (!$promotedItem) {
                 DB::rollBack();
-                return back()->with('error', 'Item kandidat tidak ditemukan atau sudah diloloskan sebelumnya.');
+                return back()->with('error', 'Candidate item not found or has already been approved.');
             }
 
             $qty       = max((float) ($promotedItem['quantity'] ?? 1), 1.0);
@@ -555,7 +555,7 @@ class VendorComparisonController extends Controller
                         'department'             => $procurement->department->name ?? '-',
                         'cost_department'        => $procurement->department->name ?? '-',
                         'status'                 => 'pending',
-                        'notes'                  => 'Otomatis dibuat dari PR: ' . $finalData->final_number,
+                        'notes'                  => 'Automatically created from PR: ' . $finalData->final_number,
                     ]);
 
                     $caSourceItems = $this->resolveDisplayWinnerItems($procurement);
@@ -565,8 +565,7 @@ class VendorComparisonController extends Controller
                             'qty'              => $item->quantity ?? $item->qty ?? 1,
                             'unit'             => 'Pcs',
                             'price'            => $item->unit_price ?? $item->price ?? 0,
-                            'purpose'          => 'Pembelian dari vendor ' . $procurement->winnerVendor->vendor_name,
-                        ]);
+                       ]);
                     }
                 }
             }
@@ -581,8 +580,8 @@ class VendorComparisonController extends Controller
             return redirect()
                 ->route('procurement.comparisons.global')
                 ->with('success', $isDraft
-                    ? "Draft PR 2 tersimpan: {$finalData->final_number}. Admin dapat mengisi nomor resmi lewat tombol “Set No. Fix PR”."
-                    : "PR 2 tersimpan ({$finalData->final_number}) dan siap dicetak.")
+                    ? "Draft PR 2 saved: {$finalData->final_number}. Admin can enter the official number using the “Set No. Fix PR” button."
+                    : "PR 2 saved ({$finalData->final_number}) and ready to print.")
                 ->with('highlight_procurement_id', $procurement->id);
         } catch (Throwable $e) {
             DB::rollBack();
@@ -1122,8 +1121,8 @@ $extracted = $this->ai->extractVendors($uploadedFiles, $mode, null, !$isConsumab
             DB::commit();
 
             $message = $isConsumable
-                ? count($groupedVendors) . ' vendor/kanal berhasil diproses (mode total checkout akhir consumable).'
-                : count($groupedVendors) . ' vendor/kanal berhasil diproses (mode SAW rating, jumlah terjual & harga).';
+                ? count($groupedVendors) . ' vendors/channels processed successfully (final consumable checkout total mode).'
+                : count($groupedVendors) . ' vendors/channels processed successfully (SAW mode: rating, units sold & price).';
 
             return redirect()
                 ->route('procurement.comparisons.index', ['procurement' => $procurement->id])
