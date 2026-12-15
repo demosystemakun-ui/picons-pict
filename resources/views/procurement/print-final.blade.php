@@ -11,6 +11,13 @@
         margin: 7mm 9mm;
     }
 
+    /* Halaman lampiran screenshot: A4 PORTRAIT supaya gambar lebih besar & tulisan terbaca */
+    @page att-portrait {
+        size: A4 portrait;
+        margin: 7mm 9mm;
+    }
+    .attachment-section { page: att-portrait; }
+
     *, *::before, *::after {
         box-sizing: border-box;
         -webkit-print-color-adjust: exact !important;
@@ -118,6 +125,7 @@
         .no-print { display: none !important; }
 
         .page-wrapper { max-width: none; width: 100%; margin: 0; padding: 0; }
+        .sheet.attachment-section { max-width: none !important; min-height: 0 !important; margin-left: 0 !important; margin-right: 0 !important; }
 
         .sheet {
             padding: 0;
@@ -211,6 +219,7 @@
     .pc-summary-val { font-weight: bold; }
 
     /* ═══ LAMPIRAN BUKTI SCREENSHOT (1 gambar besar per slot, 2 slot per lembar) ═══ */
+    .sheet.attachment-section { max-width: 210mm; margin-left: auto; margin-right: auto; min-height: 297mm; }
     .att-header-table { width: 100%; border-collapse: collapse; border-bottom: 1.5px solid #111827; margin-bottom: 5px; }
     .att-header-table td { border: none; padding: 0 0 4px 0; vertical-align: top; }
     .att-doc-title { margin: 0 0 2px 0; font-size: 13px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.3px; color: #111827; }
@@ -226,7 +235,7 @@
         vertical-align: middle;
     }
     .att-slot {
-        height: 82mm;
+        height: 127mm;
         border: 1px solid #d1d5db;
         border-radius: 6px;
         padding: 2.5mm 4mm;
@@ -239,8 +248,8 @@
     .att-slot.is-winner-evidence { border: 1.5px solid #059669; background: #f0fdf4; }
     .att-caption { width: 100%; border-collapse: collapse; margin-bottom: 2mm; font-size: 10.5px; color: #374151; }
     .att-caption td { border: none; padding: 0; vertical-align: middle; }
-    .att-img-wrap { text-align: center; height: 66mm; display: flex; align-items: center; justify-content: center; }
-    .att-img-wrap img { max-width: 100%; max-height: 66mm; width: auto; height: auto; object-fit: contain; }
+    .att-img-wrap { text-align: center; height: 111mm; display: flex; align-items: center; justify-content: center; }
+    .att-img-wrap img { width: 100%; height: 100%; object-fit: contain; }
 
     /* ═══ LAMPIRAN INVENTORY STOCK, DAILY INVENTORY & SUMMARY ═══ */
     .csum-title { text-align: center; font-size: 13px; font-weight: bold; letter-spacing: 0.4px; text-transform: uppercase; margin: 0 0 8px 0; }
@@ -311,7 +320,7 @@
 <div class="toolbar no-print">
     <div class="toolbar-info">
         <strong>Procurement Request Form (Final)</strong> — {{ $p['no'] ?? '-' }}
-        <span style="margin-left:8px; background:#0284c7; color:#fff; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">A4 LANDSCAPE</span>
+        <span style="margin-left:8px; background:#0284c7; color:#fff; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">A4 LANDSCAPE &bull; LAMPIRAN PORTRAIT</span>
         @if(!empty($isDraft1))
             <span style="margin-left:6px; background:#f59e0b; color:#111827; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">PR 1 DRAFT</span>
         @endif
