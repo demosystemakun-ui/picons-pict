@@ -10,62 +10,96 @@ class Department extends Model
     use HasFactory;
 
     protected $fillable = [
-        'code', 
-        'name', 
-        'cost_center', 
-        'is_active'
+        'parent_id',
+        'code',
+        'name',
+        'cost_center',
+        'report_group',
+        'type',
+        'is_admin_only',
+        'is_active',
     ];
 
     protected function casts(): array
     {
-        return ['is_active' => 'boolean'];
+        return [
+            'is_active'     => 'boolean',
+            'is_admin_only' => 'boolean',
+        ];
     }
 
     /* ═══════════════════════════════════════════════════════════════
-       RELATIONS
+       HIERARCHY RELATIONS
     ═══════════════════════════════════════════════════════════════ */
 
+    public function parent()
+    {
+        return $this->belongsTo(Department::class, 'parent_id');
+    }
+
+    public function children()
+    {
+        return $this->hasMany(Department::class, 'parent_id');
+    }
+
+    public function root()
+    {
+        return $this->parent_id ? $this->parent->root() : $this;
+    }
+
     /**
-     * Relasi ke User (Staf/PIC/Admin Departemen).
+     * ID induk Operations (untuk roll-up biaya/laporan).
      */
+    public function getOperationDepartmentId(): int
+    {
+        return $this->parent_id ?? $this->id;
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       EXISTING RELATIONS
+    ═══════════════════════════════════════════════════════════════ */
+
     public function users()
     {
         return $this->hasMany(User::class);
     }
 
-    /**
-     * Relasi ke Procurement Request (PR) yang dibuat oleh/untuk departemen ini.
-     */
     public function procurementRequests()
     {
         return $this->hasMany(ProcurementRequest::class);
     }
 
-    /**
-     * Relasi ke Inventory Stock milik departemen ini.
-     */
     public function inventoryStocks()
     {
         return $this->hasMany(InventoryStock::class);
     }
 
-    /**
-     * Relasi ke Item PR (jika tiap item PR mencatat department_id).
-     */
     public function procurementRequestItems()
     {
         return $this->hasMany(ProcurementRequestItem::class);
     }
 
     /* ═══════════════════════════════════════════════════════════════
-       SCOPES (Opsional)
+       SCOPES
     ═══════════════════════════════════════════════════════════════ */
 
-    /**
-     * Scope: Hanya ambil departemen yang aktif.
-     */
     public function scopeActive($query)
     {
         return $query->where('is_active', true);
+    }
+
+    public function scopeRoots($query)
+    {
+        return $query->whereNull('parent_id');
+    }
+
+    public function scopeExim($query)
+    {
+        return $query->where('report_group', 'EXIM');
+    }
+
+    public function scopeAdminOnly($query)
+    {
+        return $query->where('is_admin_only', true);
     }
 }
