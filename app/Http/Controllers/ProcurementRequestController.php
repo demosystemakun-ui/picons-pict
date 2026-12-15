@@ -52,6 +52,123 @@ class ProcurementRequestController extends Controller
         return $procurementRequest->items->contains(fn ($it) => !empty($it->consumable_request_item_id));
     }
 
+    private function isManualProcurementRequest(ProcurementRequest $procurementRequest): bool
+    {
+        if ($this->isFromConsumableRequest($procurementRequest)) {
+            return false;
+        }
+
+        $source = strtolower(trim((string) ($procurementRequest->source ?? '')));
+        $method = strtolower(trim((string) ($procurementRequest->procurement_method ?? '')));
+
+        if (in_array($source, ['manual', 'manual_pr', 'pr_manual'], true)) {
+            return true;
+        }
+
+        if (Schema::hasColumn($procurementRequest->getTable(), 'is_manual') && !empty($procurementRequest->is_manual)) {
+            return true;
+        }
+
+        return $source === '' || in_array($method, ['po', 'cash_advance', 'reimbursement'], true);
+    }
+
+    private function detectVendorBucket(?string $nameOrMarketplace): string
+    {
+        $hay = strtolower(trim((string) $nameOrMarketplace));
+        if ($hay === '') {
+            return 'other';
+        }
+        if (str_contains($hay, 'shopee')) {
+            return 'shopee';
+        }
+        if (str_contains($hay, 'monotaro')) {
+            return 'monotaro';
+        }
+        return 'other';
+    }
+
+    private function resolveFinalComparisonRecord(ProcurementRequest $procurementRequest): ?ProcurementComparison
+    {
+        $procurementRequest->loadMissing('finalComparison');
+        if ($procurementRequest->finalComparison) {
+            return $procurementRequest->finalComparison;
+        }
+
+        return ProcurementComparison::where('procurement_request_id', $procurementRequest->id)
+            ->orderByDesc('is_selected')
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    private function buildAttachmentsPayload(ProcurementRequest $procurementRequest): array
+    {
+        $procurementRequest->loadMissing(['vendors', 'attachments']);
+
+        $vendorBucketById = $procurementRequest->vendors
+            ->mapWithKeys(function ($v) {
+                $label = trim((string) (($v->company_name ?? '') ?: ($v->vendor_name ?? '') ?: ($v->marketplace ?? '')));
+                return [(int) $v->id => $this->detectVendorBucket($label . ' ' . ($v->marketplace ?? ''))];
+            })
+            ->all();
+
+        $attTable          = method_exists($procurementRequest, 'attachments')
+            ? $procurementRequest->attachments()->getRelated()->getTable()
+            : 'procurement_attachments';
+        $hasTable          = Schema::hasTable($attTable);
+        $hasScanSource     = $hasTable && Schema::hasColumn($attTable, 'scan_source');
+        $hasVendorType     = $hasTable && Schema::hasColumn($attTable, 'vendor_type');
+        $hasMarketplace    = $hasTable && Schema::hasColumn($attTable, 'marketplace');
+        $hasPublicUrl      = $hasTable && Schema::hasColumn($attTable, 'public_url');
+        $hasNotes          = $hasTable && Schema::hasColumn($attTable, 'notes');
+        $hasSortOrder      = $hasTable && Schema::hasColumn($attTable, 'sort_order');
+        $hasAttachmentType = $hasTable && Schema::hasColumn($attTable, 'attachment_type');
+        $hasCategory       = $hasTable && Schema::hasColumn($attTable, 'category');
+
+        return $procurementRequest->attachments->map(function ($att) use (
+            $vendorBucketById,
+            $hasScanSource,
+            $hasVendorType,
+            $hasMarketplace,
+            $hasPublicUrl,
+            $hasNotes,
+            $hasSortOrder,
+            $hasAttachmentType,
+            $hasCategory
+        ) {
+            $vendorId = $att->procurement_vendor_id ?? $att->vendor_id ?? null;
+
+            $explicitBucket = null;
+            if ($hasScanSource && !empty($att->scan_source)) {
+                $explicitBucket = $att->scan_source;
+            } elseif ($hasVendorType && !empty($att->vendor_type)) {
+                $explicitBucket = $att->vendor_type;
+            } elseif ($hasMarketplace && !empty($att->marketplace)) {
+                $explicitBucket = $att->marketplace;
+            }
+
+            $notesVal = $hasNotes ? ($att->notes ?? null) : null;
+            $bucket   = $explicitBucket
+                ?? ($vendorId && isset($vendorBucketById[(int) $vendorId]) ? $vendorBucketById[(int) $vendorId] : null)
+                ?? $this->detectVendorBucket(($att->original_name ?? '') . ' ' . ($notesVal ?? ''));
+
+            return [
+                'id'                    => $att->id,
+                'procurement_vendor_id' => $vendorId,
+                'attachment_type'       => ($hasAttachmentType ? ($att->attachment_type ?? null) : null)
+                    ?? ($hasCategory ? ($att->category ?? null) : null)
+                    ?? 'invoice',
+                'scan_source'           => $this->detectVendorBucket((string) $bucket),
+                'marketplace'           => $hasMarketplace ? ($att->marketplace ?? null) : null,
+                'original_name'         => $att->original_name ?? basename((string) ($att->file_path ?? '')),
+                'file_path'             => $att->file_path ?? null,
+                'public_url'            => $hasPublicUrl ? ($att->public_url ?? null) : null,
+                'notes'                 => $notesVal,
+                'created_at'            => $att->created_at,
+                'sort_order'            => $hasSortOrder ? ($att->sort_order ?? 0) : 0,
+            ];
+        })->values()->all();
+    }
+
     private function buildConsumableSummaryHistory(ProcurementRequest $currentPr): array
     {
         if (!$this->isFromConsumableRequest($currentPr)) {
@@ -309,6 +426,158 @@ class ProcurementRequestController extends Controller
         ];
     }
 
+    private function buildFinalPrViewData(ProcurementRequest $procurementRequest): array
+    {
+        $procurementRequest->loadMissing(['items', 'vendors.items', 'winnerVendor', 'finalComparison', 'attachments']);
+
+        $final        = $this->resolveFinalComparisonRecord($procurementRequest);
+        $isConsumable = $this->isFromConsumableRequest($procurementRequest);
+        $isManualPr   = $this->isManualProcurementRequest($procurementRequest);
+
+        $vendors = $procurementRequest->vendors->map(function ($v) {
+            $companyName = trim((string) ($v->company_name ?? ''));
+            $vendorName  = trim((string) ($v->vendor_name ?? ''));
+            $marketplace = trim((string) ($v->marketplace ?? ''));
+            $isShopee    = $this->detectVendorBucket($companyName . ' ' . $vendorName . ' ' . $marketplace) === 'shopee';
+
+            $rawPpn = (float) ($v->tax_ppn ?? 0);
+            $ppn    = $isShopee ? 0.0 : $rawPpn;
+
+            return [
+                'id'               => $v->id,
+                'company_name'     => $companyName,
+                'vendor_name'      => $vendorName,
+                'marketplace'      => $marketplace,
+                'subtotal'         => (float) ($v->subtotal ?? 0),
+                'total_before_tax' => (float) ($v->total_before_tax ?? 0),
+                'shipping_cost'    => (float) ($v->shipping_cost ?? 0),
+                'admin_fee'        => (float) ($v->admin_fee ?? 0),
+                'discount_voucher' => (float) ($v->discount_voucher ?? 0),
+                'tax_ppn'          => $ppn,
+                'total_price'      => (float) ($v->total_price ?? 0),
+                'is_selected'      => (bool) ($v->is_selected ?? false),
+                'items'            => collect($v->items ?? [])->map(fn ($vi) => [
+                    'procurement_request_item_id' => $vi->procurement_request_item_id ?? null,
+                    'item_name'                     => $vi->item_name ?? '-',
+                    'quantity'                      => $vi->quantity ?? 0,
+                    'unit'                          => $vi->unit ?? '',
+                    'subtotal'                      => $vi->subtotal ?? $vi->total_price ?? $vi->price ?? null,
+                ])->values()->all(),
+            ];
+        })->values()->all();
+
+        $winnerModel = $procurementRequest->winnerVendor
+            ?? $procurementRequest->vendors->firstWhere('is_selected', true);
+
+        $winner = null;
+        if ($winnerModel) {
+            $wComp   = trim((string) ($winnerModel->company_name ?? ''));
+            $wVend   = trim((string) ($winnerModel->vendor_name ?? ''));
+            $wMkt    = trim((string) ($winnerModel->marketplace ?? ''));
+            $wShopee = $this->detectVendorBucket($wComp . ' ' . $wVend . ' ' . $wMkt) === 'shopee';
+
+            $winner = [
+                'id'           => $winnerModel->id,
+                'company_name' => $wComp,
+                'vendor_name'  => $wVend,
+                'marketplace'  => $wMkt,
+                'tax_ppn'      => $wShopee ? 0.0 : (float) ($winnerModel->tax_ppn ?? 0),
+                'total_price'  => (float) ($winnerModel->total_price ?? 0),
+            ];
+        }
+
+        $pr1 = [
+            'no'                => $procurementRequest->no,
+            'date'              => optional($procurementRequest->date)->format('d/m/Y') ?? (string) $procurementRequest->date,
+            'request_by'        => $procurementRequest->request_by,
+            'division'          => $procurementRequest->division,
+            'prepared_by'       => $procurementRequest->prepared_by,
+            'description'       => $procurementRequest->description,
+            'budget_type'       => $procurementRequest->budget_type,
+            'procurement_method'=> $procurementRequest->procurement_method,
+            'background'        => $procurementRequest->background,
+            'purpose'           => $procurementRequest->purpose,
+            'required_spec'     => $procurementRequest->required_spec,
+            'vendor_suggestion' => $procurementRequest->vendor_suggestion,
+            'target_purchase'   => $procurementRequest->target_purchase,
+            'is_new_order'      => (bool) $procurementRequest->is_new_order,
+            'is_repeat_order'   => (bool) $procurementRequest->is_repeat_order,
+            'is_goods'          => (bool) $procurementRequest->is_goods,
+            'is_services'       => (bool) $procurementRequest->is_services,
+            'custom_signatures' => $this->decodeSignaturesField($procurementRequest->custom_signatures ?? null),
+            'is_ops_approved'   => (bool) ($procurementRequest->is_ops_approved ?? false),
+            'is_fem_approved'   => (bool) ($procurementRequest->is_fem_approved ?? false),
+            'is_coo_approved'   => (bool) ($procurementRequest->is_coo_approved ?? false),
+            'items'             => $procurementRequest->items->map(fn ($it) => [
+                'id'        => $it->id,
+                'item_name' => $it->item_name,
+                'brand'     => $it->brand,
+                'type'      => $it->type,
+                'model'     => $it->model,
+                'capacity'  => $it->capacity,
+                'specs'     => $it->specs,
+                'quantity'  => $it->quantity,
+                'unit'      => $it->unit,
+            ])->values()->all(),
+        ];
+
+        $customSigs = $final
+            ? $this->decodeSignaturesField($final->custom_signatures ?? $final->custom_signatures_json ?? null)
+            : $this->decodeSignaturesField($procurementRequest->custom_signatures ?? null);
+
+        $procurement = [
+            'id'                     => $procurementRequest->id,
+            'no'                     => $final?->final_number ?: $this->makeDraftNumber('PR2', $procurementRequest->id),
+            'pr_awal_no'             => $procurementRequest->no,
+            'date'                   => optional($final?->request_date ?? $procurementRequest->date)->format('d/m/Y') ?? '',
+            'request_by'             => $final?->request_by ?: $procurementRequest->request_by,
+            'division'               => $final?->division ?: $procurementRequest->division,
+            'department_id'          => $procurementRequest->department_id,
+            'prepared_by'            => $final?->prepared_by ?: $procurementRequest->prepared_by,
+            'description'            => $final?->final_description ?: $procurementRequest->description,
+            'budget_type'            => $final?->budget_type ?: $procurementRequest->budget_type,
+            'reason_choose_vendor'   => $final?->reason_choose_vendor ?? $procurementRequest->reason_choose_vendor ?? '',
+            'source'                 => $procurementRequest->source,
+            'is_consumable'          => $isConsumable,
+            'is_manual'              => $isManualPr,
+            'input_mode'             => $isManualPr ? 'manual' : ($isConsumable ? 'consumable' : 'standard'),
+            'custom_signatures'      => $customSigs,
+            'is_final_ops_approved'  => (bool) ($procurementRequest->is_final_ops_approved ?? false),
+            'is_final_fem_approved'  => (bool) ($procurementRequest->is_final_fem_approved ?? false),
+            'is_final_hrga_approved' => (bool) ($procurementRequest->is_final_hrga_approved ?? false),
+            'is_final_coo_approved'  => (bool) ($procurementRequest->is_final_coo_approved ?? false),
+            'is_accounting_approved' => (bool) ($procurementRequest->is_accounting_approved ?? false),
+            'is_cfo_approved'        => (bool) ($procurementRequest->is_cfo_approved ?? false),
+            'is_ceo_approved'        => (bool) ($procurementRequest->is_ceo_approved ?? false),
+            'vendors'                => $vendors,
+            'winner'                 => $winner,
+            'attachments'            => $this->buildAttachmentsPayload($procurementRequest),
+            'consumable_summary'     => $this->buildConsumableSummaryHistory($procurementRequest),
+            'items'                  => $procurementRequest->items->map(fn ($it) => [
+                'id'                 => $it->id,
+                'item_name'          => $it->item_name,
+                'quantity'           => $it->quantity,
+                'unit'               => $it->unit,
+                'consumable_item_id' => $it->consumable_request_item_id ?? null,
+            ])->values()->all(),
+            'pr1'                    => $pr1,
+        ];
+
+        $isDraft1 = $this->isDraftNumber($procurementRequest->no);
+        $isDraft2 = !$final || $this->isDraftNumber($final->final_number);
+
+        return compact('procurement', 'pr1', 'isDraft1', 'isDraft2');
+    }
+
+    public function printFinal(ProcurementRequest $procurementRequest)
+    {
+        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
+            abort(403, 'You do not have access to print this Final PR.');
+        }
+
+        return view('procurement.print-final', $this->buildFinalPrViewData($procurementRequest));
+    }
+
     public function index(Request $request)
     {
         $user  = auth()->user();
@@ -356,8 +625,9 @@ class ProcurementRequestController extends Controller
             'review_notes' => 'nullable|string|max:1000',
         ]);
 
-        $user = auth()->user();
+        $user        = auth()->user();
         $roleOrStage = strtolower(trim((string) ($validated['role'] ?? $validated['stage'] ?? '')));
+        $prTable     = $procurementRequest->getTable();
 
         DB::beginTransaction();
         try {
@@ -374,7 +644,7 @@ class ProcurementRequestController extends Controller
                 ];
 
                 foreach ($flagMap as $keyword => $column) {
-                    if (str_contains($roleOrStage, $keyword) && Schema::hasColumn('procurement_requests', $column)) {
+                    if (str_contains($roleOrStage, $keyword) && Schema::hasColumn($prTable, $column)) {
                         $updates[$column] = true;
                         break;
                     }
@@ -389,7 +659,7 @@ class ProcurementRequestController extends Controller
                 ];
 
                 foreach ($roleFlagMap as $roleName => $column) {
-                    if ($user->hasRole($roleName) && Schema::hasColumn('procurement_requests', $column)) {
+                    if ($user->hasRole($roleName) && Schema::hasColumn($prTable, $column)) {
                         $updates[$column] = true;
                         break;
                     }
@@ -397,7 +667,7 @@ class ProcurementRequestController extends Controller
             }
 
             $notes = $validated['notes'] ?? $validated['review_notes'] ?? null;
-            if ($notes !== null && Schema::hasColumn('procurement_requests', 'review_notes')) {
+            if ($notes !== null && Schema::hasColumn($prTable, 'review_notes')) {
                 $updates['review_notes'] = $notes;
             }
 
@@ -418,7 +688,9 @@ class ProcurementRequestController extends Controller
 
             DB::commit();
 
-            $this->sendWhatsAppNotification($procurementRequest, 'approved');
+            if (method_exists($this, 'sendWhatsAppNotification')) {
+                $this->sendWhatsAppNotification($procurementRequest, 'approved');
+            }
 
             if ($request->expectsJson()) {
                 return response()->json([
@@ -454,49 +726,47 @@ class ProcurementRequestController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'create_mode' => 'nullable|in:single,bundle',
-            'date' => 'required|date',
-            'department_id' => 'required|exists:departments,id',
-            'requester_user_id' => 'nullable|exists:users,id',
-            'request_by' => 'required_without:requester_user_id|nullable|string|max:255',
-            'prepared_by' => 'required|string|max:255',
-            'description' => 'required|string|max:255',
-            'procurement_method' => 'required|in:po,cash_advance,reimbursement',
-            'order_type' => 'nullable|string|in:new_order,repeat_order,goods,services',
-            'budget_type' => 'nullable|in:Budgeted,Non Budgeted',
-            'background' => 'nullable|string',
-            'purpose' => 'nullable|string',
-            'required_spec' => 'nullable|string',
-            'vendor_suggestion' => 'nullable|string',
-            'target_purchase' => 'nullable|string',
-
-            'signatures' => 'nullable|array',
-            'signatures.*.role' => 'nullable|string|max:100',
-            'signatures.*.name' => 'nullable|string|max:255',
-            'signatures.*.enabled' => 'nullable|boolean',
-            'custom_signatures' => 'nullable|array',
-            'custom_signatures.*.role' => 'nullable|string|max:100',
-            'custom_signatures.*.name' => 'nullable|string|max:255',
-            'custom_signatures_json' => 'nullable|string',
-            'pic_name' => 'nullable|string|max:255',
-            'ops_manager_name' => 'nullable|string|max:255',
-            'fem_manager_name' => 'nullable|string|max:255',
-            'coo_name' => 'nullable|string|max:255',
-
-            'items' => 'nullable|array',
-            'items.*.item_name' => 'required_with:items|string|max:255',
-            'items.*.brand' => 'nullable|string|max:255',
-            'items.*.type' => 'nullable|string|max:255',
-            'items.*.model' => 'nullable|string|max:255',
-            'items.*.capacity' => 'nullable|string|max:255',
-            'items.*.specs' => 'nullable|string',
-            'items.*.item_requirement_note' => 'nullable|string',
-            'items.*.quantity' => 'required_with:items|numeric|min:0.01',
-            'items.*.unit' => 'nullable|string|max:50',
+            'create_mode'                      => 'nullable|in:single,bundle',
+            'date'                             => 'required|date',
+            'department_id'                    => 'required|exists:departments,id',
+            'requester_user_id'                => 'nullable|exists:users,id',
+            'request_by'                       => 'required_without:requester_user_id|nullable|string|max:255',
+            'prepared_by'                      => 'required|string|max:255',
+            'description'                      => 'required|string|max:255',
+            'procurement_method'               => 'required|in:po,cash_advance,reimbursement',
+            'order_type'                       => 'nullable|string|in:new_order,repeat_order,goods,services',
+            'budget_type'                      => 'nullable|in:Budgeted,Non Budgeted',
+            'background'                       => 'nullable|string',
+            'purpose'                          => 'nullable|string',
+            'required_spec'                    => 'nullable|string',
+            'vendor_suggestion'                => 'nullable|string',
+            'target_purchase'                  => 'nullable|string',
+            'signatures'                       => 'nullable|array',
+            'signatures.*.role'                => 'nullable|string|max:100',
+            'signatures.*.name'                => 'nullable|string|max:255',
+            'signatures.*.enabled'             => 'nullable|boolean',
+            'custom_signatures'                => 'nullable|array',
+            'custom_signatures.*.role'         => 'nullable|string|max:100',
+            'custom_signatures.*.name'         => 'nullable|string|max:255',
+            'custom_signatures_json'           => 'nullable|string',
+            'pic_name'                         => 'nullable|string|max:255',
+            'ops_manager_name'                 => 'nullable|string|max:255',
+            'fem_manager_name'                 => 'nullable|string|max:255',
+            'coo_name'                         => 'nullable|string|max:255',
+            'items'                            => 'nullable|array',
+            'items.*.item_name'                => 'required_with:items|string|max:255',
+            'items.*.brand'                    => 'nullable|string|max:255',
+            'items.*.type'                     => 'nullable|string|max:255',
+            'items.*.model'                    => 'nullable|string|max:255',
+            'items.*.capacity'                 => 'nullable|string|max:255',
+            'items.*.specs'                    => 'nullable|string',
+            'items.*.item_requirement_note'    => 'nullable|string',
+            'items.*.quantity'                 => 'required_with:items|numeric|min:0.01',
+            'items.*.unit'                     => 'nullable|string|max:50',
             'items.*.consumable_request_item_id' => 'nullable|integer',
-            'items.*.department_id' => 'nullable|integer',
-            'consumable_request_ids' => 'nullable|array',
-            'consumable_request_ids.*' => 'exists:consumable_requests,id',
+            'items.*.department_id'            => 'nullable|integer',
+            'consumable_request_ids'           => 'nullable|array',
+            'consumable_request_ids.*'         => 'exists:consumable_requests,id',
         ]);
 
         $isBundle = ($request->input('create_mode') === 'bundle') || $request->boolean('with_final_pr');
@@ -507,6 +777,7 @@ class ProcurementRequestController extends Controller
             $department       = Department::findOrFail($validated['department_id']);
             $requester        = $this->resolveRequester($request);
             $customSignatures = $this->normalizeCustomSignatures($request);
+            $hasConsumableIds = $request->filled('consumable_request_ids');
 
             $validated['user_id']         = $requester['user_id'];
             $validated['request_by']      = $requester['request_by'];
@@ -516,11 +787,15 @@ class ProcurementRequestController extends Controller
             $validated['is_goods']        = ($orderType === 'goods');
             $validated['is_services']     = ($orderType === 'services');
             $validated['status']          = 'pending';
-            $validated['source']          = $request->has('consumable_request_ids') ? 'consumable' : 'manual';
+            $validated['source']          = $hasConsumableIds ? 'consumable' : 'manual';
             $validated['no']              = 'DRAFT-PR1-' . now()->format('Ymd') . '-TMP';
 
-            if (Schema::hasColumn('procurement_requests', 'custom_signatures')) {
+            $prTable = (new ProcurementRequest())->getTable();
+            if (Schema::hasColumn($prTable, 'custom_signatures')) {
                 $validated['custom_signatures'] = $customSignatures;
+            }
+            if (Schema::hasColumn($prTable, 'is_manual')) {
+                $validated['is_manual'] = !$hasConsumableIds;
             }
 
             $itemsData = $validated['items'] ?? [];
@@ -533,9 +808,9 @@ class ProcurementRequestController extends Controller
                 ];
             }
 
-            $validated['item_name'] = count($itemsData) > 1 ? '(Multiple Items - View Details)' : ($itemsData[0]['item_name'] ?? '-');
+            $validated['item_name']             = count($itemsData) > 1 ? '(Multiple Items - View Details)' : ($itemsData[0]['item_name'] ?? '-');
             $validated['item_requirement_note'] = count($itemsData) > 1 ? '(Multiple Items - View Details)' : ($itemsData[0]['item_requirement_note'] ?? null);
-            $validated['quantity'] = collect($itemsData)->sum('quantity');
+            $validated['quantity']              = collect($itemsData)->sum('quantity');
 
             unset(
                 $validated['create_mode'],
@@ -566,7 +841,7 @@ class ProcurementRequestController extends Controller
                 ]);
             }
 
-            if ($request->has('consumable_request_ids')) {
+            if ($hasConsumableIds) {
                 ConsumableRequest::whereIn('id', $request->consumable_request_ids)
                     ->update(['status' => 'converted', 'pr_generated_at' => now()]);
             }
@@ -587,9 +862,10 @@ class ProcurementRequestController extends Controller
                     'is_selected'            => 1,
                 ];
 
-                if (Schema::hasColumn('procurement_comparisons', 'custom_signatures')) {
+                $compTable = (new ProcurementComparison())->getTable();
+                if (Schema::hasColumn($compTable, 'custom_signatures')) {
                     $finalData['custom_signatures'] = $customSignatures;
-                } elseif (Schema::hasColumn('procurement_comparisons', 'custom_signatures_json')) {
+                } elseif (Schema::hasColumn($compTable, 'custom_signatures_json')) {
                     $finalData['custom_signatures_json'] = json_encode($customSignatures);
                 }
 
@@ -619,7 +895,9 @@ class ProcurementRequestController extends Controller
                 }
             }
 
-            $this->notifyAdminsNewPr($procurementRequest);
+            if (method_exists($this, 'notifyAdminsNewPr')) {
+                $this->notifyAdminsNewPr($procurementRequest);
+            }
             DB::commit();
 
             if ($isBundle) {
@@ -660,9 +938,9 @@ class ProcurementRequestController extends Controller
             }
 
             $romawiMap = [1 => 'I', 2 => 'II', 3 => 'III', 4 => 'IV', 5 => 'V', 6 => 'VI', 7 => 'VII', 8 => 'VIII', 9 => 'IX', 10 => 'X', 11 => 'XI', 12 => 'XII'];
-            $romawi = $romawiMap[(int) date('n')] ?? '';
-            $year = date('Y');
-            $suffix = $divisionCode . '-' . $romawi . '-' . $year;
+            $romawi    = $romawiMap[(int) date('n')] ?? '';
+            $year      = date('Y');
+            $suffix    = $divisionCode . '-' . $romawi . '-' . $year;
         }
 
         $fullNumber = $prefix . '/PR/' . $suffix;
@@ -672,7 +950,7 @@ class ProcurementRequestController extends Controller
                 'required',
                 'string',
                 function ($attribute, $value, $fail) use ($fullNumber, $procurementRequest) {
-                    $existsInNo = ProcurementRequest::where('no', $fullNumber)->where('id', '!=', $procurementRequest->id)->exists();
+                    $existsInNo    = ProcurementRequest::where('no', $fullNumber)->where('id', '!=', $procurementRequest->id)->exists();
                     $existsInFinal = ProcurementComparison::where('final_number', $fullNumber)->exists();
                     if ($existsInNo || $existsInFinal) {
                         $fail('Nomor PR ini sudah digunakan.');
@@ -717,858 +995,99 @@ class ProcurementRequestController extends Controller
             abort(403, 'You do not have access to update this PR.');
         }
 
-        $user    = auth()->user();
-        $isAdmin = $user->hasAnyRole(['Super Admin', 'Admin']);
-
-        $rules = [
-            'date' => 'required|date',
-            'department_id' => 'required|exists:departments,id',
-            'requester_user_id' => 'nullable|exists:users,id',
-            'request_by' => 'required_without:requester_user_id|nullable|string|max:255',
-            'prepared_by' => 'required|string|max:255',
-            'description' => 'required|string|max:255',
+        $validated = $request->validate([
+            'date'               => 'required|date',
+            'department_id'      => 'required|exists:departments,id',
+            'requester_user_id'  => 'nullable|exists:users,id',
+            'request_by'         => 'nullable|string|max:255',
+            'prepared_by'        => 'required|string|max:255',
+            'description'        => 'required|string|max:255',
             'procurement_method' => 'required|in:po,cash_advance,reimbursement',
-            'order_type' => 'nullable|string|in:new_order,repeat_order,goods,services',
-            'background' => 'nullable|string',
-            'purpose' => 'nullable|string',
-            'required_spec' => 'nullable|string',
-            'vendor_suggestion' => 'nullable|string',
-            'target_purchase' => 'nullable|string',
-
-            'signatures' => 'nullable|array',
-            'signatures.*.role' => 'nullable|string|max:100',
-            'signatures.*.name' => 'nullable|string|max:255',
-            'signatures.*.enabled' => 'nullable|boolean',
-            'custom_signatures' => 'nullable|array',
-            'custom_signatures.*.role' => 'nullable|string|max:100',
-            'custom_signatures.*.name' => 'nullable|string|max:255',
-            'custom_signatures_json' => 'nullable|string',
-            'pic_name' => 'nullable|string|max:255',
-            'ops_manager_name' => 'nullable|string|max:255',
-            'fem_manager_name' => 'nullable|string|max:255',
-            'coo_name' => 'nullable|string|max:255',
-
-            'items' => 'required|array|min:1',
-            'items.*.item_name' => 'required|string|max:255',
-            'items.*.brand' => 'nullable|string|max:255',
-            'items.*.type' => 'nullable|string|max:255',
-            'items.*.model' => 'nullable|string|max:255',
-            'items.*.capacity' => 'nullable|string|max:255',
-            'items.*.specs' => 'nullable|string',
-            'items.*.item_requirement_note' => 'nullable|string',
-            'items.*.quantity' => 'required|numeric|min:0.01',
-            'items.*.unit' => 'nullable|string|max:50',
-            'items.*.consumable_request_item_id' => 'nullable|integer',
-            'items.*.department_id' => 'nullable|integer',
-            'items.*.picture' => 'nullable|image|max:2048',
-            'items.*.existing_picture' => 'nullable|string',
-        ];
-
-        if ($isAdmin) {
-            $rules['no'] = [
-                'required',
-                'string',
-                'max:255',
-                function ($attribute, $value, $fail) use ($procurementRequest) {
-                    $cleanValue = trim((string) $value);
-                    $existsInNo = ProcurementRequest::where('no', $cleanValue)
-                        ->where('id', '!=', $procurementRequest->id)
-                        ->exists();
-                    $existsInFinal = ProcurementComparison::where('final_number', $cleanValue)->exists();
-                    if ($existsInNo || $existsInFinal) {
-                        $fail('Nomor PR ini sudah digunakan.');
-                    }
-                },
-            ];
-        }
-
-        $validated = $request->validate($rules);
+            'order_type'         => 'nullable|string|in:new_order,repeat_order,goods,services',
+            'budget_type'        => 'nullable|in:Budgeted,Non Budgeted',
+            'background'         => 'nullable|string',
+            'purpose'            => 'nullable|string',
+            'required_spec'      => 'nullable|string',
+            'vendor_suggestion'  => 'nullable|string',
+            'target_purchase'    => 'nullable|string',
+            'items'              => 'nullable|array',
+            'items.*.item_name'  => 'required_with:items|string|max:255',
+            'items.*.quantity'   => 'required_with:items|numeric|min:0.01',
+            'items.*.unit'       => 'nullable|string|max:50',
+        ]);
 
         DB::beginTransaction();
         try {
-            if ($procurementRequest->status === 'revision') {
-                $validated['status'] = 'pending';
-                $validated['review_notes'] = null;
-            }
-
-            $orderType  = $request->input('order_type');
             $department = Department::findOrFail($validated['department_id']);
-            $requester  = $this->resolveRequester($request, $procurementRequest->user_id, $procurementRequest->request_by);
-
-            $validated['user_id']         = $requester['user_id'];
-            $validated['request_by']      = $requester['request_by'];
-            $validated['division']        = $department->name;
-            $validated['is_new_order']    = ($orderType === 'new_order');
-            $validated['is_repeat_order'] = ($orderType === 'repeat_order');
-            $validated['is_goods']        = ($orderType === 'goods');
-            $validated['is_services']     = ($orderType === 'services');
-
-            if (Schema::hasColumn('procurement_requests', 'custom_signatures')) {
-                $validated['custom_signatures'] = $this->normalizeCustomSignatures($request);
-            }
-
-            if ($isAdmin && isset($validated['no'])) {
-                $newNo = trim((string) $validated['no']);
-                $validated['no'] = $newNo;
-                if ($procurementRequest->status === 'approved' && !$this->isDraftNumber($newNo)) {
-                    $validated['status'] = 'ready_to_print';
-                }
-            } else {
-                unset($validated['no']);
-            }
-
-            $items = $validated['items'];
-            unset(
-                $validated['requester_user_id'],
-                $validated['order_type'],
-                $validated['items'],
-                $validated['signatures'],
-                $validated['custom_signatures_json']
+            $requester  = $this->resolveRequester(
+                $request,
+                $procurementRequest->user_id ? (int) $procurementRequest->user_id : null,
+                $procurementRequest->request_by
             );
 
-            $validated['item_name'] = count($items) > 1 ? '(Multiple Items - See Attachment Details)' : $items[0]['item_name'];
-            $validated['item_requirement_note'] = count($items) > 1 ? '(Multiple Items - See Attachment Details)' : ($items[0]['item_requirement_note'] ?? null);
-            $validated['quantity'] = collect($items)->sum('quantity');
+            $orderType  = $request->input('order_type');
+            $updateData = [
+                'user_id'            => $requester['user_id'],
+                'request_by'         => $requester['request_by'],
+                'department_id'      => $department->id,
+                'division'           => $department->name,
+                'date'               => $validated['date'],
+                'prepared_by'        => $validated['prepared_by'],
+                'description'        => $validated['description'],
+                'procurement_method' => $validated['procurement_method'],
+                'budget_type'        => $validated['budget_type'] ?? $procurementRequest->budget_type,
+                'background'         => $validated['background'] ?? null,
+                'purpose'            => $validated['purpose'] ?? null,
+                'required_spec'      => $validated['required_spec'] ?? null,
+                'vendor_suggestion'  => $validated['vendor_suggestion'] ?? null,
+                'target_purchase'    => $validated['target_purchase'] ?? null,
+                'is_new_order'       => $orderType === 'new_order',
+                'is_repeat_order'    => $orderType === 'repeat_order',
+                'is_goods'           => $orderType === 'goods',
+                'is_services'        => $orderType === 'services',
+            ];
 
-            $procurementRequest->update($validated);
-
-            foreach ($procurementRequest->items as $oldItem) {
-                if ($oldItem->picture && Storage::disk('r2')->exists($oldItem->picture)) {
-                    Storage::disk('r2')->delete($oldItem->picture);
+            if (Schema::hasColumn($procurementRequest->getTable(), 'custom_signatures')) {
+                $sigs = $this->normalizeCustomSignatures($request);
+                if (!empty($sigs)) {
+                    $updateData['custom_signatures'] = $sigs;
                 }
             }
-            $procurementRequest->items()->delete();
 
-            foreach ($request->items as $index => $itemData) {
-                $picturePath = $itemData['existing_picture'] ?? null;
-                if ($request->hasFile("items.{$index}.picture")) {
-                    if ($picturePath && Storage::disk('r2')->exists($picturePath)) {
-                        Storage::disk('r2')->delete($picturePath);
-                    }
-                    $pic = $request->file("items.{$index}.picture");
-                    $picName = time() . '_' . $index . '_' . preg_replace('/\s+/', '_', $pic->getClientOriginalName());
-                    $picturePath = $pic->storeAs('attachments/procurement-items', $picName, 'r2');
+            if ($procurementRequest->status === 'revision') {
+                $updateData['status'] = 'pending';
+            }
+
+            $procurementRequest->update($updateData);
+
+            if (is_array($validated['items'] ?? null)) {
+                $procurementRequest->items()->delete();
+                foreach ($validated['items'] as $item) {
+                    $procurementRequest->items()->create([
+                        'item_name'                  => $item['item_name'],
+                        'brand'                      => $item['brand'] ?? null,
+                        'type'                       => $item['type'] ?? null,
+                        'model'                      => $item['model'] ?? null,
+                        'capacity'                   => $item['capacity'] ?? null,
+                        'specs'                      => $item['specs'] ?? null,
+                        'item_requirement_note'      => $item['item_requirement_note'] ?? null,
+                        'quantity'                   => $item['quantity'],
+                        'unit'                       => $item['unit'] ?? 'Pcs',
+                        'consumable_request_item_id' => $item['consumable_request_item_id'] ?? null,
+                        'department_id'              => $item['department_id'] ?? null,
+                        'picture'                    => $item['existing_picture'] ?? null,
+                    ]);
                 }
-
-                $procurementRequest->items()->create([
-                    'item_name'                  => $itemData['item_name'],
-                    'brand'                      => $itemData['brand'] ?? null,
-                    'type'                       => $itemData['type'] ?? null,
-                    'model'                      => $itemData['model'] ?? null,
-                    'capacity'                   => $itemData['capacity'] ?? null,
-                    'specs'                      => $itemData['specs'] ?? null,
-                    'item_requirement_note'      => $itemData['item_requirement_note'] ?? null,
-                    'quantity'                   => $itemData['quantity'],
-                    'unit'                       => $itemData['unit'] ?? 'Pcs',
-                    'consumable_request_item_id' => $itemData['consumable_request_item_id'] ?? null,
-                    'department_id'              => $itemData['department_id'] ?? null,
-                    'picture'                    => $picturePath,
-                ]);
             }
 
             DB::commit();
-            return redirect()->route('procurement.show', $procurementRequest)->with('success', 'Procurement Request updated successfully.');
+            return redirect()
+                ->route('procurement.show', $procurementRequest)
+                ->with('success', 'Procurement Request berhasil diperbarui.');
         } catch (Throwable $e) {
             DB::rollBack();
-            return back()->withInput()->with('error', 'Failed to update PR: ' . $e->getMessage());
+            Log::error('Update PR Error #' . $procurementRequest->id . ': ' . $e->getMessage());
+            return back()->withInput()->with('error', 'Gagal memperbarui PR: ' . $e->getMessage());
         }
-    }
-
-    public function destroy(ProcurementRequest $procurementRequest)
-    {
-        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
-            abort(403, 'You do not have access to delete this PR.');
-        }
-
-        foreach ($procurementRequest->items as $item) {
-            if ($item->picture && Storage::disk('r2')->exists($item->picture)) {
-                Storage::disk('r2')->delete($item->picture);
-            }
-        }
-        $procurementRequest->items()->delete();
-        $procurementRequest->delete();
-        return redirect()->route('procurement.index')->with('success', 'Data deleted successfully.');
-    }
-
-    public function print(ProcurementRequest $procurementRequest)
-    {
-        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
-            abort(403, 'Unauthorized action.');
-        }
-
-        $procurement = $this->mapToPrintData($procurementRequest);
-        $isDraft = $this->isDraftNumber($procurementRequest->no);
-        return view('procurement.print', compact('procurement', 'isDraft'));
-    }
-
-    public function printBundle(ProcurementRequest $procurementRequest)
-    {
-        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
-            abort(403, 'Unauthorized action.');
-        }
-
-        $pr1 = $this->mapToPrintData($procurementRequest);
-        $finalRecord = $this->resolveFinalComparisonRecord($procurementRequest);
-        $finalData = $this->buildFinalPrViewData($procurementRequest);
-
-        $isDraft = $this->isDraftNumber($procurementRequest->no)
-            || ($finalRecord && $this->isDraftNumber($finalRecord->final_number));
-
-        return view('procurement.print-bundle', compact('procurementRequest', 'pr1', 'finalRecord', 'finalData', 'isDraft'));
-    }
-
-    private function resolveFinalComparisonRecord(ProcurementRequest $procurementRequest): ?ProcurementComparison
-    {
-        if ($procurementRequest->relationLoaded('finalComparison') && $procurementRequest->finalComparison) {
-            return $procurementRequest->finalComparison;
-        }
-
-        $direct = $procurementRequest->finalComparison()->first();
-        if ($direct) return $direct;
-
-        return ProcurementComparison::where('procurement_request_id', $procurementRequest->id)
-            ->orderByDesc('is_selected')
-            ->orderByDesc('id')
-            ->first();
-    }
-
-    private function resolveAttachmentPublicUrl(array $att): ?string
-    {
-        $path = $att['file_path'] ?? $att['path'] ?? $att['image_path'] ?? $att['url'] ?? null;
-        if (!$path) return null;
-        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) return $path;
-
-        $diskName = (string) ($att['disk'] ?? '') ?: 'r2';
-        try {
-            return Storage::disk($diskName)->url(ltrim($path, '/'));
-        } catch (Throwable $e) {
-            Log::warning("Gagal membuat URL lampiran (disk {$diskName}): " . $e->getMessage());
-            try {
-                return Storage::disk('r2')->url(ltrim($path, '/'));
-            } catch (Throwable $e2) {
-                return null;
-            }
-        }
-    }
-
-    private function resolveAttachmentDataUri(array $att): ?string
-    {
-        $path = $att['file_path'] ?? $att['path'] ?? $att['image_path'] ?? $att['url'] ?? null;
-        if (!$path) return null;
-
-        $diskName = (string) ($att['disk'] ?? '') ?: 'r2';
-
-        try {
-            if (!str_starts_with($path, 'http://') && !str_starts_with($path, 'https://')) {
-                $disk = Storage::disk($diskName);
-                if ($disk->exists($path)) {
-                    $binary = $disk->get($path);
-                    $mime   = $disk->mimeType($path) ?: 'image/jpeg';
-                    return 'data:' . $mime . ';base64,' . base64_encode($binary);
-                }
-            }
-            if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
-                $binary = @file_get_contents($path);
-                if ($binary !== false) {
-                    $finfo = new \finfo(FILEINFO_MIME_TYPE);
-                    $mime  = $finfo->buffer($binary) ?: 'image/jpeg';
-                    return 'data:' . $mime . ';base64,' . base64_encode($binary);
-                }
-            }
-        } catch (Throwable $e) {
-            Log::warning('Gagal memuat gambar lampiran: ' . $e->getMessage());
-        }
-
-        return null;
-    }
-
-    private function filterAttachmentsForWinner(ProcurementRequest $procurementRequest)
-    {
-        $procurementRequest->loadMissing('winnerVendor', 'attachments.vendor');
-        $winner      = $procurementRequest->winnerVendor;
-        $attachments = $procurementRequest->attachments ?? collect();
-
-        if (!$winner || $attachments->isEmpty()) {
-            return collect();
-        }
-
-        $winnerId = (int) $winner->id;
-        $winnerKeywords = collect([
-            strtolower((string) ($winner->marketplace ?? '')),
-            strtolower((string) ($winner->vendor_name ?? '')),
-            strtolower((string) ($winner->company_name ?? '')),
-        ])->flatMap(function ($str) {
-            $str = preg_replace('/\b(official|store|mall|id|indonesia)\b/i', ' ', $str);
-            return array_filter(preg_split('/[\s\-\/_,]+/', trim((string) $str)));
-        })->filter(fn ($k) => strlen($k) >= 3)->unique()->values();
-
-        return $attachments->filter(function ($att) use ($winnerId, $winnerKeywords) {
-            $attVendorId = $att->procurement_vendor_id ?? ($att->vendor_id ?? null);
-            if ($attVendorId !== null && (string) $attVendorId !== '') {
-                return (int) $attVendorId === $winnerId;
-            }
-
-            $haystack = strtolower(implode(' ', [
-                (string) ($att->mode ?? ''),
-                (string) ($att->original_name ?? ''),
-                (string) ($att->file_path ?? ''),
-                (string) ($att->notes ?? ''),
-                (string) ($att->vendor?->marketplace ?? ''),
-                (string) ($att->vendor?->vendor_name ?? ''),
-            ]));
-
-            foreach ($winnerKeywords as $kw) {
-                if (str_contains($haystack, $kw)) {
-                    return true;
-                }
-            }
-
-            return false;
-        })->values();
-    }
-
-    private function buildFinalPrViewData(ProcurementRequest $procurementRequest, bool $embedImages = true): array
-    {
-        $procurement = $this->mapToPrintData($procurementRequest);
-        $procurementRequest->load('items', 'vendors.items', 'winnerVendor.items', 'finalComparison', 'attachments.vendor');
-
-        $final  = $this->resolveFinalComparisonRecord($procurementRequest);
-        $winner = $procurementRequest->winnerVendor;
-
-        $procurement['no']          = ltrim((string) ($final?->final_number ?: $procurementRequest->no), '/');
-        $procurement['pr_awal_no']  = ltrim((string) ($procurementRequest->no ?? ''), '/');
-        $procurement['date']        = optional($final?->request_date ?? $procurementRequest->date)->format('d F Y');
-        $procurement['request_by']  = $final?->request_by ?: $procurementRequest->request_by;
-        $procurement['division']    = $final?->division ?: $procurementRequest->division;
-        $procurement['prepared_by'] = $final?->prepared_by ?: $procurementRequest->prepared_by;
-        $procurement['description'] = $final?->final_description ?: $procurementRequest->description;
-
-        $procurement['budget_type']         = $final?->budget_type ?: ($procurementRequest->budget_type ?? '');
-        $procurement['final_number']        = $final?->final_number ?? '';
-        $procurement['accounting_mgr_name'] = $final?->accounting_mgr_name ?? '';
-        $procurement['cfo_name']            = $final?->cfo_name ?? '';
-        $procurement['ceo_name']            = $final?->ceo_name ?? '';
-
-        $procurement['items'] = $procurementRequest->items->isNotEmpty()
-            ? $procurementRequest->items->map(fn ($item) => [
-                'id'        => $item->id,
-                'item_name' => $item->item_name,
-                'brand'     => $item->brand,
-                'type'      => $item->type,
-                'model'     => $item->model,
-                'quantity'  => (float) $item->quantity,
-                'unit'      => $item->unit ?? 'Pcs',
-            ])->toArray()
-            : [[
-                'id'        => null,
-                'item_name' => $procurementRequest->item_name,
-                'brand'     => null,
-                'type'      => null,
-                'model'     => null,
-                'quantity'  => (float) ($procurementRequest->quantity ?? 1),
-                'unit'      => 'Pcs',
-            ]];
-
-        $procurement['vendors'] = $procurementRequest->vendors()->orderBy('total_price')->get()->map(fn ($v) => [
-            'id'                 => $v->id,
-            'vendor_name'        => $v->vendor_name,
-            'marketplace'        => $v->marketplace,
-            'company_name'       => $v->company_name,
-            'payment_method'     => $v->payment_method,
-            'payment_bank'       => $v->payment_bank,
-            'estimated_delivery' => $v->estimated_delivery,
-            'subtotal'           => (float) $v->subtotal,
-            'shipping_cost'      => (float) $v->shipping_cost,
-            'discount_voucher'   => (float) $v->discount_voucher,
-            'tax_ppn'            => (float) $v->tax_ppn,
-            'total_before_tax'   => (float) $v->total_before_tax,
-            'total_price'        => (float) $v->total_price,
-            'tax_note'           => $v->tax_note,
-            'is_winner'          => (bool) $v->is_winner,
-            'items'              => $v->items->map(fn ($it) => [
-                'id'                          => $it->id,
-                'procurement_request_item_id' => $it->procurement_request_item_id ?? null,
-                'item_name'                   => $it->product_name,
-                'product_name'                => $it->product_name,
-                'variant'                     => $it->variant,
-                'sku'                         => $it->sku,
-                'quantity'                    => (float) $it->quantity,
-                'unit'                        => $it->unit ?? '',
-                'unit_price'                  => (float) $it->unit_price,
-                'subtotal'                    => (float) $it->subtotal,
-                'stock_status'                => $it->stock_status,
-            ])->toArray(),
-        ])->toArray();
-
-        $procurement['winner'] = $winner ? [
-            'id'                 => $winner->id,
-            'vendor_name'        => $winner->vendor_name,
-            'marketplace'        => $winner->marketplace,
-            'company_name'       => $winner->company_name,
-            'payment_method'     => $winner->payment_method,
-            'payment_bank'       => $winner->payment_bank,
-            'estimated_delivery' => $winner->estimated_delivery,
-            'subtotal'           => (float) $winner->subtotal,
-            'shipping_cost'      => (float) $winner->shipping_cost,
-            'discount_voucher'   => (float) $winner->discount_voucher,
-            'tax_ppn'            => (float) $winner->tax_ppn,
-            'total_before_tax'   => (float) $winner->total_before_tax,
-            'total_price'        => (float) $winner->total_price,
-            'tax_note'           => $winner->tax_note,
-            'items'              => $winner->items->map(fn ($it) => [
-                'product_name' => $it->product_name,
-                'variant'      => $it->variant,
-                'sku'          => $it->sku,
-                'quantity'     => (float) $it->quantity,
-                'unit'         => $it->unit ?? '',
-                'unit_price'   => (float) $it->unit_price,
-                'subtotal'     => (float) $it->subtotal,
-                'stock_status' => $it->stock_status,
-            ])->toArray(),
-        ] : null;
-
-        $attachmentsForPrint = $this->filterAttachmentsForWinner($procurementRequest);
-
-        $procurement['attachments'] = $attachmentsForPrint->map(function ($att) use ($embedImages) {
-            $arr = $att->toArray();
-            $arr['vendor_id']          = $att->procurement_vendor_id ?? ($att->vendor_id ?? null);
-            $arr['vendor_name']        = $att->vendor?->vendor_name ?? null;
-            $arr['vendor_marketplace'] = $att->vendor?->marketplace ?? null;
-            $arr['image_url']          = $this->resolveAttachmentPublicUrl($arr);
-            $arr['data_uri']           = ($embedImages || empty($arr['image_url'])) ? $this->resolveAttachmentDataUri($arr) : null;
-            return $arr;
-        })->toArray();
-
-        $procurement['reason_choose_vendor'] = $this->generateReasonText($procurementRequest);
-
-        foreach ([
-            'is_final_ops_approved', 'is_final_fem_approved', 'is_final_coo_approved',
-            'is_accounting_approved', 'is_cfo_approved', 'is_ceo_approved',
-        ] as $flag) {
-            $procurement[$flag] = (bool) ($procurementRequest->{$flag} ?? false);
-        }
-
-        $rawCustomSigs = $final?->custom_signatures
-            ?? $final?->custom_signatures_json
-            ?? $procurementRequest->custom_signatures
-            ?? [];
-        $customList = collect($this->decodeSignaturesField($rawCustomSigs));
-
-        $findSigner = function (array $keywords) use ($customList): ?array {
-            foreach ($customList as $row) {
-                $role = strtolower((string) ($row['role'] ?? ''));
-                foreach ($keywords as $kw) {
-                    if ($kw !== '' && str_contains($role, $kw)) {
-                        return $row;
-                    }
-                }
-            }
-            return null;
-        };
-
-        $opsRow = $findSigner(['ops', 'operational']);
-        $cooRow = $findSigner(['coo']);
-
-        $flexTopRow = $findSigner(['hrga', 'hr', 'ga', 'pic']);
-        if (!$flexTopRow) {
-            $flexTopRow = $customList->first(function ($row) use ($opsRow, $cooRow) {
-                $role = strtolower((string) ($row['role'] ?? ''));
-                if (
-                    str_contains($role, 'accounting') ||
-                    str_contains($role, 'cfo') ||
-                    str_contains($role, 'ceo') ||
-                    str_contains($role, 'president')
-                ) {
-                    return false;
-                }
-                $sameAsOps = $opsRow && ($row['role'] === $opsRow['role']) && ($row['name'] === $opsRow['name']);
-                $sameAsCoo = $cooRow && ($row['role'] === $cooRow['role']) && ($row['name'] === $cooRow['name']);
-                return !$sameAsOps && !$sameAsCoo;
-            });
-        }
-
-        $accRow = $findSigner(['accounting']);
-        $cfoRow = $findSigner(['cfo']);
-        $ceoRow = $findSigner(['ceo', 'president']);
-
-        $procurement['signatures'] = [
-            [
-                'role'     => 'Ops. MGR',
-                'name'     => trim((string) ($opsRow['name'] ?? $final?->ops_mgr_name ?? $procurementRequest->ops_manager_name ?? '')),
-                'approved' => $procurement['is_final_ops_approved'],
-            ],
-            [
-                'role'     => 'COO',
-                'name'     => trim((string) ($cooRow['name'] ?? $final?->coo_name ?? $procurementRequest->coo_name ?? '')),
-                'approved' => $procurement['is_final_coo_approved'],
-            ],
-            [
-                'role'     => trim((string) ($flexTopRow['role'] ?? 'HRGA')) ?: 'HRGA',
-                'name'     => trim((string) ($flexTopRow['name'] ?? '')),
-                'approved' => false,
-            ],
-        ];
-
-        $procurement['bottom_signatures'] = [
-            [
-                'role'     => 'Accounting MGR',
-                'name'     => trim((string) ($accRow['name'] ?? $final?->accounting_mgr_name ?? '')),
-                'approved' => $procurement['is_accounting_approved'],
-            ],
-            [
-                'role'     => 'CFO',
-                'name'     => trim((string) ($cfoRow['name'] ?? $final?->cfo_name ?? '')),
-                'approved' => $procurement['is_cfo_approved'],
-            ],
-            [
-                'role'     => 'CEO',
-                'name'     => trim((string) ($ceoRow['name'] ?? $final?->ceo_name ?? '')),
-                'approved' => $procurement['is_ceo_approved'],
-            ],
-        ];
-
-        $procurement['custom_signatures']  = $customList->all();
-        $procurement['is_consumable']      = $this->isFromConsumableRequest($procurementRequest);
-        $procurement['consumable_summary'] = $this->buildConsumableSummaryHistory($procurementRequest);
-
-        return $procurement;
-    }
-
-    public function printFinal(ProcurementRequest $procurementRequest)
-    {
-        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
-            abort(403, 'Unauthorized action.');
-        }
-
-        $procurementRequest->loadMissing('items');
-
-        $procurement = $this->buildFinalPrViewData($procurementRequest, false);
-        $final       = $this->resolveFinalComparisonRecord($procurementRequest);
-
-        $isDraft1 = $this->isDraftNumber($procurementRequest->no);
-        $isDraft2 = $this->isDraftNumber($final?->final_number);
-        $isDraft  = $isDraft1 || $isDraft2;
-
-        $pr1 = $this->mapToPrintData($procurementRequest);
-        $pr1['is_draft'] = $isDraft1;
-
-        return view('procurement.print-final', compact('procurement', 'pr1', 'isDraft', 'isDraft1', 'isDraft2'));
-    }
-
-    public function pdf(ProcurementRequest $procurementRequest)
-    {
-        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
-            abort(403, 'Unauthorized action.');
-        }
-
-        $procurement = $this->mapToPrintData($procurementRequest);
-        $isDraft = $this->isDraftNumber($procurementRequest->no);
-
-        $pdf = Pdf::loadView('procurement.pdf', compact('procurement', 'isDraft'))->setPaper('a4', 'portrait');
-        $cleanNo = preg_replace('/[^A-Za-z0-9_\-]/', '-', $procurementRequest->no);
-        $filename = 'PR-' . $cleanNo . '.pdf';
-        $filePath = 'procurement_documents/' . date('Y/m') . '/' . $filename;
-        $pdfContent = $pdf->output();
-
-        try {
-            Storage::disk('r2')->put($filePath, $pdfContent, 'public');
-            return redirect()->away(Storage::disk('r2')->url($filePath));
-        } catch (Throwable $e) {
-            Log::warning('Gagal upload PDF PR ke R2: ' . $e->getMessage());
-            return response($pdfContent, 200, [
-                'Content-Type'        => 'application/pdf',
-                'Content-Disposition' => 'inline; filename="' . $filename . '"',
-            ]);
-        }
-    }
-
-  public function pdfFinal(ProcurementRequest $procurementRequest)
-    {
-        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
-            abort(403, 'Unauthorized action.');
-        }
-
-        $procurement = $this->buildFinalPrViewData($procurementRequest, true);
-        $final       = $this->resolveFinalComparisonRecord($procurementRequest);
-
-        $isDraft1 = $this->isDraftNumber($procurementRequest->no);
-        $isDraft2 = $this->isDraftNumber($final?->final_number);
-        $isDraft  = $isDraft1 || $isDraft2;
-
-        $pr1 = $this->mapToPrintData($procurementRequest);
-        $pr1['is_draft'] = $isDraft1;
-
-        $hasConsumable = !empty($procurement['is_consumable']);
-        $fpdiAvailable = class_exists(\setasign\Fpdi\Fpdi::class);
-
-        $tmpFiles   = [];
-        $pdfContent = null;
-
-        if ($hasConsumable && $fpdiAvailable) {
-            $tmpTop    = tempnam(sys_get_temp_dir(), 'pr_p1_') . '.pdf';
-            $tmpDaily  = tempnam(sys_get_temp_dir(), 'pr_ld_') . '.pdf';
-            $tmpBottom = tempnam(sys_get_temp_dir(), 'pr_p2_') . '.pdf';
-            $tmpMerged = tempnam(sys_get_temp_dir(), 'pr_mg_') . '.pdf';
-            $tmpFiles  = [$tmpTop, $tmpDaily, $tmpBottom, $tmpMerged];
-
-            try {
-                $binTop = Pdf::loadView('procurement.pdf-final', [
-                    'procurement' => $procurement, 'pr1' => $pr1,
-                    'isDraft' => $isDraft, 'isDraft1' => $isDraft1, 'isDraft2' => $isDraft2,
-                    'pdfSection' => 'portrait_before_daily',
-                ])->setPaper('a4', 'portrait')->output();
-
-                $binDaily = Pdf::loadView('procurement.pdf-final', [
-                    'procurement' => $procurement, 'pr1' => $pr1,
-                    'isDraft' => $isDraft, 'isDraft1' => $isDraft1, 'isDraft2' => $isDraft2,
-                    'pdfSection' => 'daily_landscape',
-                ])->setPaper('a4', 'landscape')->output();
-
-                $binBottom = Pdf::loadView('procurement.pdf-final', [
-                    'procurement' => $procurement, 'pr1' => $pr1,
-                    'isDraft' => $isDraft, 'isDraft1' => $isDraft1, 'isDraft2' => $isDraft2,
-                    'pdfSection' => 'portrait_after_daily',
-                ])->setPaper('a4', 'portrait')->output();
-
-                file_put_contents($tmpTop, $binTop);
-                file_put_contents($tmpDaily, $binDaily);
-                file_put_contents($tmpBottom, $binBottom);
-
-                $fpdi = new \setasign\Fpdi\Fpdi();
-                $appendPages = function (string $filePath, string $mode) use ($fpdi): int {
-                    if (!is_file($filePath) || filesize($filePath) === 0) return 0;
-                    $count = $fpdi->setSourceFile($filePath);
-                    for ($i = 1; $i <= $count; $i++) {
-                        $tplId = $fpdi->importPage($i);
-                        $size  = $fpdi->getTemplateSize($tplId);
-                        $w = (float) $size['width'];
-                        $h = (float) $size['height'];
-                        $fpdi->AddPage($mode, $mode === 'L' ? [max($w, $h), min($w, $h)] : [min($w, $h), max($w, $h)]);
-                        $fpdi->useTemplate($tplId);
-                    }
-                    return $count;
-                };
-
-                $appendPages($tmpTop, 'P');
-                $dailyPages = $appendPages($tmpDaily, 'L');
-                $appendPages($tmpBottom, 'P');
-
-                if ($dailyPages === 0) {
-                    throw new \RuntimeException('Daily landscape PDF kosong.');
-                }
-
-                $fpdi->Output('F', $tmpMerged);
-                $pdfContent = file_get_contents($tmpMerged);
-            } catch (Throwable $e) {
-                Log::error('pdfFinal FPDI merge gagal untuk PR #' . $procurementRequest->id . ': ' . $e->getMessage());
-                if (app()->environment('local')) throw $e;
-            } finally {
-                foreach ($tmpFiles as $f) @unlink($f);
-            }
-        }
-
-        if (!$pdfContent) {
-            $pdfContent = Pdf::loadView('procurement.pdf-final', [
-                'procurement' => $procurement, 'pr1' => $pr1,
-                'isDraft' => $isDraft, 'isDraft1' => $isDraft1, 'isDraft2' => $isDraft2,
-                'pdfSection' => 'all',
-            ])->setPaper('a4', 'portrait')->output();
-        }
-
-        $cleanNo  = preg_replace('/[^A-Za-z0-9_\-]/', '-', $procurement['no'] ?? $procurementRequest->no);
-        $filename = 'PR-FINAL-' . $cleanNo . '.pdf';
-        $filePath = 'procurement_documents/' . date('Y/m') . '/' . $filename;
-
-        try {
-            Storage::disk('r2')->put($filePath, $pdfContent, 'public');
-            return redirect()->away(Storage::disk('r2')->url($filePath));
-        } catch (Throwable $e) {
-            return response($pdfContent, 200, [
-                'Content-Type'        => 'application/pdf',
-                'Content-Disposition' => 'inline; filename="' . $filename . '"',
-            ]);
-        }
-    }
-
-    public function updateStatus(Request $request, ProcurementRequest $procurementRequest)
-    {
-        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
-            abort(403, 'You cannot process this PR.');
-        }
-
-        $validated = $request->validate([
-            'status'       => 'required|in:approved,rejected,revision,pending,processed,ready_to_print,received,completed',
-            'review_notes' => 'nullable|string|max:1000',
-        ]);
-
-        $targetStatus = $validated['status'];
-        if ($targetStatus === 'approved' && !$this->isDraftNumber($procurementRequest->no)) {
-            $targetStatus = 'ready_to_print';
-        }
-
-        $comparison = $this->resolveFinalComparisonRecord($procurementRequest);
-
-        if ($comparison && in_array($targetStatus, ['ready_to_print', 'received', 'completed'], true)) {
-            $comparison->update(['status' => $targetStatus, 'is_selected' => 1]);
-            if ($procurementRequest->status === 'pending') {
-                $procurementRequest->update(['status' => $targetStatus]);
-            }
-        } else {
-            $procurementRequest->update([
-                'status'       => $targetStatus,
-                'review_notes' => $validated['review_notes'] ?? null,
-            ]);
-        }
-
-        $this->sendWhatsAppNotification($procurementRequest, $targetStatus);
-        return back()->with('success', 'Status updated successfully.');
-    }
-
-    private function sendWhatsAppNotification(ProcurementRequest $pr, string $newStatus): void
-    {
-        try {
-            $user = $pr->user;
-            if (!$user || empty($user->phone_number)) return;
-
-            $wa   = new WhatsAppService();
-            $prNo = $this->resolveFinalComparisonRecord($pr)?->final_number ?? $pr->no;
-
-            $messages = [
-                'approved'       => "Halo {$user->name}, PR Anda ({$prNo}) telah *disetujui* (menunggu nomor surat).",
-                'ready_to_print' => "Halo {$user->name}, PR Anda ({$prNo}) sudah *siap dicetak*.",
-                'rejected'       => "Halo {$user->name}, PR Anda ({$prNo}) telah *ditolak*. Catatan: {$pr->review_notes}",
-                'revision'       => "Halo {$user->name}, PR Anda ({$prNo}) *perlu revisi*. Catatan: {$pr->review_notes}",
-                'processed'      => "Halo {$user->name}, PR Anda ({$prNo}) telah *diproses*.",
-                'received'       => "Halo {$user->name}, barang untuk PR ({$prNo}) telah *diterima*.",
-                'completed'      => "Halo {$user->name}, PR Anda ({$prNo}) telah *selesai*.",
-            ];
-
-            if (!empty($messages[$newStatus])) {
-                $wa->send($user->phone_number, $messages[$newStatus]);
-            }
-        } catch (Throwable $e) {
-            Log::warning('WhatsApp notification failed for PR #' . $pr->id . ': ' . $e->getMessage());
-        }
-    }
-
-    private function notifyAdminsNewPr(ProcurementRequest $pr): void
-    {
-        try {
-            $wa = new WhatsAppService();
-            $pemohon = $pr->request_by ?: (auth()->user()->name ?? 'Staff');
-            $admins = User::role(['Super Admin', 'Admin'])->get();
-
-            foreach ($admins as $admin) {
-                if (!empty($admin->phone_number)) {
-                    $pesan = "Halo *{$admin->name}*,\n\nAda pengajuan *PR Baru*:\nNo: `{$pr->no}`\nPemohon: {$pemohon}\nDivisi: " . ($pr->division ?? '-') . "\nDeskripsi: " . ($pr->description ?? '-');
-                    $wa->send($admin->phone_number, $pesan);
-                }
-            }
-        } catch (Throwable $e) {
-            Log::warning('WhatsApp notify admins failed for PR #' . $pr->id . ': ' . $e->getMessage());
-        }
-    }
-
-    private function generateReasonText(ProcurementRequest $procurementRequest): string
-    {
-        $final = $this->resolveFinalComparisonRecord($procurementRequest);
-        if (!empty($final?->reason_choose_vendor)) return $final->reason_choose_vendor;
-
-        $winner = $procurementRequest->winnerVendor;
-        if (!$winner) return '—';
-
-        $allVendors = $procurementRequest->vendors()->orderBy('total_price')->get();
-        $winnerPrice = $winner->total_price;
-
-        if ($allVendors->count() > 1) {
-            $diff = $allVendors->max('total_price') - $winnerPrice;
-            if ($diff > 0) {
-                return "{$winner->vendor_name} was selected because it offers the most competitive price (Rp " . number_format($winnerPrice, 0, ',', '.') . "), saving Rp " . number_format($diff, 0, ',', '.') . " compared to the highest offer.";
-            }
-        }
-
-        return "{$winner->vendor_name} was selected because it offers the best value for money.";
-    }
-
-    private function mapToPrintData(ProcurementRequest $model): array
-    {
-        $model->loadMissing('items', 'finalComparison');
-        $final = $this->resolveFinalComparisonRecord($model);
-        $itemCount = $model->items->count();
-        $isMultiItem = $itemCount > 1;
-
-        if ($isMultiItem) {
-            $requiredSpec = '';
-            $requiredSpecMode = 'table';
-        } else {
-            $requiredSpecMode = 'text';
-            if (!empty(trim((string) $model->required_spec))) {
-                $requiredSpec = $model->required_spec;
-            } else {
-                $lines = [];
-                $item = $model->items->first();
-                if ($item) {
-                    if (!empty($item->item_name)) $lines[] = $item->item_name;
-                    if (!empty($item->brand))     $lines[] = 'Brand : ' . $item->brand;
-                    if (!empty($item->type))      $lines[] = 'Type : ' . $item->type;
-                    if (!empty($item->model))     $lines[] = 'Model : ' . $item->model;
-                    if (!empty($item->capacity))  $lines[] = 'Capacity : ' . $item->capacity;
-                    if (!empty($item->specs)) {
-                        $lines = array_merge($lines, array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string) $item->specs))));
-                    }
-                    if (!empty($item->item_requirement_note)) {
-                        $lines[] = 'Reason : ' . trim((string) $item->item_requirement_note);
-                    }
-                }
-                $requiredSpec = implode("\n", $lines);
-            }
-        }
-
-        $printDate = $final?->request_date ?? $model->date;
-
-        return [
-            'no'                 => ltrim($model->no ?? '', '/'),
-            'final_no'           => ltrim($final?->final_number ?? '', '/'),
-            'date'               => optional($printDate)->format('d F Y'),
-            'request_by'         => $model->request_by,
-            'division'           => $model->division,
-            'prepared_by'        => $model->prepared_by,
-            'description'        => $model->description,
-            'order_type'         => [
-                'new_order'    => (bool) $model->is_new_order,
-                'repeat_order' => (bool) $model->is_repeat_order,
-                'goods'        => (bool) $model->is_goods,
-                'services'     => (bool) $model->is_services,
-            ],
-            'background'         => $model->background,
-            'purpose'            => $model->purpose,
-            'required_spec'      => $requiredSpec,
-            'required_spec_mode' => $requiredSpecMode,
-            'purchase_items'     => $model->items->isNotEmpty()
-                ? $model->items->map(fn ($item) => [
-                    'item'        => $item->item_name,
-                    'brand'       => $item->brand,
-                    'type'        => $item->type,
-                    'model'       => $item->model,
-                    'capacity'    => $item->capacity,
-                    'specs'       => $item->specs,
-                    'requirement' => $item->item_requirement_note,
-                    'quantity'    => $item->quantity,
-                ])->toArray()
-                : [[
-                    'item'        => $model->item_name,
-                    'brand'       => null,
-                    'type'        => null,
-                    'model'       => null,
-                    'capacity'    => null,
-                    'specs'       => null,
-                    'requirement' => $model->item_requirement_note,
-                    'quantity'    => $model->quantity,
-                ]],
-            'target_purchase'    => $model->target_purchase,
-            'signatures'         => collect($model->resolvedSignatures())
-                ->map(fn ($row) => ['role' => $row['role'], 'name' => $row['name'], 'approved' => false])
-                ->all(),
-        ];
     }
 }

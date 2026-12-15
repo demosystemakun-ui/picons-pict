@@ -215,6 +215,17 @@
     .att-header-table td { border: none; padding: 0 0 8px 0; vertical-align: top; }
     .att-doc-title { margin: 0 0 4px 0; font-size: 14px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.3px; color: #111827; }
     .att-doc-meta { font-size: 10.5px; color: #374151; line-height: 1.4; }
+    .att-group-chip {
+        display: inline-block;
+        padding: 2px 9px;
+        border-radius: 999px;
+        background: #1f4e78;
+        color: #ffffff;
+        font-size: 10px;
+        font-weight: 700;
+        margin-left: 6px;
+        vertical-align: middle;
+    }
     .att-grid-table { width: 100%; border-collapse: separate; border-spacing: 12px 12px; margin: -12px; table-layout: fixed; }
     .att-cell { width: 50%; vertical-align: top; border: 1px solid #d1d5db; border-radius: 6px; padding: 8px 10px; background: #ffffff; }
     .att-cell.is-winner-evidence { border: 1.5px solid #059669; background: #f0fdf4; }
@@ -525,6 +536,12 @@
         || str_contains(strtoupper((string) ($p['pr_awal_no'] ?? '')), 'CONS')
         || strtolower(trim((string) ($p['source'] ?? ''))) === 'consumable';
 
+    /* ── Deteksi PR Manual: semua screenshot tetap dijadikan lampiran (tidak menghapus vendor non-pemenang) ── */
+    $inputModeLower = strtolower(trim((string) ($p['input_mode'] ?? $p['mode'] ?? $p['source'] ?? '')));
+    $isManualPr = !empty($p['is_manual'])
+        || in_array($inputModeLower, ['manual', 'manual_pr', 'pr_manual'], true)
+        || (!$isConsumablePr && empty($winner));
+
     $rawCustomSigs = $p['custom_signatures'] ?? $p['custom_signatures_json'] ?? [];
     if (is_string($rawCustomSigs) && trim($rawCustomSigs) !== '') {
         $decodedCustom = json_decode($rawCustomSigs, true);
@@ -638,7 +655,70 @@
         };
     };
 
-    /* ── Filter lampiran hanya milik vendor terpilih ($winner) ── */
+    /* ── Vendor lookup untuk mapping attachment -> jenis vendor (Shopee / Monotaro / Other) ── */
+    $vendorTypeMap = [];
+    foreach ($vendors as $v) {
+        $vId = is_array($v) ? ($v['id'] ?? null) : ($v->id ?? null);
+        if ($vId !== null && (string) $vId !== '') {
+            $hay = strtolower(trim(
+                ($vName($v) ?: '') . ' ' . (string) (is_array($v) ? ($v['marketplace'] ?? '') : ($v->marketplace ?? ''))
+            ));
+            if (str_contains($hay, 'shopee')) {
+                $vendorTypeMap[(string) $vId] = 'shopee';
+            } elseif (str_contains($hay, 'monotaro')) {
+                $vendorTypeMap[(string) $vId] = 'monotaro';
+            } else {
+                $vendorTypeMap[(string) $vId] = 'other';
+            }
+        }
+    }
+
+    $detectAttachmentVendorGroup = function ($att) use ($vendorTypeMap, $winner, $isManualPr): string {
+        $explicitSource = strtolower(trim((string) (
+            is_array($att)
+                ? ($att['scan_source'] ?? $att['vendor_type'] ?? $att['marketplace'] ?? $att['source_type'] ?? '')
+                : ($att->scan_source ?? $att->vendor_type ?? $att->marketplace ?? '')
+        )));
+        if (str_contains($explicitSource, 'shopee')) return 'shopee';
+        if (str_contains($explicitSource, 'monotaro')) return 'monotaro';
+
+        $attVendorId = is_array($att)
+            ? ($att['procurement_vendor_id'] ?? $att['vendor_id'] ?? null)
+            : ($att->procurement_vendor_id ?? $att->vendor_id ?? null);
+        if ($attVendorId !== null && isset($vendorTypeMap[(string) $attVendorId])) {
+            return $vendorTypeMap[(string) $attVendorId];
+        }
+
+        $haystack = strtolower(implode(' ', [
+            (string) (is_array($att) ? ($att['original_name'] ?? '') : ($att->original_name ?? '')),
+            (string) (is_array($att) ? ($att['file_path'] ?? '') : ($att->file_path ?? '')),
+            (string) (is_array($att) ? ($att['notes'] ?? '') : ($att->notes ?? '')),
+        ]));
+
+        if (str_contains($haystack, 'shopee')) return 'shopee';
+        if (str_contains($haystack, 'monotaro')) return 'monotaro';
+        if (str_contains($haystack, 'tokopedia') || str_contains($haystack, 'other') || str_contains($haystack, 'lazada') || str_contains($haystack, 'blibli')) {
+            return 'other';
+        }
+
+        if (!$isManualPr && $winner) {
+            $wHay = strtolower(trim(
+                ($vName($winner) ?: '') . ' ' . (string) (is_array($winner) ? ($winner['marketplace'] ?? '') : ($winner->marketplace ?? ''))
+            ));
+            if (str_contains($wHay, 'shopee')) return 'shopee';
+            if (str_contains($wHay, 'monotaro')) return 'monotaro';
+        }
+
+        return 'other';
+    };
+
+    $groupMeta = [
+        'shopee'   => ['label' => 'Shopee',   'badge' => 'SHOPEE'],
+        'monotaro' => ['label' => 'Monotaro', 'badge' => 'MONOTARO'],
+        'other'    => ['label' => 'Other',    'badge' => 'OTHER'],
+    ];
+
+    /* ── Filter lampiran: PR Manual simpan SEMUA lampiran; PR Consumable filter ke winner ── */
     $winnerId       = is_array($winner) ? ($winner['id'] ?? null) : ($winner->id ?? null);
     $winnerLabel    = $winner ? $vName($winner) : '';
     $winnerKeywords = collect([
@@ -673,7 +753,7 @@
         return false;
     };
 
-    $attachments = $winner
+    $attachments = (!$isManualPr && $winner)
         ? $allAttachments->filter(fn ($a) => $matchesWinnerAttachment($a))->values()
         : $allAttachments;
 
@@ -708,51 +788,73 @@
         return [$ts, $so, $id];
     })->values();
 
-    $products = $sorted->filter(fn ($a) => $getAttType($a) === 'product')->values();
-    $invoices = $sorted->filter(fn ($a) => in_array($getAttType($a), ['invoice', 'checkout', 'nota', 'receipt'], true))->values();
-    $untyped  = $sorted->filter(fn ($a) => !in_array($getAttType($a), ['product', 'invoice', 'checkout', 'nota', 'receipt'], true))->values();
+    /* ── Kelompokkan lampiran per vendor (Shopee, Monotaro, Other) -> tiap grup di-chunk per lembar (maks 4 foto = 2x2) ── */
+    $evidenceSheetPages = [];
+    $groupedAttachments = $sorted->groupBy(fn ($a) => $detectAttachmentVendorGroup($a));
 
-    $evidenceRowsCol = collect();
-    if ($products->isNotEmpty() && $invoices->isNotEmpty()) {
-        $maxPair = max($products->count(), $invoices->count());
-        for ($i = 0; $i < $maxPair; $i++) {
-            $evidenceRowsCol->push([
-                'left'  => $products->get($i) ? ['item' => $products->get($i), 'label' => 'Produk #' . ($i + 1)] : null,
-                'right' => $invoices->get($i) ? ['item' => $invoices->get($i), 'label' => 'Nota #' . ($i + 1)] : null,
-            ]);
+    foreach (['shopee', 'monotaro', 'other'] as $grpKey) {
+        $grpItems = $groupedAttachments->get($grpKey, collect())->values();
+        if ($grpItems->isEmpty()) continue;
+
+        $products = $grpItems->filter(fn ($a) => $getAttType($a) === 'product')->values();
+        $invoices = $grpItems->filter(fn ($a) => in_array($getAttType($a), ['invoice', 'checkout', 'nota', 'receipt'], true))->values();
+        $untyped  = $grpItems->filter(fn ($a) => !in_array($getAttType($a), ['product', 'invoice', 'checkout', 'nota', 'receipt'], true))->values();
+
+        $rowsCol = collect();
+        if ($products->isNotEmpty() && $invoices->isNotEmpty()) {
+            $maxPair = max($products->count(), $invoices->count());
+            for ($i = 0; $i < $maxPair; $i++) {
+                $rowsCol->push([
+                    'left'  => $products->get($i) ? ['item' => $products->get($i), 'label' => 'Produk #' . ($i + 1)] : null,
+                    'right' => $invoices->get($i) ? ['item' => $invoices->get($i), 'label' => 'Nota #' . ($i + 1)] : null,
+                ]);
+            }
+        } else {
+            for ($i = 0; $i < $grpItems->count(); $i += 2) {
+                $leftItem  = $grpItems->get($i);
+                $rightItem = $grpItems->get($i + 1);
+                $rowsCol->push([
+                    'left'  => $leftItem ? [
+                        'item'  => $leftItem,
+                        'label' => ($getAttType($leftItem) === 'product' ? 'Produk' : (in_array($getAttType($leftItem), ['invoice', 'checkout', 'nota', 'receipt'], true) ? 'Nota' : 'Bukti')) . ' #' . ($i + 1),
+                    ] : null,
+                    'right' => $rightItem ? [
+                        'item'  => $rightItem,
+                        'label' => ($getAttType($rightItem) === 'product' ? 'Produk' : (in_array($getAttType($rightItem), ['invoice', 'checkout', 'nota', 'receipt'], true) ? 'Nota' : 'Bukti')) . ' #' . ($i + 2),
+                    ] : null,
+                ]);
+            }
         }
-    } else {
-        for ($i = 0; $i < $sorted->count(); $i += 2) {
-            $leftItem  = $sorted->get($i);
-            $rightItem = $sorted->get($i + 1);
-            $evidenceRowsCol->push([
-                'left'  => $leftItem ? [
-                    'item'  => $leftItem,
-                    'label' => ($getAttType($leftItem) === 'product' ? 'Produk' : (in_array($getAttType($leftItem), ['invoice', 'checkout', 'nota', 'receipt'], true) ? 'Nota' : 'Bukti')) . ' #' . ($i + 1),
-                ] : null,
-                'right' => $rightItem ? [
-                    'item'  => $rightItem,
-                    'label' => ($getAttType($rightItem) === 'product' ? 'Produk' : (in_array($getAttType($rightItem), ['invoice', 'checkout', 'nota', 'receipt'], true) ? 'Nota' : 'Bukti')) . ' #' . ($i + 2),
-                ] : null,
-            ]);
+
+        if ($products->isNotEmpty() && $invoices->isNotEmpty() && $untyped->isNotEmpty()) {
+            for ($i = 0; $i < $untyped->count(); $i += 2) {
+                $leftItem  = $untyped->get($i);
+                $rightItem = $untyped->get($i + 1);
+                $rowsCol->push([
+                    'left'  => $leftItem ? ['item' => $leftItem, 'label' => 'Bukti #' . ($i + 1)] : null,
+                    'right' => $rightItem ? ['item' => $rightItem, 'label' => 'Bukti #' . ($i + 2)] : null,
+                ]);
+            }
+        }
+
+        // 2 baris per lembar (maks 4 gambar/lembar). Vendor lain TIDAK boleh mengisi slot kosong grup ini.
+        $chunks = array_chunk($rowsCol->all(), 2);
+        $totalChunks = count($chunks);
+        foreach ($chunks as $cIdx => $chunkRows) {
+            $evidenceSheetPages[] = [
+                'group_key'   => $grpKey,
+                'group_label' => $groupMeta[$grpKey]['label'] ?? strtoupper($grpKey),
+                'group_badge' => $groupMeta[$grpKey]['badge'] ?? strtoupper($grpKey),
+                'group_count' => $grpItems->count(),
+                'page_idx'    => $cIdx,
+                'page_total'  => $totalChunks,
+                'rows'        => $chunkRows,
+            ];
         }
     }
 
-    if ($products->isNotEmpty() && $invoices->isNotEmpty() && $untyped->isNotEmpty()) {
-        for ($i = 0; $i < $untyped->count(); $i += 2) {
-            $leftItem  = $untyped->get($i);
-            $rightItem = $untyped->get($i + 1);
-            $evidenceRowsCol->push([
-                'left'  => $leftItem ? ['item' => $leftItem, 'label' => 'Bukti #' . ($i + 1)] : null,
-                'right' => $rightItem ? ['item' => $rightItem, 'label' => 'Bukti #' . ($i + 2)] : null,
-            ]);
-        }
-    }
-
-    $evidenceRowsList = $evidenceRowsCol->all();
-    $hasEvidence      = count($evidenceRowsList) > 0;
-    $attachmentCount  = $attachments->count();
-    $evidencePages    = array_chunk($evidenceRowsList, 2);
+    $hasEvidence     = count($evidenceSheetPages) > 0;
+    $attachmentCount = $attachments->count();
 
     /* ── Periode Bulan Acuan untuk Stock & Daily Inventory ── */
     $refDate     = \Carbon\Carbon::createFromFormat('Y-m', $selectedPeriod);
@@ -1202,33 +1304,44 @@
     </div>
 @endif
 
-{{-- ═══ LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR TERPILIH ═══ --}}
+{{-- ═══ LAMPIRAN BUKTI SCREENSHOT (PER LEMBAR PER JENIS VENDOR: SHOPEE / MONOTARO / OTHER) ═══ --}}
 @if($hasEvidence)
-    @foreach($evidencePages as $pageIdx => $pageRows)
+    @foreach($evidenceSheetPages as $sheetIdx => $evPage)
+        @php
+            $grpLabel   = $evPage['group_label'];
+            $grpBadge   = $evPage['group_badge'];
+            $grpCount   = $evPage['group_count'];
+            $grpPageIdx = $evPage['page_idx'];
+            $grpPageTot = $evPage['page_total'];
+            $pageRows   = $evPage['rows'];
+        @endphp
         <div class="sheet attachment-section">
             @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
 
-            @if($pageIdx === 0)
+            @if($grpPageIdx === 0)
                 <table class="att-header-table">
                     <tr>
                         <td>
-                            <div class="att-doc-title">LAMPIRAN BUKTI SCREENSHOT HARGA VENDOR TERPILIH</div>
+                            <div class="att-doc-title">
+                                LAMPIRAN BUKTI SCREENSHOT — {{ strtoupper($grpLabel) }}
+                                <span class="att-group-chip">{{ $grpBadge }}</span>
+                            </div>
                             <div class="att-doc-meta">
-                                <div><strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp; <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }}</div>
-                                @if($winner)
+                                <div><strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp; <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }} &nbsp;|&nbsp; <strong>Mode:</strong> {{ $isManualPr ? 'Manual (Semua Lampiran)' : 'Vendor Terpilih' }}</div>
+                                @if(!$isManualPr && $winner)
                                     <div><strong>Vendor Terpilih:</strong> {{ $winnerLabel }} (Rp {{ $money($winner['total_price'] ?? 0) }})</div>
                                 @endif
                             </div>
                         </td>
                         <td class="att-doc-meta" style="text-align: right;">
-                            <div><strong>Jumlah Lampiran:</strong> {{ $attachmentCount }} gambar</div>
-                            <div><strong>Tanggal Cetak:</strong> {{ now()->format('d/m/Y H:i') }}</div>
+                            <div><strong>Lampiran {{ $grpLabel }}:</strong> {{ $grpCount }} gambar (Total PR: {{ $attachmentCount }})</div>
+                            <div><strong>Halaman {{ $grpLabel }}:</strong> 1/{{ $grpPageTot }} &nbsp;|&nbsp; <strong>Cetak:</strong> {{ now()->format('d/m/Y H:i') }}</div>
                         </td>
                     </tr>
                 </table>
             @else
                 <div class="att-doc-meta" style="margin-bottom:10px; border-bottom:1px solid #9ca3af; padding-bottom:6px;">
-                    <strong>LAMPIRAN BUKTI VENDOR TERPILIH (lanjutan)</strong> — {{ $p['no'] ?? '-' }} — halaman {{ $pageIdx + 1 }}/{{ count($evidencePages) }}
+                    <strong>LAMPIRAN BUKTI — {{ strtoupper($grpLabel) }} (lanjutan)</strong> — {{ $p['no'] ?? '-' }} — halaman {{ $grpPageIdx + 1 }}/{{ $grpPageTot }}
                 </div>
             @endif
 
@@ -1239,16 +1352,15 @@
                             @php
                                 $cell   = $row[$side] ?? null;
                                 $imgSrc = $cell ? $resolvePrintImage($cell['item']) : null;
+                                $isWinCell = (!$isManualPr && $winner) || ($isManualPr && $winner && str_contains(strtolower($winnerLabel), strtolower($grpLabel)));
                             @endphp
                             @if($cell)
-                                <td class="att-cell {{ $winner ? 'is-winner-evidence' : '' }}">
+                                <td class="att-cell {{ $isWinCell ? 'is-winner-evidence' : '' }}">
                                     <table class="att-caption">
                                         <tr>
                                             <td>
                                                 <strong>{{ $cell['label'] }}</strong>
-                                                @if($winner && $winnerLabel !== '')
-                                                    &nbsp;<span class="winner-badge">&#10003; {{ $winnerLabel }}</span>
-                                                @endif
+                                                &nbsp;<span class="winner-badge">{{ $grpBadge }}</span>
                                             </td>
                                             <td style="text-align: right;">{{ \Illuminate\Support\Str::limit($cleanAttachmentName($cell['item']), 34) }}</td>
                                         </tr>
