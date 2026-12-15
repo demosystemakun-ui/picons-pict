@@ -179,8 +179,8 @@
     .fpr-decision-wrap { width: 100%; margin-top: 8px; }
     .fpr-decision-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
     .fpr-decision-grid > tbody > tr > td { border: none; vertical-align: top; padding: 0; }
-    .fpr-decision-left { width: 74%; padding-right: 10px !important; }
-    .fpr-decision-right { width: 26%; }
+    .fpr-decision-left { width: 84%; padding-right: 10px !important; }
+    .fpr-decision-right { width: 16%; }
 
     .fpr-box-table { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1.5px solid #000; }
     .fpr-box-table th, .fpr-box-table td {
@@ -196,7 +196,7 @@
     .fpr-approved-role { text-align: center; font-size: 9.5px; font-weight: bold; padding: 2px 4px !important; }
     .fpr-final-wrap { width: 100%; margin-top: 8px; }
 
-    .fpr-bottom-sigs { width: 100%; margin-top: 10px; border-collapse: collapse; table-layout: fixed; }
+    .fpr-bottom-sigs { width: 62%; margin-top: 10px; border-collapse: collapse; table-layout: fixed; }
     .fpr-bottom-sigs td.sig-slot { width: 33.3333%; border: none; vertical-align: top; padding: 0 8px; }
     .fpr-bottom-sigs td.sig-slot:first-child { padding-left: 0; }
     .fpr-bottom-sigs td.sig-slot:last-child { padding-right: 0; }
@@ -1195,8 +1195,7 @@
                             @foreach($topSignatures as $sig)
                                 <tr>
                                     <td class="fpr-approved-space">
-                                        @if(($sig['name'] ?? '') !== '')<div>{{ $sig['name'] }}</div>@endif
-                                        @if($isSigApproved($sig))<div class="sig-ok">[ APPROVED ]</div>@endif
+                                                                                @if($isSigApproved($sig))<div class="sig-ok">[ APPROVED ]</div>@endif
                                     </td>
                                 </tr>
                                 <tr><td class="fpr-approved-role">{{ $sig['role'] }}</td></tr>
@@ -1235,8 +1234,7 @@
                         <table class="fpr-sig-card">
                             <tr>
                                 <td class="sig-card-space">
-                                    @if(($sig['name'] ?? '') !== '')<div>{{ $sig['name'] }}</div>@endif
-                                    @if($isSigApproved($sig))<div class="sig-ok">[ APPROVED ]</div>@endif
+                                                                        @if($isSigApproved($sig))<div class="sig-ok">[ APPROVED ]</div>@endif
                                 </td>
                             </tr>
                             <tr><td class="sig-card-role">{{ $sig['role'] }}</td></tr>

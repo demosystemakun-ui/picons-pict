@@ -1617,7 +1617,7 @@ class ProcurementRequestController extends Controller
                 ]],
             'target_purchase'    => $model->target_purchase,
             'signatures'         => collect($model->resolvedSignatures())
-                ->map(fn ($row) => ['role' => $row['role'], 'name' => $row['name'], 'approved' => false])
+                ->map(fn ($row) => ['role' => $row['role'], 'name' => '', 'approved' => false])
                 ->all(),
         ];
     }
