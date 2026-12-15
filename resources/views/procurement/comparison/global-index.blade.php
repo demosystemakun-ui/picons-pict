@@ -20,6 +20,13 @@
             ? 'procurement.purchase-orders.store'
             : null);
 
+    $pdfFinalRouteName = collect([
+        'procurement.pdf.final',
+        'procurement.print.final.pdf',
+        'procurement.comparisons.pdf.final',
+        'procurement.final.pdf',
+    ])->first(fn ($name) => \Illuminate\Support\Facades\Route::has($name));
+
     $fixErrorsActive = $isAdmin && ($errors->has('pr1_number') || $errors->has('final_number'));
     $highlightedProcurement = $highlightId
         ? $procurements->firstWhere('id', $highlightId)
@@ -103,14 +110,17 @@
                                 || str_contains(strtoupper((string) $procurement->no), 'CONS')
                                 || in_array(strtolower((string) ($procurement->procurement_method ?? '')), ['consumable', 'consumables'], true);
 
-                            $detailUrl  = route('procurement.show', $procurement);
-                            $editPr2Url = route('procurement.comparisons.final-pr.create', $procurement);
-                            $compUrl    = route('procurement.comparisons.index', $procurement);
-                            $printUrl   = route('procurement.print.final', $procurement);
-                            $fixUrl     = route('procurement.comparisons.fix-numbers', $procurement);
+                            $detailUrl   = route('procurement.show', $procurement);
+                            $editPr2Url  = route('procurement.comparisons.final-pr.create', $procurement);
+                            $compUrl     = route('procurement.comparisons.index', $procurement);
+                            $printUrl    = route('procurement.print.final', $procurement);
+                            $pdfUrl      = $pdfFinalRouteName
+                                ? route($pdfFinalRouteName, $procurement)
+                                : route('procurement.print.final', array_merge($procurement->getRouteKey() ? ['procurement' => $procurement] : [], ['pdf' => 1, 'download' => 1]));
+                            $fixUrl      = route('procurement.comparisons.fix-numbers', $procurement);
                             $poCreateUrl = $poCreateRouteName ? route($poCreateRouteName, $procurement) : null;
                             $poStoreUrl  = $poStoreRouteName ? route($poStoreRouteName, $procurement) : null;
-                            $destroyUrl = \Illuminate\Support\Facades\Route::has('procurement.destroy')
+                            $destroyUrl  = \Illuminate\Support\Facades\Route::has('procurement.destroy')
                                 ? route('procurement.destroy', $procurement)
                                 : null;
                             $menuId = 'pr-menu-' . $procurement->id;
@@ -173,6 +183,11 @@
                                     <a href="{{ $printUrl }}" target="_blank" rel="noopener"
                                        class="flex items-center gap-2 px-3 py-2 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60">
                                         <span>Print Final</span>
+                                    </a>
+
+                                    <a href="{{ $pdfUrl }}" target="_blank" rel="noopener"
+                                       class="flex items-center gap-2 px-3 py-2 text-rose-700 dark:text-rose-300 font-medium hover:bg-rose-50 dark:hover:bg-rose-900/30">
+                                        <span>Download PDF</span>
                                     </a>
 
                                     @if($canProcessPo && $isAdmin)
@@ -304,6 +319,11 @@
                                     <a href="{{ $printUrl }}" target="_blank" rel="noopener"
                                        class="inline-flex items-center gap-1 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-900/30 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition">
                                         Print
+                                    </a>
+
+                                    <a href="{{ $pdfUrl }}" target="_blank" rel="noopener"
+                                       class="inline-flex items-center gap-1 rounded-lg border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-900/30 px-2.5 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition">
+                                        PDF
                                     </a>
 
                                     @if($canProcessPo && $isAdmin)
