@@ -8,7 +8,7 @@
 <style>
     @page {
         size: A4 landscape;
-        margin: 5mm 6mm;
+        margin: 7mm 9mm;
     }
 
     *, *::before, *::after {
@@ -69,7 +69,7 @@
     .sheet {
         position: relative;
         background: #fff;
-        padding: 6mm 8mm;
+        padding: 7mm 9mm;
         min-height: 190mm;
         box-shadow: 0 4px 20px rgba(0,0,0,0.12);
         overflow: hidden;
@@ -120,7 +120,7 @@
         .page-wrapper { max-width: none; width: 100%; margin: 0; padding: 0; }
 
         .sheet {
-            padding: 3mm 4mm;
+            padding: 0;
             box-shadow: none;
             min-height: 0;
             overflow: visible;
@@ -129,10 +129,6 @@
             margin-top: 0;
             break-before: page;
             page-break-before: always;
-        }
-
-        .daily-inventory-section {
-            padding: 2mm 3mm !important;
         }
 
         tr, .fpr-decision-wrap, .fpr-bottom-sigs, .att-grid-row, .csum-group {
@@ -239,60 +235,14 @@
     .inv-table th, .inv-table td { border: 1px solid #000; padding: 5px 7px; vertical-align: middle; }
     .inv-table thead th { background: #f3f4f6; font-weight: bold; text-align: center; }
 
-    .daily-table {
-        width: 100%;
-        table-layout: fixed;
-        border-collapse: collapse;
-        font-size: 5.8px;
-        line-height: 1.15;
-        color: #000;
-        margin-bottom: 6px;
-    }
-    .daily-table th, .daily-table td {
-        border: 0.7px solid #000;
-        padding: 1.5px 1px;
-        text-align: center;
-        vertical-align: middle;
-        overflow: hidden;
-        white-space: nowrap;
-    }
+    .daily-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 6.5px; color: #000; margin-bottom: 10px; }
+    .daily-table th, .daily-table td { border: 1px solid #000; padding: 2px 1px; text-align: center; vertical-align: middle; overflow: hidden; }
     .daily-hdr-main { background: #1f4e78; color: #fff; font-weight: bold; }
     .daily-hdr-day { background: #d9e1f2; font-weight: bold; }
     .col-u { background: #ddebf7; }
     .col-i { background: #fff2cc; }
     .col-s { background: #e2efda; font-weight: 600; }
-    .daily-table .col-item { text-align: left; padding-left: 3px; text-overflow: ellipsis; }
-
-    .status-ng {
-        background: #fee2e2 !important;
-        color: #b91c1c !important;
-        font-weight: 700;
-    }
-    .status-ok {
-        background: #dcfce7 !important;
-        color: #166534 !important;
-        font-weight: 700;
-    }
-    .badge-buying {
-        display: inline-block;
-        margin-left: 4px;
-        padding: 0.5px 4px;
-        border-radius: 3px;
-        background: #fef3c7;
-        border: 0.7px solid #d97706;
-        color: #92400e;
-        font-size: 7.5px;
-        font-weight: 700;
-        vertical-align: middle;
-    }
-    .daily-table .badge-buying {
-        font-size: 5px;
-        padding: 0 2px;
-        margin-left: 2px;
-    }
-    .row-buying td {
-        background-color: #fffbeb;
-    }
+    .daily-table .col-item { text-align: left; padding-left: 4px; white-space: nowrap; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
@@ -397,22 +347,6 @@
     $vendorRowsList = $vendorRowsCol->all();
 
     $prItemsCol = collect($p['items'] ?? [])->values();
-
-    $prItemNeedles = $prItemsCol->map(function ($it) {
-        $name = is_array($it) ? ($it['item_name'] ?? $it['name'] ?? '') : ($it->item_name ?? $it->name ?? '');
-        return strtolower(trim((string) $name));
-    })->filter()->values();
-
-    $isBuyingItem = function (string $itemName) use ($prItemNeedles): bool {
-        $needle = strtolower(trim($itemName));
-        if ($needle === '') return false;
-        foreach ($prItemNeedles as $prName) {
-            if ($needle === $prName || str_contains($needle, $prName) || str_contains($prName, $needle)) {
-                return true;
-            }
-        }
-        return false;
-    };
 
     $comparisonVendorsCol = $vendors->map(function ($v) use ($vName) {
         $vItems = collect($v['items'] ?? $v['vendor_items'] ?? $v['prices'] ?? [])->values();
@@ -815,6 +749,7 @@
                 ->groupBy('item_id');
 
             if ($deptStocks->isNotEmpty()) {
+                // Ambil tanggal transaksi terakhir di bulan terpilih (jika ada) untuk menghitung posisi stok akhir bulan tersebut
                 $usageAfterMonth = \Illuminate\Support\Facades\DB::table('stock_usages')
                     ->selectRaw('department_stock_id, SUM(quantity_used) as qty')
                     ->where('created_at', '>', $endM->toDateTimeString())
@@ -833,6 +768,7 @@
                     $unitName   = (string) ($stockItem->unit?->name ?? 'pcs');
                     $minVal     = (float) ($stockItem->minimum_stock ?? 0);
 
+                    // Stok akhir bulan terpilih = stok saat ini - pemasukan setelah bulan tsb + pemakaian setelah bulan tsb
                     $currentSum = (float) $rows->sum('stock');
                     $afterIn    = (float) $rows->sum(fn ($r) => (float) ($inAfterMonth[$r->id] ?? 0));
                     $afterUsage = (float) $rows->sum(fn ($r) => (float) ($usageAfterMonth[$r->id] ?? 0));
@@ -846,7 +782,7 @@
                         'min_stock'       => $minVal,
                         'last_stock'      => $lastVal,
                         'required_months' => 1,
-                        'remarks'         => $lastVal <= $minVal ? 'NG' : 'OK',
+                        'remarks'         => $lastVal <= $minVal ? 'Need to buy' : 'Still OK',
                     ];
                 })
                 ->sortBy(fn ($row) => strtolower($row['item_name']))
@@ -854,6 +790,7 @@
             }
         }
 
+        // Fallback jika tabel DepartmentStock kosong: ambil dari item PR
         if ($inventoryStocks->isEmpty() && $prItemsCol->isNotEmpty()) {
             $inventoryStocks = $prItemsCol->map(function ($it) use ($resolvedDeptId) {
                 $itemName  = (string) (is_array($it) ? ($it['item_name'] ?? $it['name'] ?? '-') : ($it->item_name ?? $it->name ?? '-'));
@@ -900,7 +837,7 @@
                     'min_stock'       => $minVal,
                     'last_stock'      => $lastVal,
                     'required_months' => $reqMonths > 0 ? $reqMonths : 1,
-                    'remarks'         => $remarks ?: ($lastVal <= $minVal ? 'NG' : 'OK'),
+                    'remarks'         => $remarks ?: ($lastVal <= $minVal ? 'Need to buy' : 'Still OK'),
                 ];
             })->values();
         }
@@ -974,7 +911,6 @@
             return [
                 'item_name'  => $name,
                 'unit'       => $inv['unit'] ?? 'Pieces',
-                'min_stock'  => (float) ($inv['min_stock'] ?? 0),
                 'prev_stock' => $prevStock,
                 'days'       => $rawDays,
                 'total_u'    => $totalU,
@@ -1326,33 +1262,25 @@
                     <th style="width: 11%;">Min<br>Stock</th>
                     <th style="width: 11%;">Last<br>Stock</th>
                     <th style="width: 15%;">REQUIRED<br>TIME<br>(MONTH)</th>
-                    <th style="width: 15%;">STATUS</th>
+                    <th style="width: 15%;">REMARKS</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach($inventoryStocks as $idx => $inv)
                     @php
-                        $minVal    = (float) ($inv['min_stock'] ?? 0);
-                        $lastVal   = (float) ($inv['last_stock'] ?? 0);
-                        $itemName  = (string) ($inv['item_name'] ?? '-');
-                        $isBuying  = $isBuyingItem($itemName);
-                        $rawRemark = strtolower(trim((string) ($inv['remarks'] ?? '')));
-                        $isNg      = $lastVal <= $minVal || in_array($rawRemark, ['need to buy', 'ng'], true);
-                        $statusLbl = $isNg ? 'NG' : 'OK';
+                        $minVal  = (float) ($inv['min_stock'] ?? 0);
+                        $lastVal = (float) ($inv['last_stock'] ?? 0);
+                        $remarks = $inv['remarks'] ?? ($lastVal <= $minVal ? 'Need to buy' : 'Still OK');
+                        $isBuy   = strtolower(trim((string) $remarks)) === 'need to buy';
                     @endphp
-                    <tr class="{{ $isBuying ? 'row-buying' : '' }}">
+                    <tr>
                         <td style="text-align: center;">{{ $idx + 1 }}</td>
-                        <td>
-                            {{ $itemName }}
-                            @if($isBuying)
-                                <span class="badge-buying">SEDANG DIBELI</span>
-                            @endif
-                        </td>
+                        <td>{{ $inv['item_name'] ?? '-' }}</td>
                         <td style="text-align: center;">{{ $inv['unit'] ?? '-' }}</td>
                         <td style="text-align: center; font-weight: bold;">{{ rtrim(rtrim(number_format($minVal, 2, '.', ''), '0'), '.') }}</td>
                         <td style="text-align: center; font-weight: bold;">{{ rtrim(rtrim(number_format($lastVal, 2, '.', ''), '0'), '.') }}</td>
                         <td style="text-align: center;">{{ $inv['required_months'] ?? 1 }}</td>
-                        <td class="{{ $isNg ? 'status-ng' : 'status-ok' }}" style="text-align: center;">{{ $statusLbl }}</td>
+                        <td style="text-align: center; font-weight: bold; color: {{ $isBuy ? '#b91c1c' : '#111827' }};">{{ $remarks }}</td>
                     </tr>
                 @endforeach
             </tbody>
@@ -1373,37 +1301,19 @@
         @foreach($dayRanges as $range)
             @if($range['start'] <= $range['end'])
                 <table class="daily-table">
-                    <colgroup>
-                        <col style="width: 2.2%;">
-                        <col style="width: 12.2%;">
-                        <col style="width: 3.6%;">
-                        <col style="width: 3.8%;">
-                        @for($d = $range['start']; $d <= $range['end']; $d++)
-                            <col style="width: {{ $range['show_summary'] ? '1.65%' : '1.85%' }};">
-                            <col style="width: {{ $range['show_summary'] ? '1.65%' : '1.85%' }};">
-                            <col style="width: {{ $range['show_summary'] ? '1.95%' : '2.15%' }};">
-                        @endfor
-                        @if($range['show_summary'])
-                            <col style="width: 3.1%;">
-                            <col style="width: 3.1%;">
-                            <col style="width: 3.6%;">
-                            <col style="width: 3.4%;">
-                        @endif
-                    </colgroup>
                     <thead>
                         <tr>
-                            <th rowspan="2" class="daily-hdr-main">No</th>
-                            <th rowspan="2" class="daily-hdr-main">Consumable Item</th>
-                            <th rowspan="2" class="daily-hdr-main">Unit</th>
-                            <th rowspan="2" class="daily-hdr-main">Prev.<br>Stock</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: 2.2%;">No</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: 12.8%;">Consumable Item</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: 4.5%;">Unit</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: 4.5%;">Prev.<br>Stock</th>
                             @for($d = $range['start']; $d <= $range['end']; $d++)
                                 <th colspan="3" class="daily-hdr-day">{{ $d }}</th>
                             @endfor
                             @if($range['show_summary'])
-                                <th rowspan="2" class="daily-hdr-main">Tot<br>U</th>
-                                <th rowspan="2" class="daily-hdr-main">Tot<br>I</th>
-                                <th rowspan="2" class="daily-hdr-main">Last<br>Stock</th>
-                                <th rowspan="2" class="daily-hdr-main">Status</th>
+                                <th rowspan="2" class="daily-hdr-main" style="width: 3.5%;">Tot<br>U</th>
+                                <th rowspan="2" class="daily-hdr-main" style="width: 3.5%;">Tot<br>I</th>
+                                <th rowspan="2" class="daily-hdr-main" style="width: 4.5%;">Last<br>Stock</th>
                             @endif
                         </tr>
                         <tr>
@@ -1416,18 +1326,9 @@
                     </thead>
                     <tbody>
                         @foreach($dailyInventory as $idx => $row)
-                            @php
-                                $rowName   = (string) ($row['item_name'] ?? '-');
-                                $rowBuying = $isBuyingItem($rowName);
-                                $lastStock = (float) ($row['last_stock'] ?? 0);
-                                $minStock  = (float) ($row['min_stock'] ?? ($inventoryStocks->firstWhere('item_name', $rowName)['min_stock'] ?? 0));
-                                $isNgRow   = $lastStock <= $minStock;
-                            @endphp
-                            <tr class="{{ $rowBuying ? 'row-buying' : '' }}">
+                            <tr>
                                 <td>{{ $idx + 1 }}</td>
-                                <td class="col-item" title="{{ $rowName }}">
-                                    {{ $rowName }}@if($rowBuying)<span class="badge-buying">BUY</span>@endif
-                                </td>
+                                <td class="col-item" title="{{ $row['item_name'] ?? '-' }}">{{ $row['item_name'] ?? '-' }}</td>
                                 <td>{{ $row['unit'] ?? '-' }}</td>
                                 <td style="font-weight: bold;">{{ (float) ($row['prev_stock'] ?? 0) + 0 }}</td>
                                 @for($d = $range['start']; $d <= $range['end']; $d++)
@@ -1443,8 +1344,7 @@
                                 @if($range['show_summary'])
                                     <td style="font-weight: bold;">{{ (float) ($row['total_u'] ?? 0) + 0 }}</td>
                                     <td style="font-weight: bold;">{{ (float) ($row['total_i'] ?? 0) + 0 }}</td>
-                                    <td style="font-weight: bold;">{{ $lastStock + 0 }}</td>
-                                    <td class="{{ $isNgRow ? 'status-ng' : 'status-ok' }}">{{ $isNgRow ? 'NG' : 'OK' }}</td>
+                                    <td style="font-weight: bold;">{{ (float) ($row['last_stock'] ?? 0) + 0 }}</td>
                                 @endif
                             </tr>
                         @endforeach
