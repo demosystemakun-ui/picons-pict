@@ -131,7 +131,7 @@
             page-break-before: always;
         }
 
-        tr, .fpr-decision-wrap, .fpr-bottom-sigs, .att-grid-row, .csum-group {
+        tr, .fpr-decision-wrap, .fpr-bottom-sigs, .att-slot, .csum-group {
             break-inside: avoid;
             page-break-inside: avoid;
         }
@@ -210,31 +210,37 @@
     .pc-summary-label { font-weight: bold; text-align: left; vertical-align: middle; line-height: 1.3; }
     .pc-summary-val { font-weight: bold; }
 
-    /* ═══ LAMPIRAN BUKTI SCREENSHOT ═══ */
-    .att-header-table { width: 100%; border-collapse: collapse; border-bottom: 1.5px solid #111827; margin-bottom: 12px; }
-    .att-header-table td { border: none; padding: 0 0 8px 0; vertical-align: top; }
-    .att-doc-title { margin: 0 0 4px 0; font-size: 14px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.3px; color: #111827; }
-    .att-doc-meta { font-size: 10.5px; color: #374151; line-height: 1.4; }
+    /* ═══ LAMPIRAN BUKTI SCREENSHOT (1 gambar besar per slot, 2 slot per lembar) ═══ */
+    .att-header-table { width: 100%; border-collapse: collapse; border-bottom: 1.5px solid #111827; margin-bottom: 5px; }
+    .att-header-table td { border: none; padding: 0 0 4px 0; vertical-align: top; }
+    .att-doc-title { margin: 0 0 2px 0; font-size: 13px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.3px; color: #111827; }
+    .att-doc-meta { font-size: 10px; color: #374151; line-height: 1.35; }
     .att-group-chip {
         display: inline-block;
-        padding: 2px 9px;
+        padding: 2px 10px;
         border-radius: 999px;
         background: #1f4e78;
         color: #ffffff;
-        font-size: 10px;
+        font-size: 11px;
         font-weight: 700;
-        margin-left: 6px;
         vertical-align: middle;
     }
-    .att-grid-table { width: 100%; border-collapse: separate; border-spacing: 12px 12px; margin: -12px; table-layout: fixed; }
-    .att-cell { width: 50%; vertical-align: top; border: 1px solid #d1d5db; border-radius: 6px; padding: 8px 10px; background: #ffffff; }
-    .att-cell.is-winner-evidence { border: 1.5px solid #059669; background: #f0fdf4; }
-    .att-cell-empty { width: 50%; border: none; }
-    .att-caption { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 10px; color: #4b5563; }
+    .att-slot {
+        height: 82mm;
+        border: 1px solid #d1d5db;
+        border-radius: 6px;
+        padding: 2.5mm 4mm;
+        margin-bottom: 3mm;
+        background: #ffffff;
+        overflow: hidden;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+    .att-slot.is-winner-evidence { border: 1.5px solid #059669; background: #f0fdf4; }
+    .att-caption { width: 100%; border-collapse: collapse; margin-bottom: 2mm; font-size: 10.5px; color: #374151; }
     .att-caption td { border: none; padding: 0; vertical-align: middle; }
-    .winner-badge { display: inline-block; padding: 2px 7px; border-radius: 8px; background: #059669; color: #ffffff; font-size: 9px; font-weight: bold; }
-    .att-img-wrap { text-align: center; height: 200px; display: flex; align-items: center; justify-content: center; }
-    .att-img-wrap img { max-width: 100%; max-height: 195px; width: auto; height: auto; object-fit: contain; }
+    .att-img-wrap { text-align: center; height: 66mm; display: flex; align-items: center; justify-content: center; }
+    .att-img-wrap img { max-width: 100%; max-height: 66mm; width: auto; height: auto; object-fit: contain; }
 
     /* ═══ LAMPIRAN INVENTORY STOCK, DAILY INVENTORY & SUMMARY ═══ */
     .csum-title { text-align: center; font-size: 13px; font-weight: bold; letter-spacing: 0.4px; text-transform: uppercase; margin: 0 0 8px 0; }
@@ -806,8 +812,17 @@
         return sprintf('%08d-%010d', (int) $so, (int) $id);
     })->values();
 
-    /* ── Kelompokkan lampiran per vendor (Shopee, Monotaro, Other) -> tiap grup di-chunk per lembar (maks 4 foto = 2x2) ── */
-    $evidenceSheetPages = [];
+    /* ── Susun slot lampiran: 1 gambar besar per slot, 2 slot (atas & bawah) per lembar ──
+       Urutan vendor: Shopee -> Monotaro -> Other. Satu lembar boleh memuat 2 vendor berbeda,
+       dan setiap slot selalu menampilkan nama vendornya. */
+    $typeLabel = function ($att) use ($getAttType): string {
+        $t = $getAttType($att);
+        if ($t === 'product') return 'Produk';
+        if (in_array($t, ['invoice', 'checkout', 'nota', 'receipt'], true)) return 'Nota';
+        return 'Bukti';
+    };
+
+    $evidenceSlots      = [];
     $groupedAttachments = $sorted->groupBy(fn ($a) => $detectAttachmentVendorGroup($a));
 
     foreach (['shopee', 'monotaro', 'other'] as $grpKey) {
@@ -818,60 +833,37 @@
         $invoices = $grpItems->filter(fn ($a) => in_array($getAttType($a), ['invoice', 'checkout', 'nota', 'receipt'], true))->values();
         $untyped  = $grpItems->filter(fn ($a) => !in_array($getAttType($a), ['product', 'invoice', 'checkout', 'nota', 'receipt'], true))->values();
 
-        $rowsCol = collect();
         if ($products->isNotEmpty() && $invoices->isNotEmpty()) {
+            $ordered = collect();
             $maxPair = max($products->count(), $invoices->count());
             for ($i = 0; $i < $maxPair; $i++) {
-                $rowsCol->push([
-                    'left'  => $products->get($i) ? ['item' => $products->get($i), 'label' => 'Produk #' . ($i + 1)] : null,
-                    'right' => $invoices->get($i) ? ['item' => $invoices->get($i), 'label' => 'Nota #' . ($i + 1)] : null,
-                ]);
+                if ($products->get($i)) $ordered->push($products->get($i));
+                if ($invoices->get($i)) $ordered->push($invoices->get($i));
             }
+            foreach ($untyped as $u) $ordered->push($u);
         } else {
-            for ($i = 0; $i < $grpItems->count(); $i += 2) {
-                $leftItem  = $grpItems->get($i);
-                $rightItem = $grpItems->get($i + 1);
-                $rowsCol->push([
-                    'left'  => $leftItem ? [
-                        'item'  => $leftItem,
-                        'label' => ($getAttType($leftItem) === 'product' ? 'Produk' : (in_array($getAttType($leftItem), ['invoice', 'checkout', 'nota', 'receipt'], true) ? 'Nota' : 'Bukti')) . ' #' . ($i + 1),
-                    ] : null,
-                    'right' => $rightItem ? [
-                        'item'  => $rightItem,
-                        'label' => ($getAttType($rightItem) === 'product' ? 'Produk' : (in_array($getAttType($rightItem), ['invoice', 'checkout', 'nota', 'receipt'], true) ? 'Nota' : 'Bukti')) . ' #' . ($i + 2),
-                    ] : null,
-                ]);
-            }
+            $ordered = $grpItems;
         }
 
-        if ($products->isNotEmpty() && $invoices->isNotEmpty() && $untyped->isNotEmpty()) {
-            for ($i = 0; $i < $untyped->count(); $i += 2) {
-                $leftItem  = $untyped->get($i);
-                $rightItem = $untyped->get($i + 1);
-                $rowsCol->push([
-                    'left'  => $leftItem ? ['item' => $leftItem, 'label' => 'Bukti #' . ($i + 1)] : null,
-                    'right' => $rightItem ? ['item' => $rightItem, 'label' => 'Bukti #' . ($i + 2)] : null,
-                ]);
-            }
-        }
+        $counters = [];
+        foreach ($ordered->values() as $pos => $att) {
+            $lbl = $typeLabel($att);
+            $counters[$lbl] = ($counters[$lbl] ?? 0) + 1;
 
-        // 2 baris per lembar (maks 4 gambar/lembar). Vendor lain TIDAK boleh mengisi slot kosong grup ini.
-        $chunks = array_chunk($rowsCol->all(), 2);
-        $totalChunks = count($chunks);
-        foreach ($chunks as $cIdx => $chunkRows) {
-            $evidenceSheetPages[] = [
+            $evidenceSlots[] = [
                 'group_key'   => $grpKey,
                 'group_label' => $groupMeta[$grpKey]['label'] ?? strtoupper($grpKey),
                 'group_badge' => $groupMeta[$grpKey]['badge'] ?? strtoupper($grpKey),
                 'group_count' => $grpItems->count(),
-                'page_idx'    => $cIdx,
-                'page_total'  => $totalChunks,
-                'rows'        => $chunkRows,
+                'pos'         => $pos + 1,
+                'item'        => $att,
+                'label'       => $lbl . ' #' . $counters[$lbl],
             ];
         }
     }
 
-    $hasEvidence     = count($evidenceSheetPages) > 0;
+    $evidenceSheets  = array_chunk($evidenceSlots, 2);
+    $hasEvidence     = count($evidenceSheets) > 0;
     $attachmentCount = $attachments->count();
 
     /* ── Periode Bulan Acuan untuk Stock & Daily Inventory ── */
@@ -1322,82 +1314,59 @@
     </div>
 @endif
 
-{{-- ═══ LAMPIRAN BUKTI SCREENSHOT (PER LEMBAR PER JENIS VENDOR: SHOPEE / MONOTARO / OTHER) ═══ --}}
+{{-- ═══ LAMPIRAN BUKTI SCREENSHOT (1 GAMBAR BESAR PER SLOT, 2 SLOT PER LEMBAR, NAMA VENDOR DI TIAP SLOT) ═══ --}}
 @if($hasEvidence)
-    @foreach($evidenceSheetPages as $sheetIdx => $evPage)
-        @php
-            $grpLabel   = $evPage['group_label'];
-            $grpBadge   = $evPage['group_badge'];
-            $grpCount   = $evPage['group_count'];
-            $grpPageIdx = $evPage['page_idx'];
-            $grpPageTot = $evPage['page_total'];
-            $pageRows   = $evPage['rows'];
-        @endphp
+    @php $evTotal = count($evidenceSheets); @endphp
+    @foreach($evidenceSheets as $sheetIdx => $slots)
         <div class="sheet attachment-section">
             @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
 
-            @if($grpPageIdx === 0)
-                <table class="att-header-table">
-                    <tr>
-                        <td>
-                            <div class="att-doc-title">
-                                LAMPIRAN BUKTI SCREENSHOT — {{ strtoupper($grpLabel) }}
-                                <span class="att-group-chip">{{ $grpBadge }}</span>
-                            </div>
-                            <div class="att-doc-meta">
-                                <div><strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp; <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }} &nbsp;|&nbsp; <strong>Mode:</strong> {{ $isManualPr ? 'Manual (Semua Lampiran)' : 'Vendor Terpilih' }}</div>
-                                @if(!$isManualPr && $winner)
-                                    <div><strong>Vendor Terpilih:</strong> {{ $winnerLabel }} (Rp {{ $money($winner['total_price'] ?? 0) }})</div>
-                                @endif
-                            </div>
-                        </td>
-                        <td class="att-doc-meta" style="text-align: right;">
-                            <div><strong>Lampiran {{ $grpLabel }}:</strong> {{ $grpCount }} gambar (Total PR: {{ $attachmentCount }})</div>
-                            <div><strong>Halaman {{ $grpLabel }}:</strong> 1/{{ $grpPageTot }} &nbsp;|&nbsp; <strong>Cetak:</strong> {{ now()->format('d/m/Y H:i') }}</div>
-                        </td>
-                    </tr>
-                </table>
-            @else
-                <div class="att-doc-meta" style="margin-bottom:10px; border-bottom:1px solid #9ca3af; padding-bottom:6px;">
-                    <strong>LAMPIRAN BUKTI — {{ strtoupper($grpLabel) }} (lanjutan)</strong> — {{ $p['no'] ?? '-' }} — halaman {{ $grpPageIdx + 1 }}/{{ $grpPageTot }}
-                </div>
-            @endif
-
-            <table class="att-grid-table">
-                @foreach($pageRows as $row)
-                    <tr class="att-grid-row">
-                        @foreach(['left', 'right'] as $side)
-                            @php
-                                $cell   = $row[$side] ?? null;
-                                $imgSrc = $cell ? $resolvePrintImage($cell['item']) : null;
-                                $isWinCell = (!$isManualPr && $winner) || ($isManualPr && $winner && str_contains(strtolower($winnerLabel), strtolower($grpLabel)));
-                            @endphp
-                            @if($cell)
-                                <td class="att-cell {{ $isWinCell ? 'is-winner-evidence' : '' }}">
-                                    <table class="att-caption">
-                                        <tr>
-                                            <td>
-                                                <strong>{{ $cell['label'] }}</strong>
-                                                &nbsp;<span class="winner-badge">{{ $grpBadge }}</span>
-                                            </td>
-                                            <td style="text-align: right;">{{ \Illuminate\Support\Str::limit($cleanAttachmentName($cell['item']), 34) }}</td>
-                                        </tr>
-                                    </table>
-                                    <div class="att-img-wrap">
-                                        @if($imgSrc)
-                                            <img src="{{ $imgSrc }}" alt="{{ $cell['label'] }}">
-                                        @else
-                                            <div style="padding: 40px 10px; color: #6b7280; font-style: italic; font-size: 11px;">Gambar lampiran tidak tersedia</div>
-                                        @endif
-                                    </div>
-                                </td>
-                            @else
-                                <td class="att-cell-empty"></td>
+            <table class="att-header-table">
+                <tr>
+                    <td>
+                        <div class="att-doc-title">LAMPIRAN BUKTI SCREENSHOT</div>
+                        <div class="att-doc-meta">
+                            <strong>PR Final:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp;
+                            <strong>PR Awal:</strong> {{ $p['pr_awal_no'] ?? '-' }} &nbsp;|&nbsp;
+                            <strong>Mode:</strong> {{ $isManualPr ? 'Manual (Semua Lampiran)' : 'Vendor Terpilih' }}
+                            @if(!$isManualPr && $winner)
+                                &nbsp;|&nbsp; <strong>Vendor Terpilih:</strong> {{ $winnerLabel }} (Rp {{ $money($winner['total_price'] ?? 0) }})
                             @endif
-                        @endforeach
-                    </tr>
-                @endforeach
+                        </div>
+                    </td>
+                    <td class="att-doc-meta" style="text-align: right; white-space: nowrap;">
+                        <div><strong>Halaman Lampiran:</strong> {{ $sheetIdx + 1 }}/{{ $evTotal }}</div>
+                        <div><strong>Total:</strong> {{ $attachmentCount }} gambar &nbsp;|&nbsp; <strong>Cetak:</strong> {{ now()->format('d/m/Y H:i') }}</div>
+                    </td>
+                </tr>
             </table>
+
+            @foreach($slots as $slot)
+                @php
+                    $imgSrc    = $resolvePrintImage($slot['item']);
+                    $isWinCell = (!$isManualPr && $winner)
+                        || ($isManualPr && $winner && str_contains(strtolower($winnerLabel), strtolower($slot['group_label'])));
+                @endphp
+                <div class="att-slot {{ $isWinCell ? 'is-winner-evidence' : '' }}">
+                    <table class="att-caption">
+                        <tr>
+                            <td>
+                                <span class="att-group-chip">{{ $slot['group_badge'] }}</span>
+                                &nbsp;<strong>{{ $slot['label'] }}</strong>
+                                <span style="color:#6b7280;">&nbsp;({{ $slot['pos'] }}/{{ $slot['group_count'] }} gambar {{ $slot['group_label'] }})</span>
+                            </td>
+                            <td style="text-align: right;">{{ \Illuminate\Support\Str::limit($cleanAttachmentName($slot['item']), 40) }}</td>
+                        </tr>
+                    </table>
+                    <div class="att-img-wrap">
+                        @if($imgSrc)
+                            <img src="{{ $imgSrc }}" alt="{{ $slot['label'] }}">
+                        @else
+                            <div style="padding: 40px 10px; color: #6b7280; font-style: italic; font-size: 11px;">Gambar lampiran tidak tersedia</div>
+                        @endif
+                    </div>
+                </div>
+            @endforeach
         </div>
     @endforeach
 @endif
