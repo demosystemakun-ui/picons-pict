@@ -205,7 +205,7 @@
     .pc-empty-corner { border-left: none !important; border-bottom: none !important; background: transparent !important; }
     .pc-item-col { text-align: left; }
     .pc-qty-col { text-align: center; white-space: nowrap; }
-    .pc-price-rp { border-right: none !important; text-align: left; width: 24px; padding-right: 2px !important; white-space: nowrap; }
+    .pc-price-rp { border-right: none !important; text-align: left; width: 32px; padding-right: 2px !important; white-space: nowrap; }
     .pc-price-val { border-left: none !important; text-align: right; padding-left: 2px !important; white-space: nowrap; }
     .pc-summary-label { font-weight: bold; text-align: left; vertical-align: middle; line-height: 1.3; }
     .pc-summary-val { font-weight: bold; }
@@ -243,16 +243,8 @@
     .col-i { background: #fff2cc; }
     .col-s { background: #e2efda; font-weight: 600; }
     .daily-table .col-item { text-align: left; padding-left: 4px; white-space: nowrap; text-overflow: ellipsis; }
-    .col-status-ok {
-        background: #dcfce7;
-        color: #15803d;
-        font-weight: bold;
-    }
-    .col-status-ng {
-        background: #fee2e2;
-        color: #b91c1c;
-        font-weight: bold;
-    }
+    .col-status-ok { background: #dcfce7; color: #15803d; font-weight: bold; }
+    .col-status-ng { background: #fee2e2; color: #b91c1c; font-weight: bold; }
 </style>
 </head>
 <body>
@@ -347,8 +339,15 @@
     $allAttachments = collect($p['attachments'] ?? [])->values();
 
     $money    = fn ($n) => number_format((float) $n, 0, ',', '.');
-    $taxLabel = fn ($v) => ((float) ($v['tax_ppn'] ?? 0)) > 0 ? 'Including Tax' : 'Exclude Tax';
     $vName    = fn ($v) => trim((string) (($v['company_name'] ?? '') ?: ($v['vendor_name'] ?? '')));
+    $isShopeeVendor = function ($v) use ($vName): bool {
+        if (!$v) return false;
+        $haystack = strtolower(trim(
+            ($vName($v) ?: '') . ' ' . (string) (is_array($v) ? ($v['marketplace'] ?? '') : ($v->marketplace ?? ''))
+        ));
+        return str_contains($haystack, 'shopee');
+    };
+    $taxLabel = fn ($v) => (!$isShopeeVendor($v) && ((float) ($v['tax_ppn'] ?? 0)) > 0) ? 'Including Tax' : 'Exclude Tax';
 
     $vendorRowsCol = $vendors->chunk(3);
     if ($vendorRowsCol->isEmpty()) {
@@ -358,15 +357,25 @@
 
     $prItemsCol = collect($p['items'] ?? [])->values();
 
-    $comparisonVendorsCol = $vendors->map(function ($v) use ($vName) {
-        $vItems = collect($v['items'] ?? $v['vendor_items'] ?? $v['prices'] ?? [])->values();
+    $comparisonVendorsCol = $vendors->map(function ($v) use ($vName, $isShopeeVendor) {
+        $vItems   = collect($v['items'] ?? $v['vendor_items'] ?? $v['prices'] ?? [])->values();
+        $isShopee = $isShopeeVendor($v);
+
+        $shipping = (float) ($v['shipping_cost'] ?? $v['delivery_fee'] ?? 0);
+        $adminFee = (float) ($v['admin_fee'] ?? $v['service_fee'] ?? $v['handling_fee'] ?? 0);
+        $discount = (float) ($v['discount_voucher'] ?? $v['discount'] ?? $v['promo_discount'] ?? 0);
+
+        $rawPpn = (float) ($v['tax_ppn'] ?? $v['ppn'] ?? 0);
+        $ppn    = $isShopee ? 0.0 : $rawPpn;
+
         return [
             'id'          => $v['id'] ?? null,
             'name'        => $vName($v) ?: 'Vendor',
+            'is_shopee'   => $isShopee,
             'items'       => $vItems,
             'items_total' => (float) ($v['subtotal'] ?? $v['total_before_tax'] ?? 0),
-            'extra_fee'   => (float) ($v['shipping_cost'] ?? 0) - (float) ($v['discount_voucher'] ?? 0),
-            'tax_ppn'     => (float) ($v['tax_ppn'] ?? 0),
+            'extra_fee'   => $shipping + $adminFee - $discount,
+            'tax_ppn'     => $ppn,
             'total_price' => (float) ($v['total_price'] ?? 0),
         ];
     })->values();
@@ -485,11 +494,16 @@
 
         $totalBarang = $sumItems > 0 ? $sumItems : $vData['items_total'];
         $extraFee    = $vData['extra_fee'];
-        $ppn         = $vData['tax_ppn'];
-        $subTotal    = $vData['total_price'] > 0 ? $vData['total_price'] : ($totalBarang + $extraFee + $ppn);
+        $ppn         = $vData['is_shopee'] ? 0.0 : (float) $vData['tax_ppn'];
+        $subTotal    = $vData['total_price'] > 0
+            ? $vData['total_price']
+            : ($totalBarang + $extraFee + $ppn);
 
-        if ($extraFee == 0 && $totalBarang > 0 && $subTotal > ($totalBarang + $ppn)) {
-            $extraFee = $subTotal - $totalBarang - $ppn;
+        if ($totalBarang > 0 && $subTotal > 0) {
+            $actualNetFee = round($subTotal - $totalBarang - $ppn, 2);
+            if (abs(($totalBarang + $extraFee + $ppn) - $subTotal) >= 1) {
+                $extraFee = $actualNetFee;
+            }
         }
 
         return [
@@ -1165,14 +1179,14 @@
                 <tr>
                     <td class="pc-summary-label">Delivery Fee, Admin Fee,<br>Diskon Fee</td>
                     @foreach($vendorSummariesList as $sum)
-                        <td class="pc-price-rp pc-summary-val">Rp</td>
-                        <td class="pc-price-val pc-summary-val">{{ $sum['extra_fee'] != 0 ? $money($sum['extra_fee']) : '-' }}</td>
+                        <td class="pc-price-rp pc-summary-val">{{ $sum['extra_fee'] < 0 ? '-Rp' : 'Rp' }}</td>
+                        <td class="pc-price-val pc-summary-val">{{ $sum['extra_fee'] != 0 ? $money(abs($sum['extra_fee'])) : '-' }}</td>
                     @endforeach
                 </tr>
                 <tr>
                     <td class="pc-summary-label">PPN</td>
                     @foreach($vendorSummariesList as $sum)
-                        <td class="pc-price-rp pc-summary-val">Rp</td>
+                        <td class="pc-price-rp pc-summary-val">{{ $sum['ppn'] > 0 ? 'Rp' : '' }}</td>
                         <td class="pc-price-val pc-summary-val">{{ $sum['ppn'] > 0 ? $money($sum['ppn']) : '-' }}</td>
                     @endforeach
                 </tr>
@@ -1454,5 +1468,3 @@
 </div>
 </body>
 </html>
-
-<!-- sfsfsfs -->
