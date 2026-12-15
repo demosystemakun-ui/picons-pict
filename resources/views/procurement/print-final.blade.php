@@ -7,12 +7,8 @@
 <title>Print Procurement Request (Final) — {{ $procurement['no'] ?? '' }}</title>
 <style>
     @page {
-        size: A4 portrait;
-        margin: 8mm 10mm;
-    }
-    @page daily_landscape {
         size: A4 landscape;
-        margin: 6mm;
+        margin: 7mm 9mm;
     }
 
     *, *::before, *::after {
@@ -63,9 +59,9 @@
     .btn-close { background: #374151; color: #f3f4f6; }
     .btn-close:hover { background: #4b5563; }
 
-    /* ── Wrapper & halaman ── */
+    /* ── Wrapper & halaman (A4 Landscape) ── */
     .page-wrapper {
-        max-width: 210mm;
+        max-width: 297mm;
         margin: 18px auto 32px auto;
         padding: 0;
     }
@@ -73,17 +69,12 @@
     .sheet {
         position: relative;
         background: #fff;
-        padding: 8mm 10mm;
-        min-height: 265mm;
+        padding: 7mm 9mm;
+        min-height: 190mm;
         box-shadow: 0 4px 20px rgba(0,0,0,0.12);
         overflow: hidden;
     }
     .sheet + .sheet { margin-top: 24px; }
-    .sheet.daily-inventory-section {
-        page: daily_landscape;
-        max-width: none;
-        width: 100%;
-    }
 
     .sheet > .pr1-sheet {
         padding: 0 !important;
@@ -102,7 +93,7 @@
         position: absolute;
         top: 50%;
         left: 50%;
-        transform: translate(-50%, -50%) rotate(-40deg);
+        transform: translate(-50%, -50%) rotate(-32deg);
         font-size: 115px;
         font-weight: bold;
         color: rgba(180, 180, 180, 0.26);
@@ -192,17 +183,17 @@
         font-size: 10px;
     }
 
-    .fpr-reason-body { height: 88px; text-align: center; vertical-align: middle !important; line-height: 1.35; padding: 6px 10px !important; }
-    .fpr-approved-space { height: 44px; text-align: center; vertical-align: top !important; padding-top: 4px !important; font-size: 9.5px; line-height: 1.25; }
+    .fpr-reason-body { height: 82px; text-align: center; vertical-align: middle !important; line-height: 1.35; padding: 6px 10px !important; }
+    .fpr-approved-space { height: 40px; text-align: center; vertical-align: top !important; padding-top: 4px !important; font-size: 9.5px; line-height: 1.25; }
     .fpr-approved-role { text-align: center; font-size: 9.5px; font-weight: bold; padding: 2px 4px !important; }
     .fpr-final-wrap { width: 100%; margin-top: 8px; }
 
-    .fpr-bottom-sigs { width: 100%; margin-top: 12px; border-collapse: collapse; table-layout: fixed; }
+    .fpr-bottom-sigs { width: 100%; margin-top: 10px; border-collapse: collapse; table-layout: fixed; }
     .fpr-bottom-sigs td.sig-slot { width: 33.3333%; border: none; vertical-align: top; padding: 0 8px; }
     .fpr-bottom-sigs td.sig-slot:first-child { padding-left: 0; }
     .fpr-bottom-sigs td.sig-slot:last-child { padding-right: 0; }
     .fpr-sig-card { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1.2px solid #000; }
-    .fpr-sig-card td.sig-card-space { height: 50px; text-align: center; vertical-align: top; padding: 5px 4px 2px 4px; font-size: 10px; line-height: 1.25; border-bottom: 1px solid #000; }
+    .fpr-sig-card td.sig-card-space { height: 46px; text-align: center; vertical-align: top; padding: 5px 4px 2px 4px; font-size: 10px; line-height: 1.25; border-bottom: 1px solid #000; }
     .fpr-sig-card td.sig-card-role { text-align: center; padding: 3px 4px; font-weight: bold; font-size: 10px; }
 
     /* ═══ HALAMAN 3: PRICE COMPARISON ═══ */
@@ -231,11 +222,12 @@
     .att-caption { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 10px; color: #4b5563; }
     .att-caption td { border: none; padding: 0; vertical-align: middle; }
     .winner-badge { display: inline-block; padding: 2px 7px; border-radius: 8px; background: #059669; color: #ffffff; font-size: 9px; font-weight: bold; }
-    .att-img-wrap { text-align: center; height: 210px; display: flex; align-items: center; justify-content: center; }
-    .att-img-wrap img { max-width: 100%; max-height: 205px; width: auto; height: auto; object-fit: contain; }
+    .att-img-wrap { text-align: center; height: 220px; display: flex; align-items: center; justify-content: center; }
+    .att-img-wrap img { max-width: 100%; max-height: 215px; width: auto; height: auto; object-fit: contain; }
 
     /* ═══ LAMPIRAN INVENTORY STOCK, DAILY INVENTORY & SUMMARY ═══ */
-    .csum-title { text-align: center; font-size: 13px; font-weight: bold; letter-spacing: 0.4px; text-transform: uppercase; margin: 0 0 10px 0; }
+    .csum-title { text-align: center; font-size: 13px; font-weight: bold; letter-spacing: 0.4px; text-transform: uppercase; margin: 0 0 8px 0; }
+    .csum-subtitle { text-align: center; font-size: 10.5px; color: #374151; margin: -4px 0 10px 0; font-weight: 600; }
     .csum-table { width: 100%; border-collapse: collapse; font-size: 9.5px; color: #000; }
     .csum-table th, .csum-table td { border: 1px solid #000; padding: 4px 5px; vertical-align: middle; }
     .csum-table thead th { background: #f3f4f6; font-weight: bold; text-align: center; }
@@ -243,32 +235,66 @@
     .inv-table th, .inv-table td { border: 1px solid #000; padding: 5px 7px; vertical-align: middle; }
     .inv-table thead th { background: #f3f4f6; font-weight: bold; text-align: center; }
 
-    .daily-table { width: 100%; border-collapse: collapse; font-size: 7px; color: #000; margin-bottom: 10px; }
-    .daily-table th, .daily-table td { border: 1px solid #000; padding: 2px 2px; text-align: center; vertical-align: middle; }
+    .daily-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 6.5px; color: #000; margin-bottom: 10px; }
+    .daily-table th, .daily-table td { border: 1px solid #000; padding: 2px 1px; text-align: center; vertical-align: middle; overflow: hidden; }
     .daily-hdr-main { background: #1f4e78; color: #fff; font-weight: bold; }
     .daily-hdr-day { background: #d9e1f2; font-weight: bold; }
     .col-u { background: #ddebf7; }
     .col-i { background: #fff2cc; }
     .col-s { background: #e2efda; font-weight: 600; }
-    .daily-table .col-item { text-align: left; padding-left: 4px; white-space: nowrap; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+    .daily-table .col-item { text-align: left; padding-left: 4px; white-space: nowrap; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
 @php
     $p = $procurement;
-    $selectedPeriod  = request('daily_period', $p['daily_period'] ?? now()->format('Y-m'));
+
+    /* ── Tentukan bulan acuan dari tanggal PR yang dibuat (jika tidak dipilih manual di dropdown) ── */
+    $prDateRef = null;
+    if (!empty($p['date'])) {
+        try {
+            $prDateRef = \Carbon\Carbon::parse($p['date']);
+        } catch (\Throwable $e) {
+            $prDateRef = null;
+        }
+    }
+    $defaultPeriod   = $p['daily_period'] ?? ($prDateRef ? $prDateRef->format('Y-m') : now()->format('Y-m'));
+    $selectedPeriod  = request('daily_period', $defaultPeriod);
+    if (!preg_match('/^\d{4}-\d{2}$/', (string) $selectedPeriod)) {
+        $selectedPeriod = $defaultPeriod;
+    }
+
     $availableMonths = collect($p['available_daily_periods'] ?? [
+        $defaultPeriod,
         now()->format('Y-m'),
         now()->subMonth()->format('Y-m'),
         now()->subMonths(2)->format('Y-m'),
-    ])->unique()->values();
+    ])->filter(fn ($m) => preg_match('/^\d{4}-\d{2}$/', (string) $m))->unique()->sortDesc()->values();
+
+    /* ── Resolve Departemen pembuat PR (dari department_id atau nama division) ── */
+    $resolvedDeptId = $p['department_id'] ?? null;
+    $resolvedDeptName = trim((string) ($p['division'] ?? ''));
+    if (class_exists(\App\Models\Department::class)) {
+        if (!$resolvedDeptId && $resolvedDeptName !== '') {
+            $deptModel = \App\Models\Department::whereRaw('LOWER(TRIM(name)) = ?', [strtolower($resolvedDeptName)])->first();
+            if ($deptModel) {
+                $resolvedDeptId = $deptModel->id;
+            }
+        } elseif ($resolvedDeptId && $resolvedDeptName === '') {
+            $deptModel = \App\Models\Department::find($resolvedDeptId);
+            if ($deptModel) {
+                $resolvedDeptName = $deptModel->name;
+            }
+        }
+    }
 @endphp
 
 <div class="toolbar no-print">
     <div class="toolbar-info">
         <strong>Procurement Request Form (Final)</strong> — {{ $p['no'] ?? '-' }}
+        <span style="margin-left:8px; background:#0284c7; color:#fff; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">A4 LANDSCAPE</span>
         @if(!empty($isDraft1))
-            <span style="margin-left:8px; background:#f59e0b; color:#111827; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">PR 1 DRAFT</span>
+            <span style="margin-left:6px; background:#f59e0b; color:#111827; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">PR 1 DRAFT</span>
         @endif
         @if(!empty($isDraft2))
             <span style="margin-left:6px; background:#f59e0b; color:#111827; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">PR 2 DRAFT</span>
@@ -281,7 +307,7 @@
                     <input type="hidden" name="{{ $k }}" value="{{ $v }}">
                 @endif
             @endforeach
-            <label for="daily_period" style="font-size:11.5px; color:#d1d5db;">Bulan Daily:</label>
+            <label for="daily_period" style="font-size:11.5px; color:#d1d5db;">Bulan Stock:</label>
             <select id="daily_period" name="daily_period" onchange="this.form.submit()"
                     style="border-radius:6px; padding:6px 10px; font-size:12px; color:#111827; background:#fff;">
                 @foreach($availableMonths as $ym)
@@ -702,82 +728,125 @@
     $evidenceRowsList = $evidenceRowsCol->all();
     $hasEvidence      = count($evidenceRowsList) > 0;
     $attachmentCount  = $attachments->count();
-    $evidencePages    = array_chunk($evidenceRowsList, 3);
+    $evidencePages    = array_chunk($evidenceRowsList, 2);
 
-    /* ── Lampiran Inventory Stock (untuk PR Consumable) ── */
+    /* ── Periode Bulan Acuan untuk Stock & Daily Inventory ── */
+    $refDate     = \Carbon\Carbon::createFromFormat('Y-m', $selectedPeriod);
+    $dailyMonth  = $p['daily_inventory_month'] ?? $refDate->translatedFormat('F Y');
+    $daysInMonth = (int) ($p['daily_inventory_days'] ?? $refDate->daysInMonth);
+    $startM      = $refDate->copy()->startOfMonth();
+    $endM        = $refDate->copy()->endOfMonth();
+
+    /* ── Lampiran Inventory Stock: Ambil SEMUA barang stock dari departemen pembuat PR ── */
     $inventoryStocks = collect($p['inventory_stocks'] ?? $p['stock_attachments'] ?? [])->values();
 
-    if ($inventoryStocks->isEmpty() && $isConsumablePr && $prItemsCol->isNotEmpty()) {
-        $deptId = $p['department_id'] ?? null;
+    if ($inventoryStocks->isEmpty() && $isConsumablePr) {
+        if (class_exists(\App\Models\DepartmentStock::class) && class_exists(\App\Models\Item::class)) {
+            $deptStocks = \App\Models\DepartmentStock::with(['item.unit'])
+                ->when($resolvedDeptId, fn ($q) => $q->where('department_id', $resolvedDeptId))
+                ->get()
+                ->filter(fn ($ds) => $ds->item !== null)
+                ->groupBy('item_id');
 
-        $inventoryStocks = $prItemsCol->map(function ($it) use ($deptId) {
-            $itemName  = (string) (is_array($it) ? ($it['item_name'] ?? $it['name'] ?? '-') : ($it->item_name ?? $it->name ?? '-'));
-            $unit      = (string) (is_array($it) ? ($it['unit_name'] ?? $it['unit'] ?? 'pcs') : ($it->unit->name ?? $it->unit ?? 'pcs'));
-            $minStock  = is_array($it) ? ($it['min_stock'] ?? null) : ($it->min_stock ?? null);
-            $lastStock = is_array($it) ? ($it['last_stock'] ?? null) : ($it->last_stock ?? null);
-            $reqMonths = (int) (is_array($it) ? ($it['required_months'] ?? $it['required_time'] ?? 1) : ($it->required_months ?? $it->required_time ?? 1));
-            $remarks   = is_array($it) ? ($it['remarks'] ?? null) : ($it->remarks ?? null);
-            $itemId    = is_array($it) ? ($it['consumable_item_id'] ?? null) : ($it->consumable_item_id ?? null);
+            if ($deptStocks->isNotEmpty()) {
+                // Ambil tanggal transaksi terakhir di bulan terpilih (jika ada) untuk menghitung posisi stok akhir bulan tersebut
+                $usageAfterMonth = \Illuminate\Support\Facades\DB::table('stock_usages')
+                    ->selectRaw('department_stock_id, SUM(quantity_used) as qty')
+                    ->where('created_at', '>', $endM->toDateTimeString())
+                    ->groupBy('department_stock_id')
+                    ->pluck('qty', 'department_stock_id');
 
-            if (($minStock === null || $lastStock === null) && class_exists(\App\Models\Item::class)) {
-                $needle    = strtolower(trim($itemName));
-                $stockItem = \App\Models\Item::query()
-                        ->whereRaw('LOWER(TRIM(item_name)) = ?', [$needle])
-                        ->first()
-                    ?? \App\Models\Item::query()
-                        ->where('item_name', 'like', '%' . trim($itemName) . '%')
-                        ->first();
+                $inAfterMonth = \Illuminate\Support\Facades\DB::table('stock_ins')
+                    ->selectRaw('department_stock_id, SUM(quantity_in) as qty')
+                    ->where('created_at', '>', $endM->toDateTimeString())
+                    ->groupBy('department_stock_id')
+                    ->pluck('qty', 'department_stock_id');
 
-                if ($stockItem) {
-                    $itemId = $stockItem->id;
+                $inventoryStocks = $deptStocks->map(function ($rows, $itemId) use ($usageAfterMonth, $inAfterMonth) {
+                    $firstRow   = $rows->first();
+                    $stockItem  = $firstRow->item;
+                    $unitName   = (string) ($stockItem->unit?->name ?? 'pcs');
+                    $minVal     = (float) ($stockItem->minimum_stock ?? 0);
 
-                    if ($minStock === null) {
-                        $minStock = (float) ($stockItem->minimum_stock ?? 0);
-                    }
+                    // Stok akhir bulan terpilih = stok saat ini - pemasukan setelah bulan tsb + pemakaian setelah bulan tsb
+                    $currentSum = (float) $rows->sum('stock');
+                    $afterIn    = (float) $rows->sum(fn ($r) => (float) ($inAfterMonth[$r->id] ?? 0));
+                    $afterUsage = (float) $rows->sum(fn ($r) => (float) ($usageAfterMonth[$r->id] ?? 0));
+                    $lastVal    = max(0.0, $currentSum - $afterIn + $afterUsage);
 
-                    if ($unit === '' || $unit === '-') {
-                        $unit = (string) ($stockItem->unit?->name ?? 'pcs');
-                    }
+                    return [
+                        'item_id'         => (int) $itemId,
+                        'ds_ids'          => $rows->pluck('id')->all(),
+                        'item_name'       => (string) ($stockItem->item_name ?? '-'),
+                        'unit'            => $unitName !== '' ? $unitName : 'pcs',
+                        'min_stock'       => $minVal,
+                        'last_stock'      => $lastVal,
+                        'required_months' => 1,
+                        'remarks'         => $lastVal <= $minVal ? 'Need to buy' : 'Still OK',
+                    ];
+                })
+                ->sortBy(fn ($row) => strtolower($row['item_name']))
+                ->values();
+            }
+        }
 
-                    if ($lastStock === null) {
-                        if (class_exists(\App\Models\DepartmentStock::class)) {
-                            $stockQuery = \App\Models\DepartmentStock::where('item_id', $stockItem->id);
-                            if ($deptId) $stockQuery->where('department_id', $deptId);
-                            $lastStock = (float) $stockQuery->sum('stock');
-                        } else {
-                            $lastStock = (float) ($stockItem->current_stock ?? 0);
+        // Fallback jika tabel DepartmentStock kosong: ambil dari item PR
+        if ($inventoryStocks->isEmpty() && $prItemsCol->isNotEmpty()) {
+            $inventoryStocks = $prItemsCol->map(function ($it) use ($resolvedDeptId) {
+                $itemName  = (string) (is_array($it) ? ($it['item_name'] ?? $it['name'] ?? '-') : ($it->item_name ?? $it->name ?? '-'));
+                $unit      = (string) (is_array($it) ? ($it['unit_name'] ?? $it['unit'] ?? 'pcs') : ($it->unit->name ?? $it->unit ?? 'pcs'));
+                $minStock  = is_array($it) ? ($it['min_stock'] ?? null) : ($it->min_stock ?? null);
+                $lastStock = is_array($it) ? ($it['last_stock'] ?? null) : ($it->last_stock ?? null);
+                $reqMonths = (int) (is_array($it) ? ($it['required_months'] ?? $it['required_time'] ?? 1) : ($it->required_months ?? $it->required_time ?? 1));
+                $remarks   = is_array($it) ? ($it['remarks'] ?? null) : ($it->remarks ?? null);
+                $itemId    = is_array($it) ? ($it['consumable_item_id'] ?? null) : ($it->consumable_item_id ?? null);
+
+                if (($minStock === null || $lastStock === null) && class_exists(\App\Models\Item::class)) {
+                    $needle    = strtolower(trim($itemName));
+                    $stockItem = \App\Models\Item::query()
+                            ->whereRaw('LOWER(TRIM(item_name)) = ?', [$needle])
+                            ->first()
+                        ?? \App\Models\Item::query()
+                            ->where('item_name', 'like', '%' . trim($itemName) . '%')
+                            ->first();
+
+                    if ($stockItem) {
+                        $itemId = $stockItem->id;
+                        if ($minStock === null) $minStock = (float) ($stockItem->minimum_stock ?? 0);
+                        if ($unit === '' || $unit === '-') $unit = (string) ($stockItem->unit?->name ?? 'pcs');
+                        if ($lastStock === null) {
+                            if (class_exists(\App\Models\DepartmentStock::class)) {
+                                $stockQuery = \App\Models\DepartmentStock::where('item_id', $stockItem->id);
+                                if ($resolvedDeptId) $stockQuery->where('department_id', $resolvedDeptId);
+                                $lastStock = (float) $stockQuery->sum('stock');
+                            } else {
+                                $lastStock = (float) ($stockItem->current_stock ?? 0);
+                            }
                         }
                     }
                 }
-            }
 
-            $minVal  = (float) ($minStock ?? 0);
-            $lastVal = (float) ($lastStock ?? 0);
+                $minVal  = (float) ($minStock ?? 0);
+                $lastVal = (float) ($lastStock ?? 0);
 
-            return [
-                'item_id'         => $itemId,
-                'item_name'       => $itemName,
-                'unit'            => $unit !== '' ? $unit : 'pcs',
-                'min_stock'       => $minVal,
-                'last_stock'      => $lastVal,
-                'required_months' => $reqMonths > 0 ? $reqMonths : 1,
-                'remarks'         => $remarks ?: ($lastVal <= $minVal ? 'Need to buy' : 'Still OK'),
-            ];
-        })->values();
+                return [
+                    'item_id'         => $itemId,
+                    'ds_ids'          => [],
+                    'item_name'       => $itemName,
+                    'unit'            => $unit !== '' ? $unit : 'pcs',
+                    'min_stock'       => $minVal,
+                    'last_stock'      => $lastVal,
+                    'required_months' => $reqMonths > 0 ? $reqMonths : 1,
+                    'remarks'         => $remarks ?: ($lastVal <= $minVal ? 'Need to buy' : 'Still OK'),
+                ];
+            })->values();
+        }
     }
 
-    /* ── Lampiran Daily Inventory (U | I | Stock dari Daily Log per Bulan) ── */
+    /* ── Lampiran Daily Inventory (U | I | Stock PER HARI untuk semua barang departemen di bulan terpilih) ── */
     $dailyInventory = collect($p['daily_inventory'] ?? [])->values();
-    $refPeriod      = preg_match('/^\d{4}-\d{2}$/', (string) $selectedPeriod) ? $selectedPeriod : now()->format('Y-m');
-    $refDate        = \Carbon\Carbon::createFromFormat('Y-m', $refPeriod);
-    $dailyMonth     = $p['daily_inventory_month'] ?? $refDate->translatedFormat('F Y');
-    $daysInMonth    = (int) ($p['daily_inventory_days'] ?? $refDate->daysInMonth);
 
     if ($dailyInventory->isEmpty() && $isConsumablePr && $inventoryStocks->isNotEmpty()) {
-        $startM      = $refDate->copy()->startOfMonth();
-        $endM        = $refDate->copy()->endOfMonth();
-        $deptId      = $p['department_id'] ?? null;
-
         $usageByDs = \Illuminate\Support\Facades\DB::table('stock_usages')
             ->selectRaw('department_stock_id, DAY(created_at) as day_num, SUM(quantity_used) as total_u')
             ->whereBetween('created_at', [$startM->toDateTimeString(), $endM->toDateTimeString()])
@@ -792,16 +861,17 @@
             ->get()
             ->groupBy('department_stock_id');
 
-        $dailyInventory = $inventoryStocks->map(function ($inv) use ($daysInMonth, $deptId, $usageByDs, $inByDs) {
+        $dailyInventory = $inventoryStocks->map(function ($inv) use ($daysInMonth, $resolvedDeptId, $usageByDs, $inByDs) {
             $name = (string) ($inv['item_name'] ?? '-');
             $rawDays = [];
             for ($d = 1; $d <= $daysInMonth; $d++) {
                 $rawDays[$d] = ['u' => 0.0, 'i' => 0.0, 'stock' => 0.0];
             }
 
-            if (class_exists(\App\Models\DepartmentStock::class)) {
+            $dsIds = collect($inv['ds_ids'] ?? []);
+            if ($dsIds->isEmpty() && class_exists(\App\Models\DepartmentStock::class)) {
                 $dsQuery = \App\Models\DepartmentStock::query()
-                    ->when($deptId, fn ($q) => $q->where('department_id', $deptId));
+                    ->when($resolvedDeptId, fn ($q) => $q->where('department_id', $resolvedDeptId));
 
                 if (!empty($inv['item_id'])) {
                     $dsQuery->where('item_id', $inv['item_id']);
@@ -813,23 +883,24 @@
                         $dsQuery->whereRaw('1 = 0');
                     }
                 }
+                $dsIds = $dsQuery->pluck('id');
+            }
 
-                foreach ($dsQuery->pluck('id') as $dsId) {
-                    foreach ($usageByDs->get($dsId, collect()) as $row) {
-                        $d = (int) $row->day_num;
-                        if (isset($rawDays[$d])) $rawDays[$d]['u'] += (float) $row->total_u;
-                    }
-                    foreach ($inByDs->get($dsId, collect()) as $row) {
-                        $d = (int) $row->day_num;
-                        if (isset($rawDays[$d])) $rawDays[$d]['i'] += (float) $row->total_i;
-                    }
+            foreach ($dsIds as $dsId) {
+                foreach ($usageByDs->get($dsId, collect()) as $row) {
+                    $d = (int) $row->day_num;
+                    if (isset($rawDays[$d])) $rawDays[$d]['u'] += (float) $row->total_u;
+                }
+                foreach ($inByDs->get($dsId, collect()) as $row) {
+                    $d = (int) $row->day_num;
+                    if (isset($rawDays[$d])) $rawDays[$d]['i'] += (float) $row->total_i;
                 }
             }
 
             $totalU    = collect($rawDays)->sum('u');
             $totalI    = collect($rawDays)->sum('i');
             $closing   = (float) ($inv['last_stock'] ?? 0);
-            $prevStock = $closing - $totalI + $totalU;
+            $prevStock = max(0.0, $closing - $totalI + $totalU);
 
             $running = $prevStock;
             for ($d = 1; $d <= $daysInMonth; $d++) {
@@ -959,8 +1030,8 @@
                             <th style="width: 45%;" class="center bold">Total Price</th>
                         </tr>
                         <tr>
-                            <td style="height: 62px;" class="center bold">{{ $winner ? $vName($winner) : '-' }}</td>
-                            <td style="height: 62px;" class="center">
+                            <td style="height: 54px;" class="center bold">{{ $winner ? $vName($winner) : '-' }}</td>
+                            <td style="height: 54px;" class="center">
                                 @if($winner)
                                     <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
                                     <strong>{{ $taxLabel($winner) }}</strong>
@@ -1000,8 +1071,8 @@
                 <th style="width: 45%;" class="center bold">Total Price</th>
             </tr>
             <tr>
-                <td style="height: 56px;" class="center bold">{{ $winner ? $vName($winner) : '-' }}</td>
-                <td style="height: 56px;" class="center">
+                <td style="height: 48px;" class="center bold">{{ $winner ? $vName($winner) : '-' }}</td>
+                <td style="height: 48px;" class="center">
                     @if($winner)
                         <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
                         <strong>{{ $taxLabel($winner) }}</strong>
@@ -1150,7 +1221,7 @@
                                                     &nbsp;<span class="winner-badge">&#10003; {{ $winnerLabel }}</span>
                                                 @endif
                                             </td>
-                                            <td style="text-align: right;">{{ \Illuminate\Support\Str::limit($cleanAttachmentName($cell['item']), 26) }}</td>
+                                            <td style="text-align: right;">{{ \Illuminate\Support\Str::limit($cleanAttachmentName($cell['item']), 34) }}</td>
                                         </tr>
                                     </table>
                                     <div class="att-img-wrap">
@@ -1172,12 +1243,15 @@
     @endforeach
 @endif
 
-{{-- ═══ LAMPIRAN INVENTORY STOCK (CONSUMABLE) ═══ --}}
+{{-- ═══ LAMPIRAN INVENTORY STOCK (SEMUA BARANG DEPARTEMEN PEMBUAT PR) ═══ --}}
 @if($isConsumablePr && $inventoryStocks->isNotEmpty())
     <div class="sheet inventory-stock-section">
         @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
 
         <h2 class="csum-title">LAMPIRAN INVENTORY STOCK</h2>
+        <div class="csum-subtitle">
+            Departemen: {{ $resolvedDeptName !== '' ? $resolvedDeptName : '-' }} &nbsp;|&nbsp; Periode: {{ $dailyMonth }}
+        </div>
 
         <table class="inv-table">
             <thead>
@@ -1220,23 +1294,26 @@
         @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
 
         <h2 class="csum-title">DAILY CONSUMABLE INVENTORY — {{ strtoupper($dailyMonth) }}</h2>
+        <div class="csum-subtitle">
+            Departemen: {{ $resolvedDeptName !== '' ? $resolvedDeptName : '-' }}
+        </div>
 
         @foreach($dayRanges as $range)
             @if($range['start'] <= $range['end'])
                 <table class="daily-table">
                     <thead>
                         <tr>
-                            <th rowspan="2" class="daily-hdr-main" style="width: 2.5%;">No</th>
-                            <th rowspan="2" class="daily-hdr-main" style="width: 14%;">Consumable Item</th>
-                            <th rowspan="2" class="daily-hdr-main" style="width: 5.5%;">Unit</th>
-                            <th rowspan="2" class="daily-hdr-main" style="width: 5.5%;">Prev.<br>Stock</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: 2.2%;">No</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: 12.8%;">Consumable Item</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: 4.5%;">Unit</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: 4.5%;">Prev.<br>Stock</th>
                             @for($d = $range['start']; $d <= $range['end']; $d++)
                                 <th colspan="3" class="daily-hdr-day">{{ $d }}</th>
                             @endfor
                             @if($range['show_summary'])
-                                <th rowspan="2" class="daily-hdr-main" style="width: 4.5%;">Tot<br>U</th>
-                                <th rowspan="2" class="daily-hdr-main" style="width: 4.5%;">Tot<br>I</th>
-                                <th rowspan="2" class="daily-hdr-main" style="width: 5.5%;">Last<br>Stock</th>
+                                <th rowspan="2" class="daily-hdr-main" style="width: 3.5%;">Tot<br>U</th>
+                                <th rowspan="2" class="daily-hdr-main" style="width: 3.5%;">Tot<br>I</th>
+                                <th rowspan="2" class="daily-hdr-main" style="width: 4.5%;">Last<br>Stock</th>
                             @endif
                         </tr>
                         <tr>
@@ -1251,7 +1328,7 @@
                         @foreach($dailyInventory as $idx => $row)
                             <tr>
                                 <td>{{ $idx + 1 }}</td>
-                                <td class="col-item">{{ $row['item_name'] ?? '-' }}</td>
+                                <td class="col-item" title="{{ $row['item_name'] ?? '-' }}">{{ $row['item_name'] ?? '-' }}</td>
                                 <td>{{ $row['unit'] ?? '-' }}</td>
                                 <td style="font-weight: bold;">{{ (float) ($row['prev_stock'] ?? 0) + 0 }}</td>
                                 @for($d = $range['start']; $d <= $range['end']; $d++)
