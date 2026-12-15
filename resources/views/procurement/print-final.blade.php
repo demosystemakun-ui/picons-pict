@@ -236,13 +236,23 @@
     .inv-table thead th { background: #f3f4f6; font-weight: bold; text-align: center; }
 
     .daily-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 6.5px; color: #000; margin-bottom: 10px; }
-    .daily-table th, .daily-table td { border: 1px solid #000; padding: 2px 1px; text-align: center; vertical-align: middle; overflow: hidden; }
+    .daily-table th, .daily-table td { border: 1px solid #000; padding: 2px 1px; text-align: center; vertical-align: middle; overflow: hidden; white-space: nowrap; }
     .daily-hdr-main { background: #1f4e78; color: #fff; font-weight: bold; }
     .daily-hdr-day { background: #d9e1f2; font-weight: bold; }
     .col-u { background: #ddebf7; }
     .col-i { background: #fff2cc; }
     .col-s { background: #e2efda; font-weight: 600; }
     .daily-table .col-item { text-align: left; padding-left: 4px; white-space: nowrap; text-overflow: ellipsis; }
+    .col-status-ok {
+        background: #dcfce7;
+        color: #15803d;
+        font-weight: bold;
+    }
+    .col-status-ng {
+        background: #fee2e2;
+        color: #b91c1c;
+        font-weight: bold;
+    }
 </style>
 </head>
 <body>
@@ -749,7 +759,6 @@
                 ->groupBy('item_id');
 
             if ($deptStocks->isNotEmpty()) {
-                // Ambil tanggal transaksi terakhir di bulan terpilih (jika ada) untuk menghitung posisi stok akhir bulan tersebut
                 $usageAfterMonth = \Illuminate\Support\Facades\DB::table('stock_usages')
                     ->selectRaw('department_stock_id, SUM(quantity_used) as qty')
                     ->where('created_at', '>', $endM->toDateTimeString())
@@ -768,7 +777,6 @@
                     $unitName   = (string) ($stockItem->unit?->name ?? 'pcs');
                     $minVal     = (float) ($stockItem->minimum_stock ?? 0);
 
-                    // Stok akhir bulan terpilih = stok saat ini - pemasukan setelah bulan tsb + pemakaian setelah bulan tsb
                     $currentSum = (float) $rows->sum('stock');
                     $afterIn    = (float) $rows->sum(fn ($r) => (float) ($inAfterMonth[$r->id] ?? 0));
                     $afterUsage = (float) $rows->sum(fn ($r) => (float) ($usageAfterMonth[$r->id] ?? 0));
@@ -790,7 +798,6 @@
             }
         }
 
-        // Fallback jika tabel DepartmentStock kosong: ambil dari item PR
         if ($inventoryStocks->isEmpty() && $prItemsCol->isNotEmpty()) {
             $inventoryStocks = $prItemsCol->map(function ($it) use ($resolvedDeptId) {
                 $itemName  = (string) (is_array($it) ? ($it['item_name'] ?? $it['name'] ?? '-') : ($it->item_name ?? $it->name ?? '-'));
@@ -843,7 +850,12 @@
         }
     }
 
-    /* ── Lampiran Daily Inventory (U | I | Stock PER HARI untuk semua barang departemen di bulan terpilih) ── */
+    $minStockMap = collect($inventoryStocks ?? [])->mapWithKeys(function ($inv) {
+        $key = strtolower(trim((string) ($inv['item_name'] ?? '')));
+        return $key !== '' ? [$key => (float) ($inv['min_stock'] ?? 0)] : [];
+    });
+
+    /* ── Lampiran Daily Inventory (U | I | Stock PER HARI) ── */
     $dailyInventory = collect($p['daily_inventory'] ?? [])->values();
 
     if ($dailyInventory->isEmpty() && $isConsumablePr && $inventoryStocks->isNotEmpty()) {
@@ -900,6 +912,7 @@
             $totalU    = collect($rawDays)->sum('u');
             $totalI    = collect($rawDays)->sum('i');
             $closing   = (float) ($inv['last_stock'] ?? 0);
+            $stdStock  = (float) ($inv['min_stock'] ?? 0);
             $prevStock = max(0.0, $closing - $totalI + $totalU);
 
             $running = $prevStock;
@@ -911,11 +924,13 @@
             return [
                 'item_name'  => $name,
                 'unit'       => $inv['unit'] ?? 'Pieces',
+                'min_stock'  => $stdStock,
                 'prev_stock' => $prevStock,
                 'days'       => $rawDays,
                 'total_u'    => $totalU,
                 'total_i'    => $totalI,
                 'last_stock' => $closing,
+                'status'     => $closing <= $stdStock ? 'NG' : 'OK',
             ];
         })->values();
     }
@@ -1288,7 +1303,7 @@
     </div>
 @endif
 
-{{-- ═══ LAMPIRAN DAILY INVENTORY (U | I | Stock PER HARI) ═══ --}}
+{{-- ═══ LAMPIRAN DAILY INVENTORY (U | I | Stock PER HARI + STATUS) ═══ --}}
 @if($isConsumablePr && $dailyInventory->isNotEmpty())
     <div class="sheet daily-inventory-section">
         @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
@@ -1303,17 +1318,18 @@
                 <table class="daily-table">
                     <thead>
                         <tr>
-                            <th rowspan="2" class="daily-hdr-main" style="width: 2.2%;">No</th>
-                            <th rowspan="2" class="daily-hdr-main" style="width: 12.8%;">Consumable Item</th>
-                            <th rowspan="2" class="daily-hdr-main" style="width: 4.5%;">Unit</th>
-                            <th rowspan="2" class="daily-hdr-main" style="width: 4.5%;">Prev.<br>Stock</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: {{ $range['show_summary'] ? '2.2%' : '2.4%' }};">No</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: {{ $range['show_summary'] ? '13.0%' : '14.5%' }};">Consumable Item</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: {{ $range['show_summary'] ? '3.8%' : '4.4%' }};">Unit</th>
+                            <th rowspan="2" class="daily-hdr-main" style="width: {{ $range['show_summary'] ? '4.0%' : '4.6%' }};">Prev.<br>Stock</th>
                             @for($d = $range['start']; $d <= $range['end']; $d++)
                                 <th colspan="3" class="daily-hdr-day">{{ $d }}</th>
                             @endfor
                             @if($range['show_summary'])
-                                <th rowspan="2" class="daily-hdr-main" style="width: 3.5%;">Tot<br>U</th>
-                                <th rowspan="2" class="daily-hdr-main" style="width: 3.5%;">Tot<br>I</th>
-                                <th rowspan="2" class="daily-hdr-main" style="width: 4.5%;">Last<br>Stock</th>
+                                <th rowspan="2" class="daily-hdr-main" style="width: 3.0%;">Tot<br>U</th>
+                                <th rowspan="2" class="daily-hdr-main" style="width: 3.0%;">Tot<br>I</th>
+                                <th rowspan="2" class="daily-hdr-main" style="width: 3.6%;">Last<br>Stock</th>
+                                <th rowspan="2" class="daily-hdr-main" style="width: 3.4%;">Status</th>
                             @endif
                         </tr>
                         <tr>
@@ -1326,6 +1342,13 @@
                     </thead>
                     <tbody>
                         @foreach($dailyInventory as $idx => $row)
+                            @php
+                                $itemKey   = strtolower(trim((string) ($row['item_name'] ?? '')));
+                                $stdStock  = (float) ($row['min_stock'] ?? $minStockMap[$itemKey] ?? 0);
+                                $lastStock = (float) ($row['last_stock'] ?? 0);
+                                $statusLbl = $row['status'] ?? ($lastStock <= $stdStock ? 'NG' : 'OK');
+                                $isNg      = strtoupper(trim((string) $statusLbl)) === 'NG';
+                            @endphp
                             <tr>
                                 <td>{{ $idx + 1 }}</td>
                                 <td class="col-item" title="{{ $row['item_name'] ?? '-' }}">{{ $row['item_name'] ?? '-' }}</td>
@@ -1344,7 +1367,8 @@
                                 @if($range['show_summary'])
                                     <td style="font-weight: bold;">{{ (float) ($row['total_u'] ?? 0) + 0 }}</td>
                                     <td style="font-weight: bold;">{{ (float) ($row['total_i'] ?? 0) + 0 }}</td>
-                                    <td style="font-weight: bold;">{{ (float) ($row['last_stock'] ?? 0) + 0 }}</td>
+                                    <td style="font-weight: bold;">{{ $lastStock + 0 }}</td>
+                                    <td class="{{ $isNg ? 'col-status-ng' : 'col-status-ok' }}">{{ strtoupper((string) $statusLbl) }}</td>
                                 @endif
                             </tr>
                         @endforeach
@@ -1430,3 +1454,5 @@
 </div>
 </body>
 </html>
+
+<!-- sfsfsfs -->

@@ -1282,7 +1282,7 @@ class ProcurementRequestController extends Controller
         }
     }
 
-   public function pdfFinal(ProcurementRequest $procurementRequest)
+  public function pdfFinal(ProcurementRequest $procurementRequest)
     {
         if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
             abort(403, 'Unauthorized action.');
@@ -1299,107 +1299,79 @@ class ProcurementRequestController extends Controller
         $pr1['is_draft'] = $isDraft1;
 
         $hasConsumable = !empty($procurement['is_consumable']);
-        $fpdiAvailable = class_exists(Fpdi::class);
+        $fpdiAvailable = class_exists(\setasign\Fpdi\Fpdi::class);
 
-        $tmpFiles = [];
+        $tmpFiles   = [];
         $pdfContent = null;
 
         if ($hasConsumable && $fpdiAvailable) {
-            $tmpPortraitTop    = tempnam(sys_get_temp_dir(), 'pr_p1_') . '.pdf';
-            $tmpLandscapeDaily = tempnam(sys_get_temp_dir(), 'pr_ld_') . '.pdf';
-            $tmpPortraitBottom = tempnam(sys_get_temp_dir(), 'pr_p2_') . '.pdf';
-            $tmpMerged         = tempnam(sys_get_temp_dir(), 'pr_mg_') . '.pdf';
-            $tmpFiles = [$tmpPortraitTop, $tmpLandscapeDaily, $tmpPortraitBottom, $tmpMerged];
+            $tmpTop    = tempnam(sys_get_temp_dir(), 'pr_p1_') . '.pdf';
+            $tmpDaily  = tempnam(sys_get_temp_dir(), 'pr_ld_') . '.pdf';
+            $tmpBottom = tempnam(sys_get_temp_dir(), 'pr_p2_') . '.pdf';
+            $tmpMerged = tempnam(sys_get_temp_dir(), 'pr_mg_') . '.pdf';
+            $tmpFiles  = [$tmpTop, $tmpDaily, $tmpBottom, $tmpMerged];
 
             try {
                 $binTop = Pdf::loadView('procurement.pdf-final', [
-                    'procurement' => $procurement,
-                    'pr1'         => $pr1,
-                    'isDraft'     => $isDraft,
-                    'isDraft1'    => $isDraft1,
-                    'isDraft2'    => $isDraft2,
-                    'pdfSection'  => 'portrait_before_daily',
+                    'procurement' => $procurement, 'pr1' => $pr1,
+                    'isDraft' => $isDraft, 'isDraft1' => $isDraft1, 'isDraft2' => $isDraft2,
+                    'pdfSection' => 'portrait_before_daily',
                 ])->setPaper('a4', 'portrait')->output();
 
                 $binDaily = Pdf::loadView('procurement.pdf-final', [
-                    'procurement' => $procurement,
-                    'pr1'         => $pr1,
-                    'isDraft'     => $isDraft,
-                    'isDraft1'    => $isDraft1,
-                    'isDraft2'    => $isDraft2,
-                    'pdfSection'  => 'daily_landscape',
+                    'procurement' => $procurement, 'pr1' => $pr1,
+                    'isDraft' => $isDraft, 'isDraft1' => $isDraft1, 'isDraft2' => $isDraft2,
+                    'pdfSection' => 'daily_landscape',
                 ])->setPaper('a4', 'landscape')->output();
 
                 $binBottom = Pdf::loadView('procurement.pdf-final', [
-                    'procurement' => $procurement,
-                    'pr1'         => $pr1,
-                    'isDraft'     => $isDraft,
-                    'isDraft1'    => $isDraft1,
-                    'isDraft2'    => $isDraft2,
-                    'pdfSection'  => 'portrait_after_daily',
+                    'procurement' => $procurement, 'pr1' => $pr1,
+                    'isDraft' => $isDraft, 'isDraft1' => $isDraft1, 'isDraft2' => $isDraft2,
+                    'pdfSection' => 'portrait_after_daily',
                 ])->setPaper('a4', 'portrait')->output();
 
-                file_put_contents($tmpPortraitTop, $binTop);
-                file_put_contents($tmpLandscapeDaily, $binDaily);
-                file_put_contents($tmpPortraitBottom, $binBottom);
+                file_put_contents($tmpTop, $binTop);
+                file_put_contents($tmpDaily, $binDaily);
+                file_put_contents($tmpBottom, $binBottom);
 
-                $fpdi = new Fpdi();
-                $importPages = function (string $filePath, string $expectedOrientation) use ($fpdi): int {
-                    if (!is_file($filePath) || filesize($filePath) === 0) {
-                        return 0;
-                    }
-                    $pageCount = $fpdi->setSourceFile($filePath);
-                    for ($pageNo = 1; $pageNo <= $pageCount; $pageNo++) {
-                        $tplId = $fpdi->importPage($pageNo);
+                $fpdi = new \setasign\Fpdi\Fpdi();
+                $appendPages = function (string $filePath, string $mode) use ($fpdi): int {
+                    if (!is_file($filePath) || filesize($filePath) === 0) return 0;
+                    $count = $fpdi->setSourceFile($filePath);
+                    for ($i = 1; $i <= $count; $i++) {
+                        $tplId = $fpdi->importPage($i);
                         $size  = $fpdi->getTemplateSize($tplId);
                         $w = (float) $size['width'];
                         $h = (float) $size['height'];
-                        $orientation = $expectedOrientation === 'L'
-                            ? ($w >= $h ? 'L' : 'L')
-                            : ($h >= $w ? 'P' : 'P');
-
-                        $fpdi->AddPage($orientation, $expectedOrientation === 'L' ? [max($w, $h), min($w, $h)] : [min($w, $h), max($w, $h)]);
+                        $fpdi->AddPage($mode, $mode === 'L' ? [max($w, $h), min($w, $h)] : [min($w, $h), max($w, $h)]);
                         $fpdi->useTemplate($tplId);
                     }
-                    return $pageCount;
+                    return $count;
                 };
 
-                $importPages($tmpPortraitTop, 'P');
-                $dailyPages = $importPages($tmpLandscapeDaily, 'L');
-                $importPages($tmpPortraitBottom, 'P');
+                $appendPages($tmpTop, 'P');
+                $dailyPages = $appendPages($tmpDaily, 'L');
+                $appendPages($tmpBottom, 'P');
 
                 if ($dailyPages === 0) {
-                    throw new \RuntimeException('Daily landscape PDF kosong (0 halaman).');
+                    throw new \RuntimeException('Daily landscape PDF kosong.');
                 }
 
                 $fpdi->Output('F', $tmpMerged);
                 $pdfContent = file_get_contents($tmpMerged);
             } catch (Throwable $e) {
                 Log::error('pdfFinal FPDI merge gagal untuk PR #' . $procurementRequest->id . ': ' . $e->getMessage());
-                if (app()->environment('local')) {
-                    throw $e;
-                }
+                if (app()->environment('local')) throw $e;
             } finally {
-                foreach ($tmpFiles as $f) {
-                    @unlink($f);
-                }
+                foreach ($tmpFiles as $f) @unlink($f);
             }
-        } else {
-            Log::warning('pdfFinal skip FPDI merge', [
-                'pr_id'         => $procurementRequest->id,
-                'is_consumable' => $hasConsumable,
-                'fpdi_exists'   => $fpdiAvailable,
-            ]);
         }
 
         if (!$pdfContent) {
             $pdfContent = Pdf::loadView('procurement.pdf-final', [
-                'procurement' => $procurement,
-                'pr1'         => $pr1,
-                'isDraft'     => $isDraft,
-                'isDraft1'    => $isDraft1,
-                'isDraft2'    => $isDraft2,
-                'pdfSection'  => 'all',
+                'procurement' => $procurement, 'pr1' => $pr1,
+                'isDraft' => $isDraft, 'isDraft1' => $isDraft1, 'isDraft2' => $isDraft2,
+                'pdfSection' => 'all',
             ])->setPaper('a4', 'portrait')->output();
         }
 
@@ -1411,7 +1383,6 @@ class ProcurementRequestController extends Controller
             Storage::disk('r2')->put($filePath, $pdfContent, 'public');
             return redirect()->away(Storage::disk('r2')->url($filePath));
         } catch (Throwable $e) {
-            Log::warning('Gagal upload PDF Final PR ke R2: ' . $e->getMessage());
             return response($pdfContent, 200, [
                 'Content-Type'        => 'application/pdf',
                 'Content-Disposition' => 'inline; filename="' . $filename . '"',
