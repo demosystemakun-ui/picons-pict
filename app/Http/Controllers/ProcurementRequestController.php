@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use setasign\Fpdi\Fpdi;
 use Throwable;
 
 class ProcurementRequestController extends Controller
@@ -94,7 +95,6 @@ class ProcurementRequestController extends Controller
             ->orderByDesc('id')
             ->get();
 
-        // Cadangan: ambil purchase langsung dari tabel jika relasi di model tidak ada
         $purchasesByPr = $purchaseFk
             ? Purchase::whereIn($purchaseFk, $records->pluck('id'))->get()->groupBy($purchaseFk)
             : collect();
@@ -1148,7 +1148,6 @@ class ProcurementRequestController extends Controller
             $procurement[$flag] = (bool) ($procurementRequest->{$flag} ?? false);
         }
 
-        // Ambil daftar custom signatures (jika ada) tanpa memaksa PIC masuk
         $rawCustomSigs = $final?->custom_signatures
             ?? $final?->custom_signatures_json
             ?? $procurementRequest->custom_signatures
@@ -1170,7 +1169,6 @@ class ProcurementRequestController extends Controller
         $opsRow = $findSigner(['ops', 'operational']);
         $cooRow = $findSigner(['coo']);
 
-        // Slot ke-3 atas fleksibel: HRGA / PIC / role non-keuangan non-direksi lainnya
         $flexTopRow = $findSigner(['hrga', 'hr', 'ga', 'pic']);
         if (!$flexTopRow) {
             $flexTopRow = $customList->first(function ($row) use ($opsRow, $cooRow) {
@@ -1193,7 +1191,6 @@ class ProcurementRequestController extends Controller
         $cfoRow = $findSigner(['cfo']);
         $ceoRow = $findSigner(['ceo', 'president']);
 
-        // 3 atas: Ops. MGR, COO, dan slot fleksibel (HRGA / PIC / custom), nama opsional
         $procurement['signatures'] = [
             [
                 'role'     => 'Ops. MGR',
@@ -1212,7 +1209,6 @@ class ProcurementRequestController extends Controller
             ],
         ];
 
-        // 3 bawah: Accounting MGR, CFO, CEO, nama opsional
         $procurement['bottom_signatures'] = [
             [
                 'role'     => 'Accounting MGR',
@@ -1293,14 +1289,101 @@ class ProcurementRequestController extends Controller
         }
 
         $procurement = $this->buildFinalPrViewData($procurementRequest, true);
-        $final = $this->resolveFinalComparisonRecord($procurementRequest);
-        $isDraft = $this->isDraftNumber($final?->final_number);
+        $final       = $this->resolveFinalComparisonRecord($procurementRequest);
 
-        $pdf = Pdf::loadView('procurement.pdf-final', compact('procurement', 'isDraft'))->setPaper('a4', 'portrait');
-        $cleanNo = preg_replace('/[^A-Za-z0-9_\-]/', '-', $procurement['no'] ?? $procurementRequest->no);
+        $isDraft1 = $this->isDraftNumber($procurementRequest->no);
+        $isDraft2 = $this->isDraftNumber($final?->final_number);
+        $isDraft  = $isDraft1 || $isDraft2;
+
+        $pr1 = $this->mapToPrintData($procurementRequest);
+        $pr1['is_draft'] = $isDraft1;
+
+        $pdfContent = null;
+
+        if (!empty($procurement['is_consumable']) && class_exists(Fpdi::class)) {
+            $tmpPortraitTop    = tempnam(sys_get_temp_dir(), 'pr_p1_') . '.pdf';
+            $tmpLandscapeDaily = tempnam(sys_get_temp_dir(), 'pr_ld_') . '.pdf';
+            $tmpPortraitBottom = tempnam(sys_get_temp_dir(), 'pr_p2_') . '.pdf';
+            $tmpMerged         = tempnam(sys_get_temp_dir(), 'pr_mg_') . '.pdf';
+
+            try {
+                // 1. Halaman Portrait Awal: PR 1, Final PR, Price Comparison, Lampiran Bukti, Inventory Stock
+                $binTop = Pdf::loadView('procurement.pdf-final', [
+                    'procurement' => $procurement,
+                    'pr1'         => $pr1,
+                    'isDraft'     => $isDraft,
+                    'isDraft1'    => $isDraft1,
+                    'isDraft2'    => $isDraft2,
+                    'pdfSection'  => 'portrait_before_daily',
+                ])->setPaper('a4', 'portrait')->output();
+
+                // 2. Halaman Landscape: Khusus Daily Consumable Inventory
+                $binDaily = Pdf::loadView('procurement.pdf-final', [
+                    'procurement' => $procurement,
+                    'pr1'         => $pr1,
+                    'isDraft'     => $isDraft,
+                    'isDraft1'    => $isDraft1,
+                    'isDraft2'    => $isDraft2,
+                    'pdfSection'  => 'daily_landscape',
+                ])->setPaper('a4', 'landscape')->output();
+
+                // 3. Halaman Portrait Akhir: Summary Purchase Consumable Operation
+                $binBottom = Pdf::loadView('procurement.pdf-final', [
+                    'procurement' => $procurement,
+                    'pr1'         => $pr1,
+                    'isDraft'     => $isDraft,
+                    'isDraft1'    => $isDraft1,
+                    'isDraft2'    => $isDraft2,
+                    'pdfSection'  => 'portrait_after_daily',
+                ])->setPaper('a4', 'portrait')->output();
+
+                file_put_contents($tmpPortraitTop, $binTop);
+                file_put_contents($tmpLandscapeDaily, $binDaily);
+                file_put_contents($tmpPortraitBottom, $binBottom);
+
+                $fpdi = new Fpdi();
+                $importPages = function (string $filePath) use ($fpdi): void {
+                    if (!is_file($filePath) || filesize($filePath) === 0) return;
+                    $pageCount = $fpdi->setSourceFile($filePath);
+                    for ($pageNo = 1; $pageNo <= $pageCount; $pageNo++) {
+                        $tplId = $fpdi->importPage($pageNo);
+                        $size  = $fpdi->getTemplateSize($tplId);
+                        $fpdi->AddPage($size['orientation'], [$size['width'], $size['height']]);
+                        $fpdi->useTemplate($tplId);
+                    }
+                };
+
+                $importPages($tmpPortraitTop);
+                $importPages($tmpLandscapeDaily);
+                $importPages($tmpPortraitBottom);
+
+                $fpdi->Output('F', $tmpMerged);
+                $pdfContent = file_get_contents($tmpMerged);
+            } catch (Throwable $e) {
+                Log::warning('Merge PDF FPDI gagal, fallback ke single-pass PDF: ' . $e->getMessage());
+                $pdfContent = null;
+            } finally {
+                @unlink($tmpPortraitTop);
+                @unlink($tmpLandscapeDaily);
+                @unlink($tmpPortraitBottom);
+                @unlink($tmpMerged);
+            }
+        }
+
+        if (!$pdfContent) {
+            $pdfContent = Pdf::loadView('procurement.pdf-final', [
+                'procurement' => $procurement,
+                'pr1'         => $pr1,
+                'isDraft'     => $isDraft,
+                'isDraft1'    => $isDraft1,
+                'isDraft2'    => $isDraft2,
+                'pdfSection'  => 'all',
+            ])->setPaper('a4', 'portrait')->output();
+        }
+
+        $cleanNo  = preg_replace('/[^A-Za-z0-9_\-]/', '-', $procurement['no'] ?? $procurementRequest->no);
         $filename = 'PR-FINAL-' . $cleanNo . '.pdf';
         $filePath = 'procurement_documents/' . date('Y/m') . '/' . $filename;
-        $pdfContent = $pdf->output();
 
         try {
             Storage::disk('r2')->put($filePath, $pdfContent, 'public');
