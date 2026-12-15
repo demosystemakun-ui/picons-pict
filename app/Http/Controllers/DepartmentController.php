@@ -33,7 +33,6 @@ class DepartmentController extends Controller
             ->when($request->filled('type'), fn ($q) =>
                 $q->where('type', $request->type)
             )
-            // Induk (Operations) tampil paling atas, lalu sub-divisi
             ->orderByRaw('parent_id IS NOT NULL ASC')
             ->orderBy('name')
             ->paginate(15)
@@ -45,7 +44,11 @@ class DepartmentController extends Controller
             ->orderBy('report_group')
             ->pluck('report_group');
 
-        return view('master.departments.index', compact('departments', 'reportGroups'));
+        $parents = Department::orderByRaw('parent_id IS NOT NULL ASC')
+            ->orderBy('name')
+            ->get(['id', 'code', 'name', 'parent_id']);
+
+        return view('master.departments.index', compact('departments', 'reportGroups', 'parents'));
     }
 
     /**
@@ -79,7 +82,6 @@ class DepartmentController extends Controller
 
         $validated = $this->normalizeDepartmentData($validated, $request, $department);
 
-        // Cegah parent_id menjadi diri sendiri atau turunannya (siklus)
         if (!empty($validated['parent_id'])) {
             if ((int) $validated['parent_id'] === $department->id) {
                 return back()->withErrors([
@@ -116,13 +118,18 @@ class DepartmentController extends Controller
             ]);
         }
 
-        if ($department->procurementRequests()->exists()) {
+        // Cek aman hanya jika model & method relasinya benar-benar ada
+        if (class_exists(\App\Models\ProcurementRequest::class)
+            && method_exists($department, 'procurementRequests')
+            && $department->procurementRequests()->exists()) {
             return back()->withErrors([
                 'delete' => 'Cannot delete: this department is referenced by procurement requests.',
             ]);
         }
 
-        if ($department->inventoryStocks()->exists()) {
+        if (class_exists(\App\Models\InventoryStock::class)
+            && method_exists($department, 'inventoryStocks')
+            && $department->inventoryStocks()->exists()) {
             return back()->withErrors([
                 'delete' => 'Cannot delete: this department still has inventory stocks.',
             ]);
@@ -163,10 +170,8 @@ class DepartmentController extends Controller
         $code = strtoupper(trim($data['code']));
         $data['code'] = $code;
 
-        // Ambil ID Operations sebagai induk default
         $opsId = Department::whereRaw('UPPER(TRIM(code)) = ?', ['OPS'])->value('id');
 
-        // 1. Operations selalu root
         if ($code === 'OPS') {
             $data['parent_id']     = null;
             $data['report_group']  = 'OPS';
@@ -176,17 +181,14 @@ class DepartmentController extends Controller
             return $data;
         }
 
-        // 2. Selain Operations, default induk = Operations
         $data['parent_id'] = $request->filled('parent_id')
             ? (int) $data['parent_id']
             : ($department?->parent_id ?? $opsId);
 
-        // 3. Tipe & flag admin (Office)
         $isAdmin = $request->boolean('is_admin_only') || $code === 'OFC';
 
         $data['is_admin_only'] = $isAdmin;
-        $data['type'] = $data['type']
-            ?? ($isAdmin ? 'admin' : 'division');
+        $data['type'] = $data['type'] ?? ($isAdmin ? 'admin' : 'division');
 
         if ($isAdmin) {
             $data['type'] = 'admin';
@@ -194,7 +196,6 @@ class DepartmentController extends Controller
             $data['type'] = 'division';
         }
 
-        // 4. Report group otomatis
         $reportGroup = trim((string) ($data['report_group'] ?? ''));
 
         if ($reportGroup === '') {
@@ -207,7 +208,6 @@ class DepartmentController extends Controller
             }
         }
 
-        // Pastikan Export & International selalu EXIM
         if (in_array($code, ['EXP', 'INT'], true)) {
             $reportGroup = 'EXIM';
         }

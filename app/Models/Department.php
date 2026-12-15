@@ -28,10 +28,7 @@ class Department extends Model
         ];
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       HIERARCHY RELATIONS
-    ═══════════════════════════════════════════════════════════════ */
-
+    /* HIERARCHY RELATIONS */
     public function parent()
     {
         return $this->belongsTo(Department::class, 'parent_id');
@@ -47,42 +44,34 @@ class Department extends Model
         return $this->parent_id ? $this->parent->root() : $this;
     }
 
-    /**
-     * ID induk Operations (untuk roll-up biaya/laporan).
-     */
     public function getOperationDepartmentId(): int
     {
         return $this->parent_id ?? $this->id;
     }
 
-    /* ═══════════════════════════════════════════════════════════════
-       EXISTING RELATIONS
-    ═══════════════════════════════════════════════════════════════ */
-
+    /* EXISTING RELATIONS */
     public function users()
     {
         return $this->hasMany(User::class);
     }
 
-    public function procurementRequests()
-    {
-        return $this->hasMany(ProcurementRequest::class);
-    }
+    // Uncomment hanya jika modelnya memang ada di app/Models
+    // public function procurementRequests()
+    // {
+    //     return $this->hasMany(ProcurementRequest::class);
+    // }
 
-    public function inventoryStocks()
-    {
-        return $this->hasMany(InventoryStock::class);
-    }
+    // public function inventoryStocks()
+    // {
+    //     return $this->hasMany(InventoryStock::class);
+    // }
 
-    public function procurementRequestItems()
-    {
-        return $this->hasMany(ProcurementRequestItem::class);
-    }
+    // public function procurementRequestItems()
+    // {
+    //     return $this->hasMany(ProcurementRequestItem::class);
+    // }
 
-    /* ═══════════════════════════════════════════════════════════════
-       SCOPES
-    ═══════════════════════════════════════════════════════════════ */
-
+    /* SCOPES */
     public function scopeActive($query)
     {
         return $query->where('is_active', true);
