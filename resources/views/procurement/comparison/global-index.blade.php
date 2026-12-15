@@ -19,6 +19,8 @@
         : (\Illuminate\Support\Facades\Route::has('procurement.purchase-orders.store')
             ? 'procurement.purchase-orders.store'
             : null);
+
+    $fixErrorsActive = $isAdmin && ($errors->has('pr1_number') || $errors->has('final_number'));
 @endphp
 
 <div class="max-w-7xl mx-auto space-y-6 pb-12">
@@ -51,7 +53,7 @@
                 All Vendor Comparisons
             </h1>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                Overview of all procurement requests with vendor comparisons and SAW recommendations.
+                Overview of all procurement requests with vendor comparisons, SAW recommendations, and consumable checkout winners.
             </p>
         </div>
     </div>
@@ -72,7 +74,7 @@
                         <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400">Description</th>
                         <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-center">Vendors</th>
                         <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-center">Status</th>
-                        <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400">Winner (SAW)</th>
+                        <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400">Winner</th>
                         <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-right">Actions</th>
                     </tr>
                 </thead>
@@ -92,6 +94,11 @@
 
                             $prefillPr1 = $isDraftPr1 ? '' : (string) $procurement->no;
                             $prefillPr2 = ($finalNo && !$isDraftPr2) ? (string) $finalNo : '';
+
+                            $isConsumablePr = !empty($procurement->is_consumable)
+                                || !empty($procurement->consumable_request_id)
+                                || str_contains(strtoupper((string) $procurement->no), 'CONS')
+                                || in_array(strtolower((string) ($procurement->procurement_method ?? '')), ['consumable', 'consumables'], true);
 
                             $detailUrl  = route('procurement.show', $procurement);
                             $editPr2Url = route('procurement.comparisons.final-pr.create', $procurement);
@@ -253,11 +260,24 @@
                                 @if($procurement->winnerVendor)
                                     @php
                                         $winnerRating = (float) ($procurement->winnerVendor->rating_star ?? $procurement->winnerVendor->saw_rating ?? 0);
+                                        $winnerSaw    = (float) ($procurement->winnerVendor->saw_score ?? 0);
                                     @endphp
-                                    <div class="font-semibold text-emerald-700 dark:text-emerald-400">{{ $procurement->winnerVendor->vendor_name }}</div>
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="font-semibold text-emerald-700 dark:text-emerald-400">{{ $procurement->winnerVendor->vendor_name }}</span>
+                                        @if($isConsumablePr)
+                                            <span class="rounded bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200">Checkout</span>
+                                        @else
+                                            <span class="rounded bg-emerald-100 dark:bg-emerald-900/50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">SAW</span>
+                                        @endif
+                                    </div>
                                     <div class="text-xs text-gray-500 dark:text-gray-400">
                                         Rp {{ number_format((float) $procurement->winnerVendor->total_price, 0, ',', '.') }}
-                                        <span class="ml-1 text-amber-600 dark:text-amber-400 font-medium">· ★ {{ number_format($winnerRating, 1) }}</span>
+                                        @if(!$isConsumablePr && $winnerRating > 0)
+                                            <span class="ml-1 text-amber-600 dark:text-amber-400 font-medium">· ★ {{ number_format($winnerRating, 1) }}</span>
+                                        @endif
+                                        @if(!$isConsumablePr && $winnerSaw > 0)
+                                            <span class="ml-1 text-teal-600 dark:text-teal-400 font-medium">· {{ number_format($winnerSaw, 2) }}</span>
+                                        @endif
                                     </div>
                                 @else
                                     <span class="text-xs text-gray-400 italic">Not selected</span>
@@ -404,7 +424,7 @@
                 <label for="fixPr1NumberInput" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                     Nomor Fix PR 1 (PR Awal) <span class="text-rose-500">*</span>
                 </label>
-                <input type="text" name="pr1_number" id="fixPr1NumberInput" value="{{ old('pr1_number') }}" maxlength="100" required
+                <input type="text" name="pr1_number" id="fixPr1NumberInput" maxlength="100" required
                        placeholder="Contoh: 04/PR/OPS/PICT-XII-2026"
                        class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm font-mono px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
             </div>
@@ -413,7 +433,7 @@
                 <label for="fixPr2NumberInput" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                     Nomor Fix PR 2 (Final PR) <span class="text-rose-500">*</span>
                 </label>
-                <input type="text" name="final_number" id="fixPr2NumberInput" value="{{ old('final_number') }}" maxlength="100" required
+                <input type="text" name="final_number" id="fixPr2NumberInput" maxlength="100" required
                        placeholder="Contoh: 05/PR/OPS/PICT-XII-2026"
                        class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm font-mono px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
             </div>
@@ -443,6 +463,11 @@
 
 @push('scripts')
 <script>
+    const FIX_PR_OLD_VALUES = @json($fixErrorsActive ? [
+        'pr1_number'   => old('pr1_number', ''),
+        'final_number' => old('final_number', ''),
+    ] : null);
+
     function closeAllPrMenus() {
         document.querySelectorAll('.pr-action-menu').forEach(el => el.classList.add('hidden'));
     }
@@ -486,10 +511,11 @@
         const form = document.getElementById('fixPrNumberForm');
         if (!form) return;
 
+        const useOld = FIX_PR_OLD_VALUES && form.action === actionUrl;
         form.action = actionUrl;
         document.getElementById('fixPrCurrentDraftInfo').textContent = `${draftPr1} → ${draftPr2}`;
-        document.getElementById('fixPr1NumberInput').value = prefillPr1 || '';
-        document.getElementById('fixPr2NumberInput').value = prefillPr2 || '';
+        document.getElementById('fixPr1NumberInput').value = useOld ? (FIX_PR_OLD_VALUES.pr1_number || prefillPr1 || '') : (prefillPr1 || '');
+        document.getElementById('fixPr2NumberInput').value = useOld ? (FIX_PR_OLD_VALUES.final_number || prefillPr2 || '') : (prefillPr2 || '');
         document.getElementById('fixPrModalPrintBtn').href = printUrl || '#';
 
         document.getElementById('fixPrNumberModal')?.classList.remove('hidden');
@@ -509,5 +535,18 @@
             closeFixPrNumberModal();
         }
     });
+
+    @if($fixErrorsActive && $highlightId)
+        document.addEventListener('DOMContentLoaded', () => {
+            openFixPrNumberModal(
+                @js(route('procurement.comparisons.fix-numbers', $highlightId)),
+                'DRAFT',
+                'DRAFT',
+                @js(old('pr1_number', '')),
+                @js(old('final_number', '')),
+                @js(route('procurement.print.final', $highlightId))
+            );
+        });
+    @endif
 </script>
 @endpush

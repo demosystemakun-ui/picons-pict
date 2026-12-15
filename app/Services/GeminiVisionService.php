@@ -65,14 +65,19 @@ class GeminiVisionService
      * @param  array        $screenshots  UploadedFile[] (indeks = urutan upload)
      * @param  string       $mode         'monotaro' | 'shopee' | 'others' | 'auto'
      * @param  array|null   $groupKeys    [indeks gambar => group_key] dari EvidenceClassifier.
+     * @param  bool         $catalogMode  true = ekstrak rating bintang, terjual & ulasan (PR manual/katalog); false = checkout akhir saja.
      */
-    public function extractVendors(array $screenshots, string $mode = 'auto', ?array $groupKeys = null): array
-    {
+    public function extractVendors(
+        array $screenshots,
+        string $mode = 'auto',
+        ?array $groupKeys = null,
+        bool $catalogMode = false
+    ): array {
         if (empty($this->apiKey)) {
             throw new \RuntimeException('GEMINI_API_KEY belum di-set di .env');
         }
 
-        $prompt = $this->promptFor($mode);
+        $prompt = $this->promptFor($mode, $catalogMode);
         $chunks = $this->buildChunks($screenshots, $groupKeys);
 
         if (count($chunks) === 0) {
@@ -182,12 +187,12 @@ class GeminiVisionService
         return array_values(array_map(fn ($i) => $screenshots[$i], $indices));
     }
 
-    private function promptFor(string $mode): string
+    private function promptFor(string $mode, bool $catalogMode = false): string
     {
         return match ($mode) {
-            'monotaro'         => $this->buildMonotaroPrompt(),
-            'others', 'shopee' => $this->buildOthersPrompt(),
-            default            => $this->buildGenericPrompt(),
+            'monotaro'         => $this->buildMonotaroPrompt($catalogMode),
+            'others', 'shopee' => $this->buildOthersPrompt($catalogMode),
+            default            => $this->buildGenericPrompt($catalogMode),
         };
     }
 
@@ -400,11 +405,23 @@ class GeminiVisionService
         );
     }
 
-    private function buildMonotaroPrompt(): string
+    private function buildMonotaroPrompt(bool $catalogMode = false): string
     {
-        return <<<'PROMPT'
-Kamu adalah AI yang menganalisis screenshot halaman checkout / ringkasan pesanan dari **monotaro.id** (Monotaro Indonesia).
-Fokus utama adalah membandingkan TOTAL AKHIR bersih antar vendor/kanal. JANGAN ekstrak rating bintang, jumlah terjual, atau jumlah penilaian.
+        $metricRule = $catalogMode
+            ? 'EKSTRAK rating_star (0-5), sold_count (konversi "Terjual > 5" -> 5, "10RB+" -> 10000), dan review_count (jumlah ulasan/penilaian) jika terlihat pada halaman produk.'
+            : 'Fokus utama adalah membandingkan TOTAL AKHIR bersih antar vendor/kanal. JANGAN ekstrak rating bintang, jumlah terjual, atau jumlah penilaian.';
+
+        $metricFields = $catalogMode
+            ? "\n- rating_star: rating bintang (0-5, default 0)\n- sold_count: jumlah terjual (angka bulat, default 0)\n- review_count: jumlah ulasan (angka bulat, default 0)"
+            : '';
+
+        $metricJson = $catalogMode
+            ? ",\n      \"rating_star\": 0,\n      \"sold_count\": 0,\n      \"review_count\": 0"
+            : '';
+
+        return <<<PROMPT
+Kamu adalah AI yang menganalisis screenshot halaman checkout / produk dari **monotaro.id** (Monotaro Indonesia).
+{$metricRule}
 JANGAN masukkan proteksi atau asuransi (Proteksi Kerusakan, Proteksi Elektronik, Asuransi Pengiriman) ke dalam items maupun total_price.
 
 Ekstrak data berikut:
@@ -412,17 +429,17 @@ Ekstrak data berikut:
 - marketplace: "Monotaro"
 - company_name: "PT Monotaro Indonesia"
 - store_url: URL Monotaro jika terlihat
-- subtotal: "Subtotal Sebelum PPN" (angka bulat)
+- subtotal: "Subtotal Sebelum PPN" atau harga produk (angka bulat)
 - shipping_cost: "Biaya Pengiriman" (angka bulat)
 - discount_voucher: diskon/voucher (angka positif, default 0)
 - tax_ppn: "PPN" (angka bulat, default 0)
 - total_before_tax: subtotal + shipping_cost - discount_voucher
-- total_price: "Total Pesanan" (angka bulat akhir di kanan bawah, tanpa proteksi)
+- total_price: "Total Pesanan" atau harga/subtotal (angka bulat akhir, tanpa proteksi)
 - tax_note: "Exclude Tax" atau "Include Tax"
 - payment_method: metode pembayaran jika terlihat
 - payment_bank: bank/VA jika terlihat
 - estimated_delivery: estimasi pengiriman/waktu persiapan jika terlihat
-- notes: info penting (nomor PO, promo, dll)
+- notes: info penting (nomor PO, promo, dll){$metricFields}
 - items: daftar produk non-proteksi (product_name, variant, sku, quantity, unit_price, subtotal, stock_status, weight)
 
 Balas HANYA dengan JSON MURNI (tanpa markdown):
@@ -443,7 +460,7 @@ Balas HANYA dengan JSON MURNI (tanpa markdown):
       "payment_method": null,
       "payment_bank": null,
       "estimated_delivery": null,
-      "notes": null,
+      "notes": null{$metricJson},
       "items": [
         {
           "product_name": "...",
@@ -462,22 +479,32 @@ Balas HANYA dengan JSON MURNI (tanpa markdown):
 
 ATURAN:
 1. Semua harga HARUS angka bulat (integer), tanpa titik/koma/Rp.
-2. Proteksi/asuransi WAJIB dikecualikan dari items dan total_price (jika Total Pembayaran menyertakan Total Proteksi Produk, kurangi nilai proteksinya).
+2. Proteksi/asuransi WAJIB dikecualikan dari items dan total_price.
 3. Jika beberapa screenshot dari Monotaro, GABUNG jadi 1 vendor (merge items).
 4. Jangan tambahkan apapun di luar JSON.
 PROMPT;
     }
 
-    private function buildOthersPrompt(): string
+    private function buildOthersPrompt(bool $catalogMode = false): string
     {
-        return <<<'PROMPT'
-Kamu adalah AI yang menganalisis screenshot halaman checkout / ringkasan pesanan dari marketplace Indonesia **SELAIN Monotaro** (Shopee, Tokopedia, Lazada, Bukalapak, Blibli, dll).
+        $metricRule = $catalogMode
+            ? '- EKSTRAK rating_star (0-5), sold_count (konversi "10RB+" -> 10000, "1,5RB" -> 1500), dan review_count (konversi "15RB Penilaian" -> 15000) jika terlihat pada halaman produk.'
+            : '- JANGAN ekstrak rating bintang, jumlah terjual, atau jumlah penilaian.';
 
-Fokus utama adalah membandingkan TOTAL AKHIR bersih antar vendor/kanal.
-- JANGAN ekstrak rating bintang, jumlah terjual, atau jumlah penilaian.
+        $metricFields = $catalogMode
+            ? "\n- rating_star: rating bintang (0-5, default 0)\n- sold_count: jumlah terjual (angka bulat, default 0)\n- review_count: jumlah penilaian/ulasan (angka bulat, default 0)"
+            : '';
+
+        $metricJson = $catalogMode
+            ? ",\n      \"rating_star\": 0,\n      \"sold_count\": 0,\n      \"review_count\": 0"
+            : '';
+
+        return <<<PROMPT
+Kamu adalah AI yang menganalisis screenshot halaman checkout / produk dari marketplace Indonesia **SELAIN Monotaro** (Shopee, Tokopedia, Lazada, Bukalapak, Blibli, dll).
+
+Fokus utama adalah membandingkan kandidat barang / TOTAL AKHIR bersih antar vendor/kanal.
+{$metricRule}
 - WAJIB MENGECUALIKAN proteksi/asuransi: baris "Proteksi Kerusakan +", "Proteksi Elektronik", "Proteksi Kualitas Produk", "Asuransi Pengiriman", maupun "Total Proteksi Produk" TIDAK boleh masuk ke `items` dan TIDAK boleh ikut dihitung dalam `total_price`.
-- Jika di ringkasan akhir ada "Total Pembayaran" dan "Total Proteksi Produk", maka `total_price` = (Total Pembayaran - Total Proteksi Produk), atau hitung langsung dari:
-  Subtotal Pesanan + Subtotal Pengiriman + Subtotal Ukuran Khusus + Biaya Layanan - Total Diskon Pengiriman - Subtotal Diskon Promo.
 
 Ekstrak data berikut:
 - vendor_name: "Shopee" (jika mode Shopee / semua screenshot checkout Shopee) atau nama marketplace/vendor
@@ -494,7 +521,7 @@ Ekstrak data berikut:
 - payment_method: metode pembayaran jika terlihat
 - payment_bank: bank/VA/QRIS jika terlihat
 - estimated_delivery: rentang tanggal/estimasi kirim jika terlihat (mis. "16 - 19 Des")
-- notes: catatan ringkas (mis. "Total Proteksi Produk Rp48.500 dikecualikan")
+- notes: catatan ringkas{$metricFields}
 - items: daftar produk pesanan saja (tanpa proteksi/asuransi)
 
 Balas HANYA dengan JSON MURNI (tanpa markdown):
@@ -515,7 +542,7 @@ Balas HANYA dengan JSON MURNI (tanpa markdown):
       "payment_method": null,
       "payment_bank": null,
       "estimated_delivery": null,
-      "notes": null,
+      "notes": null{$metricJson},
       "items": [
         {
           "product_name": "...",
@@ -540,11 +567,19 @@ ATURAN PENTING:
 PROMPT;
     }
 
-    private function buildGenericPrompt(): string
+    private function buildGenericPrompt(bool $catalogMode = false): string
     {
-        return <<<'PROMPT'
-Kamu adalah AI yang menganalisis screenshot checkout / ringkasan pesanan marketplace Indonesia untuk perbandingan total akhir.
-Abaikan rating bintang, jumlah terjual, dan penilaian.
+        $metricLine = $catalogMode
+            ? 'Ekstrak juga rating_star (0-5), sold_count (angka bulat), dan review_count (angka bulat) jika terlihat.'
+            : 'Abaikan rating bintang, jumlah terjual, dan penilaian.';
+
+        $metricJson = $catalogMode
+            ? ",\n      \"rating_star\": 0,\n      \"sold_count\": 0,\n      \"review_count\": 0"
+            : '';
+
+        return <<<PROMPT
+Kamu adalah AI yang menganalisis screenshot checkout / produk marketplace Indonesia.
+{$metricLine}
 Kecualikan proteksi/asuransi (Proteksi Kerusakan, Proteksi Elektronik, Asuransi, Total Proteksi Produk) dari items dan total_price.
 
 Balas HANYA dengan JSON MURNI:
@@ -561,7 +596,7 @@ Balas HANYA dengan JSON MURNI:
       "total_price": 0,
       "tax_note": "Include Tax",
       "estimated_delivery": null,
-      "notes": null,
+      "notes": null{$metricJson},
       "items": [
         {
           "product_name": "...",
