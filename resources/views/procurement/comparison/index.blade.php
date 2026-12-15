@@ -5,7 +5,7 @@
 @section('page-title', 'Vendor Price Comparison')
 
 @php
-    $vendorsCollection = $procurement->vendors ?? collect();
+    $vendorsCollection     = $procurement->vendors ?? collect();
     $attachmentsCollection = $procurement->attachments ?? collect();
 
     $hasVendors = $vendorsCollection->count() > 0;
@@ -16,7 +16,6 @@
     $isFinalApproved = in_array($statusPR2, ['final_approved', 'received', 'completed'], true);
     $isRevision      = in_array($statusPR2, ['revision'], true) || in_array($statusPR1, ['revision'], true);
     $isRejected      = in_array($statusPR2, ['rejected'], true) || in_array($statusPR1, ['rejected'], true);
-    $isProcessed     = $statusPR1 === 'processed';
 
     $isAllFinalSignaturesApproved = (bool) $procurement->is_final_ops_approved
         && (bool) $procurement->is_final_fem_approved
@@ -45,50 +44,6 @@
     $invoiceAttachments = $attachmentsCollection->filter(fn ($a) => ($a->attachment_type ?? 'invoice') === 'invoice');
     $productAttachments = $attachmentsCollection->filter(fn ($a) => ($a->attachment_type ?? 'invoice') === 'product');
 
-    $parseVendorCandidateGroups = function ($vendor) {
-        $rawNotes = (string) ($vendor->notes ?? '');
-        $decoded = [];
-
-        if (preg_match('/<!--SAW_CANDIDATES:(.*?)-->/s', $rawNotes, $matches)) {
-            $parsed = json_decode($matches[1], true);
-            if (is_array($parsed)) {
-                $decoded = $parsed;
-            }
-        }
-
-        if (!empty($decoded)) {
-            $byBatchAndGroup = [];
-            foreach ($decoded as $row) {
-                $batchId  = $row['batch_id'] ?? 'default';
-                $groupKey = $row['group_key'] ?? md5($row['category_label'] ?? 'item');
-                $key      = $batchId . '::' . $groupKey;
-
-                if (!isset($byBatchAndGroup[$key])) {
-                    $byBatchAndGroup[$key] = [
-                        'batch_id'       => $batchId,
-                        'scanned_at'     => $row['scanned_at'] ?? '-',
-                        'category_label' => $row['category_label'] ?? 'Produk',
-                        'recommended'    => [],
-                        'rejected'       => [],
-                    ];
-                }
-
-                $rowWithGroupKey = $row;
-                $rowWithGroupKey['group_key'] = $groupKey;
-
-                if (!empty($row['is_recommended'])) {
-                    $byBatchAndGroup[$key]['recommended'][] = $rowWithGroupKey;
-                } else {
-                    $byBatchAndGroup[$key]['rejected'][] = $rowWithGroupKey;
-                }
-            }
-
-            return array_values($byBatchAndGroup);
-        }
-
-        return [];
-    };
-
     /* ═══════════════════════════════════════════════════════════════
     CHECKLIST TRACKING BARANG PR AWAL PER VENDOR
     ═══════════════════════════════════════════════════════════════ */
@@ -109,7 +64,7 @@
 
     $comparedEntries = [];
     foreach ($vendorsCollection as $v) {
-        $vLabel = $v->vendor_name . ($v->marketplace ? " ({$v->marketplace})" : '');
+        $vLabel       = $v->vendor_name . ($v->marketplace ? " ({$v->marketplace})" : '');
         $rawVendorKey = mb_strtolower(trim(($v->marketplace ?? '') . ' ' . ($v->vendor_name ?? '')));
 
         if (str_contains($rawVendorKey, 'shopee')) {
@@ -207,6 +162,28 @@
     $totalPrItemsCount    = $prChecklist->count();
     $comparedPrItemsCount = $prChecklist->where('auto_compared', true)->count();
     $pendingPrItemsCount  = $totalPrItemsCount - $comparedPrItemsCount;
+
+    $defaultVendorRows = $vendorsCollection->count() > 0
+        ? $vendorsCollection->map(fn ($v) => [
+            'vendor_name'        => $v->vendor_name,
+            'marketplace'        => $v->marketplace,
+            'subtotal'           => (float) $v->subtotal,
+            'shipping_cost'      => (float) $v->shipping_cost,
+            'discount_voucher'   => (float) $v->discount_voucher,
+            'tax_ppn'            => (float) $v->tax_ppn,
+            'estimated_delivery' => $v->estimated_delivery,
+        ])->toArray()
+        : [[
+            'vendor_name'        => '',
+            'marketplace'        => '',
+            'subtotal'           => 0,
+            'shipping_cost'      => 0,
+            'discount_voucher'   => 0,
+            'tax_ppn'            => 0,
+            'estimated_delivery' => '',
+        ]];
+
+    $initialVendors = old('vendors', $defaultVendorRows);
 @endphp
 
 @section('content')
@@ -225,7 +202,7 @@
             </p>
         </div>
         <a href="{{ route('procurement.show', $procurement) }}"
-        class="inline-flex items-center gap-1.5 self-start rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3.5 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+           class="inline-flex items-center gap-1.5 self-start rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3.5 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition">
             <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
             </svg>
@@ -271,16 +248,16 @@
 
     {{-- ═══ CHECKLIST TARGET BARANG PER VENDOR (PR AWAL) ═══ --}}
     <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden"
-            x-data="prChecklistManager({{ \Illuminate\Support\Js::from([
-                'storageKey' => 'pr_manual_checked_v2_' . $procurement->id,
-                'items'      => $prChecklist->map(fn ($c) => [
-                    'key'          => $c['key'],
-                    'autoCompared' => $c['auto_compared'],
-                ])->values()->all(),
-            ]) }})"
-            x-init="init()">
+             x-data="prChecklistManager({{ \Illuminate\Support\Js::from([
+                 'storageKey' => 'pr_manual_checked_v2_' . $procurement->id,
+                 'items'      => $prChecklist->map(fn ($c) => [
+                     'key'          => $c['key'],
+                     'autoCompared' => $c['auto_compared'],
+                 ])->values()->all(),
+             ]) }})"
+             x-init="init()">
         <div @click="showChecklist = !showChecklist"
-            class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gradient-to-r from-indigo-50/80 to-blue-50/40 dark:from-indigo-900/20 dark:to-blue-900/10 flex flex-wrap items-center justify-between gap-3 cursor-pointer select-none hover:bg-indigo-50/90 dark:hover:bg-indigo-900/30 transition">
+             class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gradient-to-r from-indigo-50/80 to-blue-50/40 dark:from-indigo-900/20 dark:to-blue-900/10 flex flex-wrap items-center justify-between gap-3 cursor-pointer select-none hover:bg-indigo-50/90 dark:hover:bg-indigo-900/30 transition">
             <div class="flex items-center gap-3">
                 <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 shrink-0">
                     <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -302,11 +279,11 @@
                     ✓ Sudah: <span x-text="doneCount">{{ $comparedPrItemsCount }}</span>/<span x-text="totalCount">{{ $totalPrItemsCount }}</span>
                 </span>
                 <span x-show="pendingCount > 0"
-                    class="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/40 px-3 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                      class="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/40 px-3 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300">
                     ⏳ Belum: <span x-text="pendingCount">{{ $pendingPrItemsCount }}</span>
                 </span>
                 <span x-show="pendingCount === 0" x-cloak
-                    class="inline-flex items-center gap-1 rounded-full bg-teal-100 dark:bg-teal-900/40 px-3 py-1 text-xs font-semibold text-teal-800 dark:text-teal-300">
+                      class="inline-flex items-center gap-1 rounded-full bg-teal-100 dark:bg-teal-900/40 px-3 py-1 text-xs font-semibold text-teal-800 dark:text-teal-300">
                     Lengkap Semua
                 </span>
                 <svg :class="{ 'rotate-180': showChecklist }" class="h-4 w-4 text-gray-500 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
@@ -401,10 +378,10 @@
                                             : 'bg-amber-50/25 dark:bg-amber-950/10'">
                                         <td class="px-3 py-2.5 text-center">
                                             <input type="checkbox"
-                                                :checked="isVendorItemDone('{{ $itemVendorKey }}', {{ $autoFlag ? 'true' : 'false' }})"
-                                                @change="toggleManualCheck('{{ $itemVendorKey }}', $event.target.checked)"
-                                                {{ $autoFlag ? 'disabled' : '' }}
-                                                class="h-4 w-4 rounded border-gray-300 dark:border-gray-600 text-emerald-600 focus:ring-emerald-500 {{ $autoFlag ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer' }}">
+                                                   :checked="isVendorItemDone('{{ $itemVendorKey }}', {{ $autoFlag ? 'true' : 'false' }})"
+                                                   @change="toggleManualCheck('{{ $itemVendorKey }}', $event.target.checked)"
+                                                   {{ $autoFlag ? 'disabled' : '' }}
+                                                   class="h-4 w-4 rounded border-gray-300 dark:border-gray-600 text-emerald-600 focus:ring-emerald-500 {{ $autoFlag ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer' }}">
                                         </td>
                                         <td class="px-3 py-2.5 text-center font-mono text-gray-500 dark:text-gray-400">{{ $idx + 1 }}</td>
                                         <td class="px-3.5 py-2.5">
@@ -487,7 +464,7 @@
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
                     <div class="md:col-span-2">
                         <label for="multiScreenshotInput"
-                            class="group relative flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-teal-300 dark:border-teal-700 bg-teal-50/30 dark:bg-teal-900/10 px-6 py-7 text-center transition cursor-pointer hover:border-teal-400 dark:hover:border-teal-600 hover:bg-teal-50/60 dark:hover:bg-teal-900/20">
+                               class="group relative flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-teal-300 dark:border-teal-700 bg-teal-50/30 dark:bg-teal-900/10 px-6 py-7 text-center transition cursor-pointer hover:border-teal-400 dark:hover:border-teal-600 hover:bg-teal-50/60 dark:hover:bg-teal-900/20">
                             <div class="flex h-11 w-11 items-center justify-center rounded-full bg-teal-100 dark:bg-teal-900/40 text-teal-600 dark:text-teal-400 group-hover:scale-105 transition-transform">
                                 <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -567,65 +544,43 @@
                 </div>
 
                 <div id="vendorRowsContainer" class="space-y-3">
-                    @php
-                        $initialVendors = $vendorsCollection->count() > 0
-                            ? $vendorsCollection->map(fn ($v) => [
-                                'vendor_name'        => $v->vendor_name,
-                                'marketplace'        => $v->marketplace,
-                                'subtotal'           => (float) $v->subtotal,
-                                'shipping_cost'      => (float) $v->shipping_cost,
-                                'discount_voucher'   => (float) $v->discount_voucher,
-                                'tax_ppn'            => (float) $v->tax_ppn,
-                                'estimated_delivery' => $v->estimated_delivery,
-                            ])->toArray()
-                            : [[
-                                'vendor_name'        => '',
-                                'marketplace'        => '',
-                                'subtotal'           => 0,
-                                'shipping_cost'      => 0,
-                                'discount_voucher'   => 0,
-                                'tax_ppn'            => 0,
-                                'estimated_delivery' => '',
-                            ]];
-                    @endphp
-
                     @foreach($initialVendors as $idx => $row)
                         <div class="vendor-row p-4 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/30">
                             <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
                                 <div class="md:col-span-3">
                                     <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Vendor Name <span class="text-rose-500">*</span></label>
-                                    <input type="text" name="vendors[{{ $idx }}][vendor_name]" value="{{ $row['vendor_name'] }}" required placeholder="e.g. Shopee / Monotaro"
-                                        class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
+                                    <input type="text" name="vendors[{{ $idx }}][vendor_name]" value="{{ $row['vendor_name'] ?? '' }}" required placeholder="e.g. Shopee / Monotaro"
+                                           class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
                                 </div>
                                 <div class="md:col-span-2">
                                     <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Marketplace</label>
-                                    <input type="text" name="vendors[{{ $idx }}][marketplace]" value="{{ $row['marketplace'] }}" placeholder="Shopee"
-                                        class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
+                                    <input type="text" name="vendors[{{ $idx }}][marketplace]" value="{{ $row['marketplace'] ?? '' }}" placeholder="Shopee"
+                                           class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
                                 </div>
                                 <div class="md:col-span-2">
                                     <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Subtotal (Rp)</label>
-                                    <input type="number" name="vendors[{{ $idx }}][subtotal]" value="{{ $row['subtotal'] }}" min="0" step="any"
-                                        class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
+                                    <input type="number" name="vendors[{{ $idx }}][subtotal]" value="{{ $row['subtotal'] ?? 0 }}" min="0" step="any"
+                                           class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
                                 </div>
                                 <div class="md:col-span-1">
                                     <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Ongkir</label>
-                                    <input type="number" name="vendors[{{ $idx }}][shipping_cost]" value="{{ $row['shipping_cost'] }}" min="0" step="any"
-                                        class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-2 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
+                                    <input type="number" name="vendors[{{ $idx }}][shipping_cost]" value="{{ $row['shipping_cost'] ?? 0 }}" min="0" step="any"
+                                           class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-2 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
                                 </div>
                                 <div class="md:col-span-1">
                                     <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Diskon</label>
-                                    <input type="number" name="vendors[{{ $idx }}][discount_voucher]" value="{{ $row['discount_voucher'] }}" min="0" step="any"
-                                        class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-2 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
+                                    <input type="number" name="vendors[{{ $idx }}][discount_voucher]" value="{{ $row['discount_voucher'] ?? 0 }}" min="0" step="any"
+                                           class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-2 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
                                 </div>
                                 <div class="md:col-span-1">
                                     <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">PPN</label>
-                                    <input type="number" name="vendors[{{ $idx }}][tax_ppn]" value="{{ $row['tax_ppn'] }}" min="0" step="any"
-                                        class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-2 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
+                                    <input type="number" name="vendors[{{ $idx }}][tax_ppn]" value="{{ $row['tax_ppn'] ?? 0 }}" min="0" step="any"
+                                           class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-2 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
                                 </div>
                                 <div class="md:col-span-1">
                                     <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Est. Kirim</label>
-                                    <input type="text" name="vendors[{{ $idx }}][estimated_delivery]" value="{{ $row['estimated_delivery'] }}" placeholder="2-3 hari"
-                                        class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-2 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
+                                    <input type="text" name="vendors[{{ $idx }}][estimated_delivery]" value="{{ $row['estimated_delivery'] ?? '' }}" placeholder="2-3 hari"
+                                           class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-2 text-sm text-gray-900 dark:text-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500">
                                 </div>
                                 <div class="md:col-span-1 flex items-center justify-end">
                                     @if($idx > 0)
@@ -645,7 +600,7 @@
                             Lampiran Screenshot Nota / Checkout (Opsional)
                         </label>
                         <input type="file" name="invoice_screenshots[]" accept="image/jpeg,image/png,image/webp" multiple
-                            class="block w-full text-xs text-gray-600 dark:text-gray-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-teal-50 file:text-teal-700 hover:file:bg-teal-100">
+                               class="block w-full text-xs text-gray-600 dark:text-gray-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-teal-50 file:text-teal-700 hover:file:bg-teal-100">
                     </div>
 
                     <div class="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/20 p-3.5">
@@ -653,7 +608,7 @@
                             Lampiran Screenshot Barang / Produk (Opsional)
                         </label>
                         <input type="file" name="product_screenshots[]" accept="image/jpeg,image/png,image/webp" multiple
-                            class="block w-full text-xs text-gray-600 dark:text-gray-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
+                               class="block w-full text-xs text-gray-600 dark:text-gray-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
                     </div>
                 </div>
 
@@ -677,8 +632,8 @@
                 </p>
             </div>
 
-            <a href="{{ route('procurement.comparisons.print-evidence', $procurement) }}" target="_blank"
-            class="inline-flex items-center gap-1.5 rounded-lg border border-amber-600 bg-white dark:bg-gray-800 px-3.5 py-2 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition">
+            <a href="{{ route('procurement.comparisons.print-evidence', $procurement) }}" target="_blank" rel="noopener"
+               class="inline-flex items-center gap-1.5 rounded-lg border border-amber-600 bg-white dark:bg-gray-800 px-3.5 py-2 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                 </svg>
@@ -815,7 +770,7 @@
                             Barang / Produk: {{ $productAttachments->count() }}
                         </span>
                     </div>
-                    <a href="{{ route('procurement.comparisons.print-evidence', $procurement) }}" target="_blank" class="font-semibold text-amber-700 dark:text-amber-400 hover:underline">
+                    <a href="{{ route('procurement.comparisons.print-evidence', $procurement) }}" target="_blank" rel="noopener" class="font-semibold text-amber-700 dark:text-amber-400 hover:underline">
                         Buka Halaman Cetak Lampiran →
                     </a>
                 </div>
@@ -893,11 +848,11 @@
                             </div>
                         @endif
 
-                        <a href="{{ route('procurement.print.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                        <a href="{{ route('procurement.print.final', $procurement) }}" target="_blank" rel="noopener" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                             Print Final PR
                         </a>
 
-                        <a href="{{ route('procurement.pdf.final', $procurement) }}" target="_blank" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30 transition">
+                        <a href="{{ route('procurement.pdf.final', $procurement) }}" target="_blank" rel="noopener" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30 transition">
                             View Final PR PDF
                         </a>
                     @elseif($canProcessPoFromComparison)
@@ -912,7 +867,7 @@
                         </a>
                     @elseif(!$isRejected)
                         <a href="{{ route('procurement.comparisons.final-pr.create', $procurement) }}"
-                        class="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-indigo-600 to-purple-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:from-indigo-700 hover:to-purple-700 transition">
+                           class="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-indigo-600 to-purple-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:from-indigo-700 hover:to-purple-700 transition">
                             Save &amp; Continue to Final PR
                         </a>
                     @endif
@@ -1243,7 +1198,7 @@
         const btn = document.getElementById(buttonId);
         if (btn) {
             btn.disabled = true;
-            btn.innerHTML = `Processing...`;
+            btn.innerHTML = 'Processing...';
         }
         return true;
     }
