@@ -233,8 +233,8 @@
     .att-caption { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 10px; color: #4b5563; }
     .att-caption td { border: none; padding: 0; vertical-align: middle; }
     .winner-badge { display: inline-block; padding: 2px 7px; border-radius: 8px; background: #059669; color: #ffffff; font-size: 9px; font-weight: bold; }
-    .att-img-wrap { text-align: center; height: 220px; display: flex; align-items: center; justify-content: center; }
-    .att-img-wrap img { max-width: 100%; max-height: 215px; width: auto; height: auto; object-fit: contain; }
+    .att-img-wrap { text-align: center; height: 200px; display: flex; align-items: center; justify-content: center; }
+    .att-img-wrap img { max-width: 100%; max-height: 195px; width: auto; height: auto; object-fit: contain; }
 
     /* ═══ LAMPIRAN INVENTORY STOCK, DAILY INVENTORY & SUMMARY ═══ */
     .csum-title { text-align: center; font-size: 13px; font-weight: bold; letter-spacing: 0.4px; text-transform: uppercase; margin: 0 0 8px 0; }
@@ -536,11 +536,16 @@
         || str_contains(strtoupper((string) ($p['pr_awal_no'] ?? '')), 'CONS')
         || strtolower(trim((string) ($p['source'] ?? ''))) === 'consumable';
 
-    /* ── Deteksi PR Manual: semua screenshot tetap dijadikan lampiran (tidak menghapus vendor non-pemenang) ── */
-    $inputModeLower = strtolower(trim((string) ($p['input_mode'] ?? $p['mode'] ?? $p['source'] ?? '')));
-    $isManualPr = !empty($p['is_manual'])
-        || in_array($inputModeLower, ['manual', 'manual_pr', 'pr_manual'], true)
-        || (!$isConsumablePr && empty($winner));
+    /*
+     * ── Deteksi PR Manual ──
+     * PR Manual = BUKAN PR Consumable. Aturan lampiran:
+     *   - PR Manual     : SEMUA screenshot tetap dijadikan lampiran (vendor non-pemenang tidak dibuang).
+     *   - PR Consumable : hanya screenshot milik vendor pemenang.
+     */
+    $inputModeLower = strtolower(trim((string) ($p['input_mode'] ?? $p['mode'] ?? '')));
+    $isManualPr = !$isConsumablePr
+        || !empty($p['is_manual'])
+        || in_array($inputModeLower, ['manual', 'manual_pr', 'pr_manual'], true);
 
     $rawCustomSigs = $p['custom_signatures'] ?? $p['custom_signatures_json'] ?? [];
     if (is_string($rawCustomSigs) && trim($rawCustomSigs) !== '') {
@@ -673,37 +678,50 @@
         }
     }
 
+    /*
+     * ── Tentukan jenis lembar lampiran (shopee / monotaro / other) ──
+     * Prioritas:
+     *  1) Tombol scan yang dipakai saat upload (kolom `mode`: shopee / monotaro / others)
+     *  2) scan_source dari controller
+     *  3) Kata kunci pada nama file / path / notes
+     *  4) Marketplace vendor yang terhubung dengan lampiran
+     *  5) Fallback: other
+     */
     $detectAttachmentVendorGroup = function ($att) use ($vendorTypeMap, $winner, $isManualPr): string {
+        $attGet = fn (string $key) => is_array($att) ? ($att[$key] ?? '') : ($att->{$key} ?? '');
+
+        $mode = strtolower(trim((string) $attGet('mode')));
+        if ($mode === 'shopee') return 'shopee';
+        if ($mode === 'monotaro') return 'monotaro';
+        if (in_array($mode, ['others', 'other'], true)) return 'other';
+
         $explicitSource = strtolower(trim((string) (
-            is_array($att)
-                ? ($att['scan_source'] ?? $att['vendor_type'] ?? $att['marketplace'] ?? $att['source_type'] ?? '')
-                : ($att->scan_source ?? $att->vendor_type ?? $att->marketplace ?? '')
+            $attGet('scan_source') ?: ($attGet('vendor_type') ?: ($attGet('marketplace') ?: $attGet('source_type')))
         )));
         if (str_contains($explicitSource, 'shopee')) return 'shopee';
         if (str_contains($explicitSource, 'monotaro')) return 'monotaro';
-
-        $attVendorId = is_array($att)
-            ? ($att['procurement_vendor_id'] ?? $att['vendor_id'] ?? null)
-            : ($att->procurement_vendor_id ?? $att->vendor_id ?? null);
-        if ($attVendorId !== null && isset($vendorTypeMap[(string) $attVendorId])) {
-            return $vendorTypeMap[(string) $attVendorId];
-        }
+        if ($explicitSource === 'other' || $explicitSource === 'others') return 'other';
 
         $haystack = strtolower(implode(' ', [
-            (string) (is_array($att) ? ($att['original_name'] ?? '') : ($att->original_name ?? '')),
-            (string) (is_array($att) ? ($att['file_path'] ?? '') : ($att->file_path ?? '')),
-            (string) (is_array($att) ? ($att['notes'] ?? '') : ($att->notes ?? '')),
+            (string) $attGet('original_name'),
+            (string) $attGet('file_path'),
+            (string) $attGet('notes'),
         ]));
 
         if (str_contains($haystack, 'shopee')) return 'shopee';
         if (str_contains($haystack, 'monotaro')) return 'monotaro';
-        if (str_contains($haystack, 'tokopedia') || str_contains($haystack, 'other') || str_contains($haystack, 'lazada') || str_contains($haystack, 'blibli')) {
+        if (str_contains($haystack, 'tokopedia') || str_contains($haystack, 'lazada') || str_contains($haystack, 'blibli')) {
             return 'other';
+        }
+
+        $attVendorId = $attGet('procurement_vendor_id') ?: $attGet('vendor_id');
+        if ($attVendorId !== null && $attVendorId !== '' && isset($vendorTypeMap[(string) $attVendorId])) {
+            return $vendorTypeMap[(string) $attVendorId];
         }
 
         if (!$isManualPr && $winner) {
             $wHay = strtolower(trim(
-                ($vName($winner) ?: '') . ' ' . (string) (is_array($winner) ? ($winner['marketplace'] ?? '') : ($winner->marketplace ?? ''))
+                (string) (is_array($winner) ? (($winner['company_name'] ?? '') . ' ' . ($winner['vendor_name'] ?? '') . ' ' . ($winner['marketplace'] ?? '')) : '')
             ));
             if (str_contains($wHay, 'shopee')) return 'shopee';
             if (str_contains($wHay, 'monotaro')) return 'monotaro';
@@ -753,6 +771,7 @@
         return false;
     };
 
+    // PR Manual => semua lampiran. PR Consumable => hanya lampiran vendor pemenang.
     $attachments = (!$isManualPr && $winner)
         ? $allAttachments->filter(fn ($a) => $matchesWinnerAttachment($a))->values()
         : $allAttachments;
@@ -782,10 +801,9 @@
     $getAttType = fn ($att) => strtolower((string) (is_array($att) ? ($att['attachment_type'] ?? $att['category'] ?? $att['type'] ?? '') : ($att->attachment_type ?? '')));
 
     $sorted = $attachments->sortBy(function ($a) {
-        $ts = is_array($a) ? strtotime((string) ($a['created_at'] ?? 'now')) : ($a->created_at?->getTimestamp() ?? 0);
         $so = is_array($a) ? ($a['sort_order'] ?? 0) : ($a->sort_order ?? 0);
         $id = is_array($a) ? ($a['id'] ?? 0) : ($a->id ?? 0);
-        return [$ts, $so, $id];
+        return sprintf('%08d-%010d', (int) $so, (int) $id);
     })->values();
 
     /* ── Kelompokkan lampiran per vendor (Shopee, Monotaro, Other) -> tiap grup di-chunk per lembar (maks 4 foto = 2x2) ── */
