@@ -777,7 +777,7 @@
         $startM      = $refDate->copy()->startOfMonth();
         $endM        = $refDate->copy()->endOfMonth();
         $deptId      = $p['department_id'] ?? null;
-        // Kolom sesuai skema database: stock_usages.quantity_used, stock_ins.quantity_in (keduanya memakai created_at)
+
         $usageByDs = \Illuminate\Support\Facades\DB::table('stock_usages')
             ->selectRaw('department_stock_id, DAY(created_at) as day_num, SUM(quantity_used) as total_u')
             ->whereBetween('created_at', [$startM->toDateTimeString(), $endM->toDateTimeString()])
@@ -810,7 +810,7 @@
                     if ($itemModel) {
                         $dsQuery->where('item_id', $itemModel->id);
                     } else {
-                        $dsQuery->whereRaw('1 = 0'); // item tidak ditemukan: jangan ambil semua stok departemen
+                        $dsQuery->whereRaw('1 = 0');
                     }
                 }
 
@@ -854,9 +854,19 @@
         ['start' => 17, 'end' => $daysInMonth,          'show_summary' => true],
     ];
 
-    // Hanya PR consumable yang delivery date-nya sudah terisi
+    /* ── Filter Summary Purchase Consumable Operation (delivery_date terisi / bukan Pending) ── */
+    $hasValidDeliveryDate = function ($grp): bool {
+        if (!empty($grp['is_delivered'])) {
+            return true;
+        }
+        $delivDate = trim((string) ($grp['delivery_date'] ?? ''));
+        return $delivDate !== ''
+            && $delivDate !== '-'
+            && strtolower($delivDate) !== 'pending';
+    };
+
     $consumableSummary = collect($p['consumable_summary'] ?? [])
-        ->filter(fn ($grp) => !empty($grp['is_delivered']) && !empty($grp['delivery_date']))
+        ->filter(fn ($grp) => $hasValidDeliveryDate($grp))
         ->values();
 @endphp
 
@@ -1269,7 +1279,7 @@
 @endif
 
 {{-- ═══ LAMPIRAN SUMMARY PURCHASE CONSUMABLE OPERATION ═══ --}}
-@if(!empty($p['is_consumable']))
+@if($isConsumablePr)
     <div class="sheet consumable-summary-section">
         @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
 
@@ -1296,8 +1306,10 @@
             </thead>
             @foreach($consumableSummary as $grp)
                 @php
-                    $grpItems = $grp['items'] ?? [];
-                    $rowspan  = max(count($grpItems), 1);
+                    $grpItems     = $grp['items'] ?? [];
+                    $rowspan      = max(count($grpItems), 1);
+                    $delivDateStr = trim((string) ($grp['delivery_date'] ?? ''));
+                    $rowDelivered = $hasValidDeliveryDate($grp);
                 @endphp
                 <tbody class="csum-group">
                     @foreach($grpItems as $i => $it)
@@ -1323,7 +1335,9 @@
                                 <td rowspan="{{ $rowspan }}" style="text-align: center;">{{ $grp['pic'] ?? '-' }}</td>
                                 <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;">{{ $grp['procurement_date'] ?? '-' }}</td>
                                 <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;">{{ $grp['order_date'] ?? '-' }}</td>
-                                <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;{{ empty($grp['is_delivered']) ? ' color:#b45309; font-weight:bold;' : '' }}">{{ !empty($grp['is_delivered']) ? ($grp['delivery_date'] ?? '-') : 'Pending' }}</td>
+                                <td rowspan="{{ $rowspan }}" style="text-align: center; white-space: nowrap;{{ !$rowDelivered ? ' color:#b45309; font-weight:bold;' : '' }}">
+                                    {{ $rowDelivered ? ($delivDateStr !== '' ? $delivDateStr : '-') : 'Pending' }}
+                                </td>
                                 <td rowspan="{{ $rowspan }}" style="text-align: center; font-weight: bold; white-space: nowrap;">
                                     {{ $grp['lead_time_days'] !== null ? $grp['lead_time_days'] : '-' }}
                                 </td>
