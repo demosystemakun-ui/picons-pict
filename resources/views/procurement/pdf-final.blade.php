@@ -329,14 +329,14 @@
         width: 100%;
         table-layout: fixed;
         border-collapse: collapse;
-        font-size: 5.8px;
+        font-size: 5.5px;
         line-height: 1.15;
         color: #000;
-        margin-bottom: 7px;
+        margin-bottom: 6px;
     }
     .daily-table th, .daily-table td {
-        border: 0.7px solid #000;
-        padding: 1.5px 1px;
+        border: 0.6px solid #000;
+        padding: 1.5px 0.8px;
         text-align: center;
         vertical-align: middle;
         overflow: hidden;
@@ -347,7 +347,12 @@
     .col-u { background: #ddebf7; }
     .col-i { background: #fff2cc; }
     .col-s { background: #e2efda; font-weight: bold; }
-    .daily-table .col-item { text-align: left; padding-left: 3px; }
+    .daily-table .col-item {
+        text-align: left;
+        padding-left: 3px;
+        white-space: normal;
+        word-break: break-word;
+    }
 
     .csum-table { width: 100%; border-collapse: collapse; font-size: 9px; color: #000; }
     .csum-table th, .csum-table td { border: 1px solid #000; padding: 4px 5px; vertical-align: middle; }
@@ -586,7 +591,7 @@
     $comparisonVendorsList = $comparisonVendorsCol->all();
     $vendorSummariesList   = $vendorSummariesCol->all();
 
-    /* ── TTD Atas & Bawah (Sama seperti print-final) ── */
+    /* ── TTD Atas & Bawah ── */
     $isConsumablePr = !empty($p['is_consumable'])
         || str_contains(strtoupper((string) ($p['no'] ?? '')), 'CONS')
         || str_contains(strtoupper((string) ($p['pr_awal_no'] ?? '')), 'CONS')
@@ -1059,11 +1064,6 @@
         })->values();
     }
 
-    $dayRanges = [
-        ['start' => 1,  'end' => min(16, $daysInMonth), 'show_summary' => false],
-        ['start' => 17, 'end' => $daysInMonth,          'show_summary' => true],
-    ];
-
     /* ── Filter Summary Purchase Consumable Operation ── */
     $hasValidDeliveryDate = function ($grp): bool {
         if (!empty($grp['is_delivered'])) {
@@ -1079,11 +1079,14 @@
         ->filter(fn ($grp) => $hasValidDeliveryDate($grp))
         ->values();
 
-    $renderMode = $pdfSection ?? 'all'; // 'all' | 'portrait' | 'daily_landscape'
+    $renderMode = $pdfSection ?? 'all'; // 'all' | 'portrait_before_daily' | 'daily_landscape' | 'portrait_after_daily'
+    $showBefore = in_array($renderMode, ['all', 'portrait_before_daily', 'portrait'], true);
+    $showDaily  = in_array($renderMode, ['all', 'daily_landscape'], true);
+    $showAfter  = in_array($renderMode, ['all', 'portrait_after_daily', 'portrait'], true);
 @endphp
 
-{{-- ═══ BAGIAN PORTRAIT (HALAMAN 1 s/d 5 & SUMMARY) ═══ --}}
-@if($renderMode !== 'daily_landscape')
+{{-- ═══ BAGIAN 1: PORTRAIT SEBELUM DAILY (PR 1, PR 2, PRICE COMPARISON, BUKTI, INVENTORY STOCK) ═══ --}}
+@if($showBefore)
 
     {{-- ═══ HALAMAN 1: PR 1 ═══ --}}
     @if(!empty($pr1) && is_array($pr1))
@@ -1491,8 +1494,13 @@
     @endif
 @endif
 
-{{-- ═══ LAMPIRAN DAILY INVENTORY (LANDSCAPE) ═══ --}}
-@if(($renderMode === 'all' || $renderMode === 'daily_landscape') && $isConsumablePr && $dailyInventory->isNotEmpty())
+{{-- ═══ BAGIAN 2: LAMPIRAN DAILY INVENTORY (LANDSCAPE 1 TABEL PENUH 1–31) ═══ --}}
+@if($showDaily && $isConsumablePr && $dailyInventory->isNotEmpty())
+    @php
+        $fixedPct    = 2.0 + 14.5 + 3.8 + 3.7 + 2.5 + 2.5 + 3.0;
+        $dayColCount = max($daysInMonth * 3, 1);
+        $singleDayW  = round((100.0 - $fixedPct) / $dayColCount, 4);
+    @endphp
     <div class="sheet daily-inventory-section {{ $renderMode === 'all' ? 'page-break' : '' }}">
         @if(!empty($isDraft2) || !empty($isDraft))<div class="watermark">DRAFT</div>@endif
 
@@ -1501,82 +1509,72 @@
             Departemen: {{ $resolvedDeptName !== '' ? $resolvedDeptName : '-' }}
         </div>
 
-        @foreach($dayRanges as $range)
-            @if($range['start'] <= $range['end'])
-                <table class="daily-table">
-                    <colgroup>
-                        <col style="width: 2.2%;">
-                        <col style="width: 12.6%;">
-                        <col style="width: 3.8%;">
-                        <col style="width: 4.0%;">
-                        @for($d = $range['start']; $d <= $range['end']; $d++)
-                            <col style="width: {{ $range['show_summary'] ? '1.70%' : '1.90%' }};">
-                            <col style="width: {{ $range['show_summary'] ? '1.70%' : '1.90%' }};">
-                            <col style="width: {{ $range['show_summary'] ? '2.10%' : '2.35%' }};">
+        <table class="daily-table">
+            <colgroup>
+                <col style="width: 2.0%;">
+                <col style="width: 14.5%;">
+                <col style="width: 3.8%;">
+                <col style="width: 3.7%;">
+                @for($d = 1; $d <= $daysInMonth; $d++)
+                    <col style="width: {{ $singleDayW }}%;">
+                    <col style="width: {{ $singleDayW }}%;">
+                    <col style="width: {{ $singleDayW }}%;">
+                @endfor
+                <col style="width: 2.5%;">
+                <col style="width: 2.5%;">
+                <col style="width: 3.0%;">
+            </colgroup>
+            <thead>
+                <tr>
+                    <th rowspan="2" class="daily-hdr-main">No</th>
+                    <th rowspan="2" class="daily-hdr-main">Consumable Item</th>
+                    <th rowspan="2" class="daily-hdr-main">Unit</th>
+                    <th rowspan="2" class="daily-hdr-main">Prev.<br>Stock</th>
+                    @for($d = 1; $d <= $daysInMonth; $d++)
+                        <th colspan="3" class="daily-hdr-day">{{ $d }}</th>
+                    @endfor
+                    <th rowspan="2" class="daily-hdr-main">Tot<br>U</th>
+                    <th rowspan="2" class="daily-hdr-main">Tot<br>I</th>
+                    <th rowspan="2" class="daily-hdr-main">Last<br>Stock</th>
+                </tr>
+                <tr>
+                    @for($d = 1; $d <= $daysInMonth; $d++)
+                        <th class="col-u">U</th>
+                        <th class="col-i">I</th>
+                        <th class="col-s">S</th>
+                    @endfor
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($dailyInventory as $idx => $row)
+                    <tr>
+                        <td>{{ $idx + 1 }}</td>
+                        <td class="col-item">{{ $row['item_name'] ?? '-' }}</td>
+                        <td>{{ $row['unit'] ?? '-' }}</td>
+                        <td style="font-weight: bold;">{{ (float) ($row['prev_stock'] ?? 0) + 0 }}</td>
+                        @for($d = 1; $d <= $daysInMonth; $d++)
+                            @php
+                                $uVal = (float) ($row['days'][$d]['u'] ?? 0);
+                                $iVal = (float) ($row['days'][$d]['i'] ?? 0);
+                                $sVal = (float) ($row['days'][$d]['stock'] ?? 0);
+                            @endphp
+                            <td class="col-u">{{ $uVal > 0 ? ($uVal + 0) : '' }}</td>
+                            <td class="col-i">{{ $iVal > 0 ? ($iVal + 0) : '' }}</td>
+                            <td class="col-s">{{ $sVal + 0 }}</td>
                         @endfor
-                        @if($range['show_summary'])
-                            <col style="width: 3.2%;">
-                            <col style="width: 3.2%;">
-                            <col style="width: 3.8%;">
-                        @endif
-                    </colgroup>
-                    <thead>
-                        <tr>
-                            <th rowspan="2" class="daily-hdr-main">No</th>
-                            <th rowspan="2" class="daily-hdr-main">Consumable Item</th>
-                            <th rowspan="2" class="daily-hdr-main">Unit</th>
-                            <th rowspan="2" class="daily-hdr-main">Prev.<br>Stock</th>
-                            @for($d = $range['start']; $d <= $range['end']; $d++)
-                                <th colspan="3" class="daily-hdr-day">{{ $d }}</th>
-                            @endfor
-                            @if($range['show_summary'])
-                                <th rowspan="2" class="daily-hdr-main">Tot<br>U</th>
-                                <th rowspan="2" class="daily-hdr-main">Tot<br>I</th>
-                                <th rowspan="2" class="daily-hdr-main">Last<br>Stock</th>
-                            @endif
-                        </tr>
-                        <tr>
-                            @for($d = $range['start']; $d <= $range['end']; $d++)
-                                <th class="col-u">U</th>
-                                <th class="col-i">I</th>
-                                <th class="col-s">Stock</th>
-                            @endfor
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach($dailyInventory as $idx => $row)
-                            <tr>
-                                <td>{{ $idx + 1 }}</td>
-                                <td class="col-item">{{ $row['item_name'] ?? '-' }}</td>
-                                <td>{{ $row['unit'] ?? '-' }}</td>
-                                <td style="font-weight: bold;">{{ (float) ($row['prev_stock'] ?? 0) + 0 }}</td>
-                                @for($d = $range['start']; $d <= $range['end']; $d++)
-                                    @php
-                                        $uVal = (float) ($row['days'][$d]['u'] ?? 0);
-                                        $iVal = (float) ($row['days'][$d]['i'] ?? 0);
-                                        $sVal = (float) ($row['days'][$d]['stock'] ?? 0);
-                                    @endphp
-                                    <td class="col-u">{{ $uVal > 0 ? ($uVal + 0) : '' }}</td>
-                                    <td class="col-i">{{ $iVal > 0 ? ($iVal + 0) : '' }}</td>
-                                    <td class="col-s">{{ $sVal + 0 }}</td>
-                                @endfor
-                                @if($range['show_summary'])
-                                    <td style="font-weight: bold;">{{ (float) ($row['total_u'] ?? 0) + 0 }}</td>
-                                    <td style="font-weight: bold;">{{ (float) ($row['total_i'] ?? 0) + 0 }}</td>
-                                    <td style="font-weight: bold;">{{ (float) ($row['last_stock'] ?? 0) + 0 }}</td>
-                                @endif
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            @endif
-        @endforeach
+                        <td style="font-weight: bold;">{{ (float) ($row['total_u'] ?? 0) + 0 }}</td>
+                        <td style="font-weight: bold;">{{ (float) ($row['total_i'] ?? 0) + 0 }}</td>
+                        <td style="font-weight: bold;">{{ (float) ($row['last_stock'] ?? 0) + 0 }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
     </div>
 @endif
 
-{{-- ═══ LAMPIRAN SUMMARY PURCHASE CONSUMABLE OPERATION ═══ --}}
-@if($renderMode !== 'daily_landscape' && $isConsumablePr)
-    <div class="sheet consumable-summary-section page-break">
+{{-- ═══ BAGIAN 3: PORTRAIT SETELAH DAILY (SUMMARY PURCHASE CONSUMABLE OPERATION) ═══ --}}
+@if($showAfter && $isConsumablePr)
+    <div class="sheet consumable-summary-section {{ $renderMode === 'all' ? 'page-break' : '' }}">
         @if(!empty($isDraft2) || !empty($isDraft))<div class="watermark">DRAFT</div>@endif
 
         <h2 class="csum-title">SUMMARY PURCHASE CONSUMABLE OPERATION</h2>

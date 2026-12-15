@@ -1282,7 +1282,7 @@ class ProcurementRequestController extends Controller
         }
     }
 
-    public function pdfFinal(ProcurementRequest $procurementRequest)
+   public function pdfFinal(ProcurementRequest $procurementRequest)
     {
         if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
             abort(403, 'Unauthorized action.');
@@ -1298,16 +1298,20 @@ class ProcurementRequestController extends Controller
         $pr1 = $this->mapToPrintData($procurementRequest);
         $pr1['is_draft'] = $isDraft1;
 
+        $hasConsumable = !empty($procurement['is_consumable']);
+        $fpdiAvailable = class_exists(Fpdi::class);
+
+        $tmpFiles = [];
         $pdfContent = null;
 
-        if (!empty($procurement['is_consumable']) && class_exists(Fpdi::class)) {
+        if ($hasConsumable && $fpdiAvailable) {
             $tmpPortraitTop    = tempnam(sys_get_temp_dir(), 'pr_p1_') . '.pdf';
             $tmpLandscapeDaily = tempnam(sys_get_temp_dir(), 'pr_ld_') . '.pdf';
             $tmpPortraitBottom = tempnam(sys_get_temp_dir(), 'pr_p2_') . '.pdf';
             $tmpMerged         = tempnam(sys_get_temp_dir(), 'pr_mg_') . '.pdf';
+            $tmpFiles = [$tmpPortraitTop, $tmpLandscapeDaily, $tmpPortraitBottom, $tmpMerged];
 
             try {
-                // 1. Halaman Portrait Awal: PR 1, Final PR, Price Comparison, Lampiran Bukti, Inventory Stock
                 $binTop = Pdf::loadView('procurement.pdf-final', [
                     'procurement' => $procurement,
                     'pr1'         => $pr1,
@@ -1317,7 +1321,6 @@ class ProcurementRequestController extends Controller
                     'pdfSection'  => 'portrait_before_daily',
                 ])->setPaper('a4', 'portrait')->output();
 
-                // 2. Halaman Landscape: Khusus Daily Consumable Inventory
                 $binDaily = Pdf::loadView('procurement.pdf-final', [
                     'procurement' => $procurement,
                     'pr1'         => $pr1,
@@ -1327,7 +1330,6 @@ class ProcurementRequestController extends Controller
                     'pdfSection'  => 'daily_landscape',
                 ])->setPaper('a4', 'landscape')->output();
 
-                // 3. Halaman Portrait Akhir: Summary Purchase Consumable Operation
                 $binBottom = Pdf::loadView('procurement.pdf-final', [
                     'procurement' => $procurement,
                     'pr1'         => $pr1,
@@ -1342,32 +1344,52 @@ class ProcurementRequestController extends Controller
                 file_put_contents($tmpPortraitBottom, $binBottom);
 
                 $fpdi = new Fpdi();
-                $importPages = function (string $filePath) use ($fpdi): void {
-                    if (!is_file($filePath) || filesize($filePath) === 0) return;
+                $importPages = function (string $filePath, string $expectedOrientation) use ($fpdi): int {
+                    if (!is_file($filePath) || filesize($filePath) === 0) {
+                        return 0;
+                    }
                     $pageCount = $fpdi->setSourceFile($filePath);
                     for ($pageNo = 1; $pageNo <= $pageCount; $pageNo++) {
                         $tplId = $fpdi->importPage($pageNo);
                         $size  = $fpdi->getTemplateSize($tplId);
-                        $fpdi->AddPage($size['orientation'], [$size['width'], $size['height']]);
+                        $w = (float) $size['width'];
+                        $h = (float) $size['height'];
+                        $orientation = $expectedOrientation === 'L'
+                            ? ($w >= $h ? 'L' : 'L')
+                            : ($h >= $w ? 'P' : 'P');
+
+                        $fpdi->AddPage($orientation, $expectedOrientation === 'L' ? [max($w, $h), min($w, $h)] : [min($w, $h), max($w, $h)]);
                         $fpdi->useTemplate($tplId);
                     }
+                    return $pageCount;
                 };
 
-                $importPages($tmpPortraitTop);
-                $importPages($tmpLandscapeDaily);
-                $importPages($tmpPortraitBottom);
+                $importPages($tmpPortraitTop, 'P');
+                $dailyPages = $importPages($tmpLandscapeDaily, 'L');
+                $importPages($tmpPortraitBottom, 'P');
+
+                if ($dailyPages === 0) {
+                    throw new \RuntimeException('Daily landscape PDF kosong (0 halaman).');
+                }
 
                 $fpdi->Output('F', $tmpMerged);
                 $pdfContent = file_get_contents($tmpMerged);
             } catch (Throwable $e) {
-                Log::warning('Merge PDF FPDI gagal, fallback ke single-pass PDF: ' . $e->getMessage());
-                $pdfContent = null;
+                Log::error('pdfFinal FPDI merge gagal untuk PR #' . $procurementRequest->id . ': ' . $e->getMessage());
+                if (app()->environment('local')) {
+                    throw $e;
+                }
             } finally {
-                @unlink($tmpPortraitTop);
-                @unlink($tmpLandscapeDaily);
-                @unlink($tmpPortraitBottom);
-                @unlink($tmpMerged);
+                foreach ($tmpFiles as $f) {
+                    @unlink($f);
+                }
             }
+        } else {
+            Log::warning('pdfFinal skip FPDI merge', [
+                'pr_id'         => $procurementRequest->id,
+                'is_consumable' => $hasConsumable,
+                'fpdi_exists'   => $fpdiAvailable,
+            ]);
         }
 
         if (!$pdfContent) {
