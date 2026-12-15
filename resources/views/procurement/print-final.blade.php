@@ -683,15 +683,15 @@
             } elseif (str_contains($hay, 'monotaro')) {
                 $vendorTypeMap[(string) $vId] = 'monotaro';
             } else {
-                $vendorTypeMap[(string) $vId] = 'other';
+                $vendorTypeMap[(string) $vId] = 'tokopedia';
             }
         }
     }
 
     /*
-     * ── Tentukan jenis lembar lampiran (shopee / monotaro / other) ──
+     * ── Tentukan jenis lembar lampiran (shopee / monotaro / tokopedia) ──
      * Prioritas:
-     *  1) Tombol scan yang dipakai saat upload (kolom `mode`: shopee / monotaro / others)
+     *  1) Tombol scan yang dipakai saat upload (kolom `mode`: shopee / monotaro / tokopedia / others)
      *  2) scan_source dari controller
      *  3) Kata kunci pada nama file / path / notes
      *  4) Marketplace vendor yang terhubung dengan lampiran
@@ -703,6 +703,7 @@
         $mode = strtolower(trim((string) $attGet('mode')));
         if ($mode === 'shopee') return 'shopee';
         if ($mode === 'monotaro') return 'monotaro';
+        if ($mode === 'tokopedia') return 'tokopedia';      
         if (in_array($mode, ['others', 'other'], true)) return 'other';
 
         $explicitSource = strtolower(trim((string) (
@@ -710,6 +711,7 @@
         )));
         if (str_contains($explicitSource, 'shopee')) return 'shopee';
         if (str_contains($explicitSource, 'monotaro')) return 'monotaro';
+        if (str_contains($explicitSource, 'tokopedia')) return 'tokopedia';
         if ($explicitSource === 'other' || $explicitSource === 'others') return 'other';
 
         $haystack = strtolower(implode(' ', [
@@ -720,9 +722,7 @@
 
         if (str_contains($haystack, 'shopee')) return 'shopee';
         if (str_contains($haystack, 'monotaro')) return 'monotaro';
-        if (str_contains($haystack, 'tokopedia') || str_contains($haystack, 'lazada') || str_contains($haystack, 'blibli')) {
-            return 'other';
-        }
+        if (str_contains($haystack, 'tokopedia')) return 'tokopedia';
 
         $attVendorId = $attGet('procurement_vendor_id') ?: $attGet('vendor_id');
         if ($attVendorId !== null && $attVendorId !== '' && isset($vendorTypeMap[(string) $attVendorId])) {
@@ -735,6 +735,7 @@
             ));
             if (str_contains($wHay, 'shopee')) return 'shopee';
             if (str_contains($wHay, 'monotaro')) return 'monotaro';
+            if (str_contains($wHay, 'tokopedia')) return 'tokopedia';
         }
 
         return 'other';
@@ -743,6 +744,7 @@
     $groupMeta = [
         'shopee'   => ['label' => 'Shopee',   'badge' => 'SHOPEE'],
         'monotaro' => ['label' => 'Monotaro', 'badge' => 'MONOTARO'],
+        'tokopedia' => ['label' => 'Tokopedia', 'badge' => 'TOKOPEDIA'],
         'other'    => ['label' => 'Other',    'badge' => 'OTHER'],
     ];
 

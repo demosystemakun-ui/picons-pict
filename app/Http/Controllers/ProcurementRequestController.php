@@ -1177,6 +1177,7 @@ class ProcurementRequestController extends Controller
             $arr['scan_source'] = match (true) {
                 $mode === 'shopee'                          => 'shopee',
                 $mode === 'monotaro'                        => 'monotaro',
+                $mode === 'tokopedia'                       => 'tokopedia',
                 in_array($mode, ['others', 'other'], true)  => 'other',
                 default                                     => '',
             };
