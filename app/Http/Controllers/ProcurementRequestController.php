@@ -202,21 +202,9 @@ class ProcurementRequestController extends Controller
                 ->all();
         }
 
-        return collect([
-            ['role' => 'Ops Manager', 'name' => $request->input('ops_manager_name'), 'sort_order' => 1],
-            ['role' => 'FEM Manager', 'name' => $request->input('fem_manager_name'), 'sort_order' => 2],
-            ['role' => 'COO',         'name' => $request->input('coo_name'),         'sort_order' => 3],
-            ['role' => 'PIC',         'name' => $request->input('pic_name'),         'sort_order' => 4],
-        ])
-            ->filter(fn ($row) => trim((string) ($row['name'] ?? '')) !== '')
-            ->values()
-            ->map(fn ($row) => [
-                'role'       => $row['role'],
-                'name'       => trim((string) $row['name']),
-                'sort_order' => $row['sort_order'],
-                'enabled'    => true,
-            ])
-            ->all();
+        // Tidak ada signer yang dipilih => kosong (kotak default Ops. MGR & COO tetap dicetak kosong).
+        // Fallback lama (ops_manager_name / coo_name / pic_name) sengaja dihapus agar nama lama tidak ikut tercetak.
+        return [];
     }
 
     private function decodeSignaturesField($raw): array
@@ -843,6 +831,17 @@ class ProcurementRequestController extends Controller
 
             $procurementRequest->update($validated);
 
+            // Sinkronkan penandatangan ke Final PR (PR 2) selama masih draft, supaya hasil cetak tidak memakai data lama.
+            $draftFinal = $this->resolveFinalComparisonRecord($procurementRequest);
+            if ($draftFinal && $this->isDraftNumber($draftFinal->final_number)) {
+                $syncSigs = $this->normalizeCustomSignatures($request);
+                if (Schema::hasColumn('procurement_comparisons', 'custom_signatures')) {
+                    $draftFinal->update(['custom_signatures' => $syncSigs]);
+                } elseif (Schema::hasColumn('procurement_comparisons', 'custom_signatures_json')) {
+                    $draftFinal->update(['custom_signatures_json' => json_encode($syncSigs)]);
+                }
+            }
+
             foreach ($procurementRequest->items as $oldItem) {
                 if ($oldItem->picture && Storage::disk('r2')->exists($oldItem->picture)) {
                     Storage::disk('r2')->delete($oldItem->picture);
@@ -1217,11 +1216,12 @@ class ProcurementRequestController extends Controller
         $opsRow = $findSigner(['ops', 'operational']);
         $cooRow = $findSigner(['coo']);
 
-        $flexTopRow = $findSigner(['hrga', 'hr', 'ga', 'pic']);
+        $flexTopRow = $findSigner(['hrga', 'hr', 'ga']);
         if (!$flexTopRow) {
             $flexTopRow = $customList->first(function ($row) use ($opsRow, $cooRow) {
                 $role = strtolower((string) ($row['role'] ?? ''));
                 if (
+                    str_contains($role, 'pic') ||
                     str_contains($role, 'accounting') ||
                     str_contains($role, 'cfo') ||
                     str_contains($role, 'ceo') ||
