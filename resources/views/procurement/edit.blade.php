@@ -87,6 +87,59 @@
     }
 
     $initialSignatureJson = old('custom_signatures_json', json_encode($initialSignatureRows, JSON_UNESCAPED_UNICODE));
+
+    // Parse Required Spec lama (bisa multi-baris "Label: Nilai" atau teks bebas) ke repeater rows
+    $presetSpecLabels = [
+        'Brand / Merek',
+        'Tipe / Model',
+        'Ukuran / Dimensi',
+        'Kapasitas',
+        'Daya / Tegangan',
+        'Material',
+        'Warna',
+        'Garansi',
+        'Standar / Sertifikasi',
+    ];
+
+    $rawRequiredSpec = (string) old('required_spec', $procurementRequest->required_spec ?? '');
+    $initialSpecRows = [];
+
+    if (is_array(old('required_spec_rows'))) {
+        foreach (old('required_spec_rows') as $row) {
+            $lbl = trim((string) ($row['label'] ?? ''));
+            $customLbl = trim((string) ($row['custom_label'] ?? ''));
+            $val = trim((string) ($row['value'] ?? ''));
+            if ($lbl !== '' || $customLbl !== '' || $val !== '') {
+                $initialSpecRows[] = [
+                    'label'        => $lbl,
+                    'custom_label' => $customLbl,
+                    'value'        => $val,
+                ];
+            }
+        }
+    } elseif (trim($rawRequiredSpec) !== '') {
+        $lines = preg_split('/\r\n|\r|\n/', trim($rawRequiredSpec)) ?: [];
+        foreach ($lines as $line) {
+            $line = trim($line);
+            if ($line === '') continue;
+
+            if (preg_match('/^([^:]{2,40}):\s*(.+)$/', $line, $m)) {
+                $lbl = trim($m[1]);
+                $val = trim($m[2]);
+                if (in_array($lbl, $presetSpecLabels, true)) {
+                    $initialSpecRows[] = ['label' => $lbl, 'custom_label' => '', 'value' => $val];
+                } else {
+                    $initialSpecRows[] = ['label' => '__custom__', 'custom_label' => $lbl, 'value' => $val];
+                }
+            } else {
+                $initialSpecRows[] = ['label' => '__custom__', 'custom_label' => 'Catatan', 'value' => $line];
+            }
+        }
+    }
+
+    if (empty($initialSpecRows)) {
+        $initialSpecRows[] = ['label' => '', 'custom_label' => '', 'value' => ''];
+    }
 @endphp
 
 @section('content')
@@ -151,7 +204,7 @@
         </div>
     @endif
 
-    <form method="POST" action="{{ route('procurement.update', $procurementRequest->id) }}" enctype="multipart/form-data" class="space-y-6">
+    <form id="procurementEditForm" method="POST" action="{{ route('procurement.update', $procurementRequest->id) }}" enctype="multipart/form-data" class="space-y-6">
         @csrf
         @method('PUT')
 
@@ -166,7 +219,6 @@
             </div>
 
             <div class="p-5 space-y-4">
-                {{-- Row 1: no + date --}}
                 <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
                     <div class="sm:col-span-7">
                         <label for="no" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
@@ -196,7 +248,6 @@
                     </div>
                 </div>
 
-                {{-- Row 2: request_by (searchable select) + department + prepared_by --}}
                 <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
                     <div class="sm:col-span-4 relative" id="requesterSearchWrapper">
                         <label for="request_by_search" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
@@ -270,7 +321,6 @@
                     </div>
                 </div>
 
-                {{-- Row 3: description --}}
                 <div>
                     <label for="description" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
                         Description <span class="text-red-500">*</span>
@@ -281,7 +331,6 @@
                            class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
                 </div>
 
-                {{-- Row 4: order type + procurement method --}}
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
                     <div>
                         <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
@@ -351,10 +400,25 @@
                     </div>
                 </div>
 
+                {{-- Required Spec (Repeater Label + Nilai) --}}
                 <div>
-                    <label for="required_spec" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Required Spec</label>
-                    <textarea id="required_spec" name="required_spec" rows="3" placeholder="Detailed specification and the reason behind it"
-                              class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('required_spec', $procurementRequest->required_spec) }}</textarea>
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
+                            Required Spec <span class="text-gray-400 font-normal">(opsional)</span>
+                        </label>
+                        <button type="button" id="addSpecRowBtn"
+                                class="inline-flex items-center gap-1 text-xs font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400">
+                            + Tambah Baris
+                        </button>
+                    </div>
+
+                    <input type="hidden" id="required_spec" name="required_spec" value="{{ old('required_spec', $procurementRequest->required_spec) }}">
+
+                    <div id="requiredSpecContainer" class="space-y-2.5"></div>
+
+                    <p class="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">
+                        Pilih label lalu isi nilainya. Label yang sudah dipakai otomatis hilang dari pilihan. Pilih &ldquo;Lainnya&rdquo; untuk menulis label sendiri.
+                    </p>
                 </div>
 
                 <div>
@@ -447,440 +511,398 @@
             <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                        Signers / TTD (Custom)
+                        Custom Signers (Opsional)
                     </h2>
-                    <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-                        Centang peran yang perlu ikut TTD pada dokumen ini (mis. <strong>HRGA</strong> untuk konsolidasi Consumable).
+                    <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                        Pilih jabatan yang ikut tanda tangan pada PR ini. Kosongkan jika ingin memakai alur default.
                     </p>
                 </div>
-                <div class="flex items-center gap-1.5">
-                    <button type="button" onclick="applySignerPreset('consumable')"
-                            class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                        Preset Consumable (HRGA)
-                    </button>
-                    <button type="button" onclick="applySignerPreset('standard')"
-                            class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                        Preset Standar
-                    </button>
-                </div>
+                <button type="button" id="addSignerRowBtn"
+                        class="inline-flex items-center gap-1 rounded-md border border-gray-300 dark:border-gray-600 px-2.5 py-1 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700">
+                    + Tambah Signer
+                </button>
+            </div>
+
+            <div class="p-5 space-y-3">
+                <input type="hidden" name="custom_signatures_json" id="custom_signatures_json" value="{{ $initialSignatureJson }}">
+                <div id="customSignaturesContainer" class="space-y-2.5"></div>
+            </div>
+        </section>
+
+        {{-- =========================================================
+             SECTION 5 — ATTACHMENTS
+        ========================================================== --}}
+        <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
+            <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    Attachments
+                </h2>
             </div>
 
             <div class="p-5 space-y-4">
                 <div>
-                    <span class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-2">
-                        Sertakan Penandatangan
-                    </span>
-                    <div class="flex flex-wrap gap-2" id="signerRoleChips">
-                        @foreach ($availableSignatureRoles as $role)
-                            <button type="button"
-                                    data-role="{{ $role }}"
-                                    onclick="toggleSignerRole('{{ $role }}')"
-                                    class="signer-chip inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium transition border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 hover:border-primary-400">
-                                <span class="chip-dot w-2 h-2 rounded-full bg-gray-300 dark:bg-gray-600"></span>
-                                <span>{{ $role }}</span>
-                            </button>
+                    <label for="attachments" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                        Upload Additional Attachments
+                    </label>
+                    <input type="file" id="attachments" name="attachments[]" multiple
+                           class="block w-full text-xs text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 dark:file:bg-gray-700 dark:file:text-gray-300">
+                </div>
+
+                @if($procurementRequest->attachments && $procurementRequest->attachments->count() > 0)
+                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                        @foreach($procurementRequest->attachments as $att)
+                            <div class="flex items-center justify-between gap-2 p-2.5 rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/30 text-xs">
+                                <a href="{{ Storage::url($att->file_path) }}" target="_blank" class="truncate text-primary-600 dark:text-primary-400 hover:underline">
+                                    {{ $att->original_name ?? basename($att->file_path) }}
+                                </a>
+                            </div>
                         @endforeach
                     </div>
-                </div>
-
-                <div id="customSignerRows" class="space-y-2.5"></div>
-
-                <div class="flex flex-wrap items-center gap-2 pt-1">
-                    <input type="text" id="customRoleInput"
-                           placeholder="Tambah peran lain (mis. Dept Head, Legal, Warehouse)..."
-                           class="h-9 flex-1 min-w-[220px] rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
-                    <button type="button" onclick="addCustomRoleRow()"
-                            class="h-9 px-3.5 rounded-md border border-primary-500 text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 text-xs font-semibold transition">
-                        + Tambah Peran
-                    </button>
-                </div>
-
-                <input type="hidden" id="custom_signatures_json" name="custom_signatures_json" value="{{ $initialSignatureJson }}">
-                <input type="hidden" id="pic_name" name="pic_name" value="{{ old('pic_name', $procurementRequest->pic_name) }}">
-                <input type="hidden" id="ops_manager_name" name="ops_manager_name" value="{{ old('ops_manager_name', $procurementRequest->ops_manager_name) }}">
-                <input type="hidden" id="fem_manager_name" name="fem_manager_name" value="{{ old('fem_manager_name', $procurementRequest->fem_manager_name) }}">
-                <input type="hidden" id="coo_name" name="coo_name" value="{{ old('coo_name', $procurementRequest->coo_name) }}">
+                @endif
             </div>
         </section>
 
-        {{-- STICKY ACTION BAR --}}
-        <div class="sticky bottom-4 z-10">
-            <div class="flex items-center justify-between gap-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-800/95 backdrop-blur px-4 py-2.5 shadow-lg">
-                <p class="hidden sm:block text-xs text-gray-500 dark:text-gray-400">
-                    Please verify all data is correct before updating.
-                </p>
-                <div class="flex items-center gap-2 w-full sm:w-auto">
-                    <a href="{{ route('procurement.show', $procurementRequest->id) }}"
-                       class="flex-1 sm:flex-none inline-flex items-center justify-center h-9 px-3.5 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                        Cancel
-                    </a>
-                    <button type="submit"
-                            class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-md bg-primary-600 hover:bg-primary-700 text-sm font-semibold text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800 transition">
-                        <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
-                        </svg>
-                        Update Request
-                    </button>
-                </div>
+        {{-- STICKY SUBMIT BAR --}}
+        <div class="fixed bottom-0 inset-x-0 z-20 bg-white/95 dark:bg-gray-900/95 backdrop-blur border-t border-gray-200 dark:border-gray-700 px-4 py-3">
+            <div class="max-w-5xl mx-auto flex items-center justify-between gap-3">
+                <a href="{{ route('procurement.show', $procurementRequest->id) }}"
+                   class="inline-flex items-center justify-center rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700">
+                    Batal
+                </a>
+                <button type="submit"
+                        class="inline-flex items-center justify-center rounded-md bg-primary-600 px-5 py-2 text-xs font-semibold text-white hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500/40">
+                    Simpan Perubahan
+                </button>
             </div>
         </div>
     </form>
 </div>
-@endsection
 
-@push('scripts')
 <script>
-    let manualItemIndex = {{ $procurementRequest->items->count() }};
+document.addEventListener('DOMContentLoaded', function () {
+    const form = document.getElementById('procurementEditForm');
 
-    const MASTER_SIGNERS = @json(
-        $signerList->map(fn ($s) => [
-            'name'     => trim((string) ($s->name ?? '')),
-            'position' => trim((string) ($s->position ?? $s->title ?? $s->role ?? '')),
-        ])->filter(fn ($s) => $s['name'] !== '')->values()
-    );
+    /* ── 1. Searchable Request By ── */
+    const searchInput = document.getElementById('request_by_search');
+    const hiddenName  = document.getElementById('request_by');
+    const hiddenId    = document.getElementById('requester_user_id');
+    const dropdown    = document.getElementById('request_by_dropdown');
+    const clearBtn    = document.getElementById('request_by_clear');
+    const emptyEl     = document.getElementById('request_by_empty');
+    const deptSelect  = document.getElementById('department_id');
+    const options     = Array.from(document.querySelectorAll('.requester-option'));
 
-    const DEFAULT_ROLE_NAMES = @json($defaultRoleNames);
-
-    let signerRows = [];
-    try {
-        const parsed = JSON.parse(document.getElementById('custom_signatures_json')?.value || '[]');
-        if (Array.isArray(parsed)) {
-            signerRows = parsed.map((r) => ({
-                role: String(r.role || '').trim(),
-                name: String(r.name || '').trim(),
-            })).filter((r) => r.role !== '');
-        }
-    } catch (_) {
-        signerRows = [];
+    function syncClearBtn() {
+        if (!clearBtn || !searchInput) return;
+        clearBtn.classList.toggle('hidden', searchInput.value.trim() === '');
     }
 
-    function escapeHtml(str) {
-        return String(str ?? '')
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
-    }
-
-    function syncSignerStateToInputs() {
-        const jsonEl = document.getElementById('custom_signatures_json');
-        if (jsonEl) {
-            jsonEl.value = JSON.stringify(signerRows);
-        }
-
-        const legacyMap = {
-            'PIC': 'pic_name',
-            'Ops Manager': 'ops_manager_name',
-            'FEM Manager': 'fem_manager_name',
-            'COO': 'coo_name',
-        };
-
-        Object.entries(legacyMap).forEach(([role, inputId]) => {
-            const el = document.getElementById(inputId);
-            if (!el) return;
-            const found = signerRows.find((r) => r.role.toLowerCase() === role.toLowerCase());
-            el.value = found ? found.name : '';
+    function filterRequesters() {
+        const q = (searchInput.value || '').toLowerCase().trim();
+        let visible = 0;
+        options.forEach(opt => {
+            const hay = (opt.dataset.search || '').toLowerCase();
+            const match = q === '' || hay.includes(q);
+            opt.classList.toggle('hidden', !match);
+            if (match) visible++;
         });
-
-        const form = jsonEl?.closest('form');
-        if (form) {
-            form.querySelectorAll('input[data-custom-sig-field="1"]').forEach((n) => n.remove());
-            signerRows.forEach((row, idx) => {
-                const rInput = document.createElement('input');
-                rInput.type = 'hidden';
-                rInput.name = `custom_signatures[${idx}][role]`;
-                rInput.value = row.role;
-                rInput.setAttribute('data-custom-sig-field', '1');
-                form.appendChild(rInput);
-
-                const nInput = document.createElement('input');
-                nInput.type = 'hidden';
-                nInput.name = `custom_signatures[${idx}][name]`;
-                nInput.value = row.name;
-                nInput.setAttribute('data-custom-sig-field', '1');
-                form.appendChild(nInput);
-            });
-        }
+        if (emptyEl) emptyEl.classList.toggle('hidden', visible > 0);
+        dropdown.classList.remove('hidden');
+        syncClearBtn();
     }
 
-    function renderSignerChips() {
-        document.querySelectorAll('#signerRoleChips .signer-chip').forEach((chip) => {
-            const role = chip.getAttribute('data-role') || '';
-            const active = signerRows.some((r) => r.role.toLowerCase() === role.toLowerCase());
-            const dot = chip.querySelector('.chip-dot');
-
-            chip.classList.toggle('border-primary-500', active);
-            chip.classList.toggle('bg-primary-50', active);
-            chip.classList.toggle('text-primary-700', active);
-            chip.classList.toggle('dark:bg-primary-900/30', active);
-            chip.classList.toggle('dark:text-primary-300', active);
-
-            if (dot) {
-                dot.classList.toggle('bg-primary-500', active);
-                dot.classList.toggle('bg-gray-300', !active);
-                dot.classList.toggle('dark:bg-gray-600', !active);
-            }
+    if (searchInput && dropdown) {
+        searchInput.addEventListener('focus', filterRequesters);
+        searchInput.addEventListener('input', () => {
+            hiddenName.value = searchInput.value;
+            hiddenId.value = '';
+            filterRequesters();
         });
-    }
-
-    function renderSignerRows() {
-        const container = document.getElementById('customSignerRows');
-        if (!container) return;
-
-        if (signerRows.length === 0) {
-            container.innerHTML = `
-                <div class="rounded-md border border-dashed border-gray-300 dark:border-gray-600 p-3 text-xs text-gray-500 dark:text-gray-400 text-center">
-                    Belum ada penandatangan dipilih. Klik chip peran di atas atau gunakan tombol preset.
-                </div>
-            `;
-            renderSignerChips();
-            syncSignerStateToInputs();
-            return;
-        }
-
-        container.innerHTML = signerRows.map((row, idx) => {
-            const optionsHtml = MASTER_SIGNERS.map((s) => {
-                const selected = s.name.toLowerCase() === (row.name || '').toLowerCase() ? 'selected' : '';
-                const label = s.position ? `${s.name} — ${s.position}` : s.name;
-                return `<option value="${escapeHtml(s.name)}" ${selected}>${escapeHtml(label)}</option>`;
-            }).join('');
-
-            return `
-                <div class="grid grid-cols-12 gap-2 items-center rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/30 p-2.5">
-                    <div class="col-span-12 sm:col-span-3">
-                        <input type="text"
-                               value="${escapeHtml(row.role)}"
-                               oninput="updateSignerRow(${idx}, 'role', this.value)"
-                               placeholder="Peran / Jabatan"
-                               class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs font-semibold px-2.5">
-                    </div>
-                    <div class="col-span-12 sm:col-span-4">
-                        <select onchange="if (this.value) updateSignerRow(${idx}, 'name', this.value)"
-                                class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5">
-                            <option value="">— Pilih Master Signer —</option>
-                            ${optionsHtml}
-                        </select>
-                    </div>
-                    <div class="col-span-10 sm:col-span-4">
-                        <input type="text"
-                               value="${escapeHtml(row.name)}"
-                               oninput="updateSignerRow(${idx}, 'name', this.value)"
-                               placeholder="Nama penandatangan"
-                               class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3">
-                    </div>
-                    <div class="col-span-2 sm:col-span-1 flex justify-center">
-                        <button type="button" onclick="removeSignerRow(${idx})"
-                                class="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-md transition" title="Hapus">
-                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
-                            </svg>
-                        </button>
-                    </div>
-                </div>
-            `;
-        }).join('');
-
-        renderSignerChips();
-        syncSignerStateToInputs();
-    }
-
-    function toggleSignerRole(role) {
-        const idx = signerRows.findIndex((r) => r.role.toLowerCase() === role.toLowerCase());
-        if (idx >= 0) {
-            signerRows.splice(idx, 1);
-        } else {
-            const reqName = document.getElementById('request_by')?.value || '';
-            const defaultName = role === 'PIC' && reqName ? reqName : (DEFAULT_ROLE_NAMES[role] || '');
-            signerRows.push({ role, name: defaultName });
-        }
-        renderSignerRows();
-    }
-
-    function addCustomRoleRow() {
-        const input = document.getElementById('customRoleInput');
-        if (!input) return;
-        const role = input.value.trim();
-        if (!role) {
-            input.focus();
-            return;
-        }
-        if (!signerRows.some((r) => r.role.toLowerCase() === role.toLowerCase())) {
-            signerRows.push({ role, name: '' });
-        }
-        input.value = '';
-        renderSignerRows();
-    }
-
-    function updateSignerRow(index, field, value) {
-        if (!signerRows[index]) return;
-        signerRows[index][field] = value;
-        syncSignerStateToInputs();
-    }
-
-    function removeSignerRow(index) {
-        signerRows.splice(index, 1);
-        renderSignerRows();
-    }
-
-    function applySignerPreset(preset) {
-        const reqName = document.getElementById('request_by')?.value || '';
-        const roles = preset === 'consumable'
-            ? ['HRGA', 'PIC', 'Ops Manager']
-            : ['PIC', 'Ops Manager', 'FEM Manager', 'COO'];
-
-        signerRows = roles.map((role) => ({
-            role,
-            name: role === 'PIC' && reqName ? reqName : (DEFAULT_ROLE_NAMES[role] || ''),
-        }));
-        renderSignerRows();
-    }
-
-    function initRequesterSearchSelect() {
-        const wrapper     = document.getElementById('requesterSearchWrapper');
-        const searchInput = document.getElementById('request_by_search');
-        const userIdInput = document.getElementById('requester_user_id');
-        const reqByInput  = document.getElementById('request_by');
-        const dropdown    = document.getElementById('request_by_dropdown');
-        const clearBtn    = document.getElementById('request_by_clear');
-        const emptyState  = document.getElementById('request_by_empty');
-        const options     = Array.from(document.querySelectorAll('#request_by_dropdown .requester-option'));
-        const deptSelect  = document.getElementById('department_id');
-
-        if (!wrapper || !searchInput || !userIdInput || !reqByInput || !dropdown) return;
-
-        function toggleClear() {
-            if (!clearBtn) return;
-            clearBtn.classList.toggle('hidden', searchInput.value.trim() === '');
-        }
-
-        function filterList(keyword) {
-            const q = keyword.trim().toLowerCase();
-            let visible = 0;
-
-            options.forEach((opt) => {
-                const text = opt.getAttribute('data-search') || '';
-                const matched = q === '' || text.includes(q);
-                opt.classList.toggle('hidden', !matched);
-                if (matched) visible++;
-            });
-
-            if (emptyState) {
-                emptyState.classList.toggle('hidden', visible > 0);
-            }
-        }
-
-        function openMenu() {
-            filterList(searchInput.value);
-            dropdown.classList.remove('hidden');
-        }
-
-        function closeMenu() {
-            dropdown.classList.add('hidden');
-        }
-
-        searchInput.addEventListener('focus', openMenu);
-
-        searchInput.addEventListener('input', function () {
-            const val = this.value;
-            reqByInput.value = val;
-
-            const exact = options.find(
-                (opt) => (opt.getAttribute('data-name') || '').trim().toLowerCase() === val.trim().toLowerCase()
-            );
-            userIdInput.value = exact ? (exact.getAttribute('data-id') || '') : '';
-
-            toggleClear();
-            openMenu();
-        });
-
-        options.forEach((opt) => {
-            opt.addEventListener('click', function () {
-                const id     = this.getAttribute('data-id') || '';
-                const name   = this.getAttribute('data-name') || '';
-                const deptId = this.getAttribute('data-dept-id') || '';
-
-                userIdInput.value = id;
-                reqByInput.value  = name;
-                searchInput.value = name;
-
-                if (deptId && deptSelect) {
-                    deptSelect.value = deptId;
-                    deptSelect.dispatchEvent(new Event('change'));
-                }
-
-                toggleClear();
-                closeMenu();
-            });
-        });
-
-        clearBtn?.addEventListener('click', function () {
-            userIdInput.value = '';
-            reqByInput.value  = '';
+        clearBtn?.addEventListener('click', () => {
             searchInput.value = '';
-            toggleClear();
-            openMenu();
+            hiddenName.value = '';
+            hiddenId.value = '';
+            filterRequesters();
             searchInput.focus();
         });
-
-        document.addEventListener('click', function (e) {
-            if (!wrapper.contains(e.target)) {
-                closeMenu();
+        options.forEach(opt => {
+            opt.addEventListener('click', () => {
+                searchInput.value = opt.dataset.name || '';
+                hiddenName.value = opt.dataset.name || '';
+                hiddenId.value = opt.dataset.id || '';
+                if (opt.dataset.deptId && deptSelect) {
+                    deptSelect.value = opt.dataset.deptId;
+                }
+                dropdown.classList.add('hidden');
+                syncClearBtn();
+            });
+        });
+        document.addEventListener('click', (e) => {
+            if (!document.getElementById('requesterSearchWrapper')?.contains(e.target)) {
+                dropdown.classList.add('hidden');
             }
         });
-
-        toggleClear();
+        syncClearBtn();
     }
 
-    function addManualItem() {
+    /* ── 2. Add Manual Item Row ── */
+    let itemIndex = {{ $procurementRequest->items->count() }};
+    window.addManualItem = function () {
         const container = document.getElementById('manualItemContainer');
         if (!container) return;
+        const idx = itemIndex++;
+        const html = `
+            <div class="item-row grid grid-cols-12 gap-3 items-end p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30">
+                <input type="hidden" name="items[${idx}][brand]" value="">
+                <input type="hidden" name="items[${idx}][type]" value="">
+                <input type="hidden" name="items[${idx}][model]" value="">
+                <input type="hidden" name="items[${idx}][capacity]" value="">
+                <input type="hidden" name="items[${idx}][specs]" value="">
+                <input type="hidden" name="items[${idx}][consumable_request_item_id]" value="">
+                <input type="hidden" name="items[${idx}][department_id]" value="">
+                <input type="hidden" name="items[${idx}][existing_picture]" value="">
 
-        const newRow = document.createElement('div');
-        newRow.className = 'item-row grid grid-cols-12 gap-3 items-end p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30 mt-3';
-
-        newRow.innerHTML = `
-            <div class="col-span-12 sm:col-span-4">
-                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Requested Item <span class="text-red-500">*</span></label>
-                <input type="text" name="items[${manualItemIndex}][item_name]" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
-            </div>
-            <div class="col-span-12 sm:col-span-3">
-                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Match Requirement?</label>
-                <input type="text" name="items[${manualItemIndex}][item_requirement_note]" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
-            </div>
-            <div class="col-span-4 sm:col-span-1">
-                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Qty <span class="text-red-500">*</span></label>
-                <input type="number" min="0.01" step="any" name="items[${manualItemIndex}][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
-            </div>
-            <div class="col-span-4 sm:col-span-1">
-                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Unit</label>
-                <input type="text" name="items[${manualItemIndex}][unit]" value="Pcs" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
-            </div>
-            <div class="col-span-4 sm:col-span-3">
-                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Upload Image</label>
-                <input type="file" name="items[${manualItemIndex}][picture]" accept="image/*" class="w-full h-9 text-xs text-gray-500 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 dark:file:bg-gray-700 dark:file:text-gray-300">
-            </div>
-            <div class="col-span-12 flex justify-end mt-2 sm:mt-0">
-                <button type="button" onclick="this.closest('.item-row').remove()" class="text-xs text-rose-500 hover:text-rose-700 font-medium flex items-center gap-1">
-                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                    Hapus Item
-                </button>
+                <div class="col-span-12 sm:col-span-4">
+                    <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Requested Item <span class="text-red-500">*</span></label>
+                    <input type="text" name="items[${idx}][item_name]" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                </div>
+                <div class="col-span-12 sm:col-span-3">
+                    <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Match Requirement?</label>
+                    <input type="text" name="items[${idx}][item_requirement_note]" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                </div>
+                <div class="col-span-4 sm:col-span-1">
+                    <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Qty <span class="text-red-500">*</span></label>
+                    <input type="number" min="0.01" step="any" name="items[${idx}][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                </div>
+                <div class="col-span-4 sm:col-span-1">
+                    <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Unit</label>
+                    <input type="text" name="items[${idx}][unit]" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                </div>
+                <div class="col-span-4 sm:col-span-3">
+                    <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Image (Opt)</label>
+                    <input type="file" name="items[${idx}][picture]" accept="image/*" class="w-full h-9 text-xs text-gray-500 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 dark:file:bg-gray-700 dark:file:text-gray-300">
+                </div>
+                <div class="col-span-12 flex justify-end mt-2 sm:mt-0">
+                    <button type="button" onclick="this.closest('.item-row').remove()" class="text-xs text-rose-500 hover:text-rose-700 font-medium flex items-center gap-1">
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                        Hapus Item
+                    </button>
+                </div>
             </div>
         `;
+        container.insertAdjacentHTML('beforeend', html);
+    };
 
-        container.appendChild(newRow);
-        manualItemIndex++;
+    /* ── 3. Required Spec Repeater (Label Unik + Nilai + Lainnya) ── */
+    const specPresets = @json($presetSpecLabels);
+    const specContainer = document.getElementById('requiredSpecContainer');
+    const specHidden = document.getElementById('required_spec');
+    const addSpecBtn = document.getElementById('addSpecRowBtn');
+    let specRows = @json($initialSpecRows);
 
-        if (window.lucide) lucide.createIcons();
+    function serializeSpecRows() {
+        const lines = specRows
+            .map(r => {
+                const label = r.label === '__custom__' ? (r.custom_label || '').trim() : (r.label || '').trim();
+                const val = (r.value || '').trim();
+                if (!label && !val) return '';
+                return label ? `${label}: ${val}` : val;
+            })
+            .filter(Boolean);
+        if (specHidden) specHidden.value = lines.join("\n");
     }
 
-    document.addEventListener('DOMContentLoaded', function () {
-        initRequesterSearchSelect();
-        renderSignerRows();
+    function renderSpecRows() {
+        if (!specContainer) return;
+        specContainer.innerHTML = '';
 
-        const form = document.getElementById('custom_signatures_json')?.closest('form');
-        if (form) {
-            form.addEventListener('submit', syncSignerStateToInputs);
-        }
+        const usedPresets = new Set(
+            specRows.map(r => r.label).filter(l => l && l !== '__custom__')
+        );
+
+        specRows.forEach((row, idx) => {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'flex flex-col sm:flex-row items-stretch sm:items-center gap-2';
+
+            const select = document.createElement('select');
+            select.name = `required_spec_rows[${idx}][label]`;
+            select.className = 'h-9 sm:w-56 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none';
+
+            const ph = document.createElement('option');
+            ph.value = '';
+            ph.textContent = '-- Pilih Label --';
+            select.appendChild(ph);
+
+            specPresets.forEach(preset => {
+                if (!usedPresets.has(preset) || row.label === preset) {
+                    const opt = document.createElement('option');
+                    opt.value = preset;
+                    opt.textContent = preset;
+                    if (row.label === preset) opt.selected = true;
+                    select.appendChild(opt);
+                }
+            });
+
+            const customOpt = document.createElement('option');
+            customOpt.value = '__custom__';
+            customOpt.textContent = 'Lainnya';
+            if (row.label === '__custom__') customOpt.selected = true;
+            select.appendChild(customOpt);
+
+            select.addEventListener('change', () => {
+                specRows[idx].label = select.value;
+                if (select.value !== '__custom__') specRows[idx].custom_label = '';
+                renderSpecRows();
+            });
+
+            wrapper.appendChild(select);
+
+            if (row.label === '__custom__') {
+                const customInput = document.createElement('input');
+                customInput.type = 'text';
+                customInput.name = `required_spec_rows[${idx}][custom_label]`;
+                customInput.value = row.custom_label || '';
+                customInput.placeholder = 'Label kustom';
+                customInput.className = 'h-9 sm:w-44 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none';
+                customInput.addEventListener('input', () => {
+                    specRows[idx].custom_label = customInput.value;
+                    serializeSpecRows();
+                });
+                wrapper.appendChild(customInput);
+            }
+
+            const valInput = document.createElement('input');
+            valInput.type = 'text';
+            valInput.name = `required_spec_rows[${idx}][value]`;
+            valInput.value = row.value || '';
+            valInput.placeholder = 'Nilai (contoh: 220V)';
+            valInput.className = 'h-9 flex-1 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none';
+            valInput.addEventListener('input', () => {
+                specRows[idx].value = valInput.value;
+                serializeSpecRows();
+            });
+            wrapper.appendChild(valInput);
+
+            const removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.title = 'Hapus baris';
+            removeBtn.className = 'h-9 w-9 inline-flex items-center justify-center rounded-md text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-sm font-bold flex-shrink-0';
+            removeBtn.innerHTML = '&times;';
+            removeBtn.addEventListener('click', () => {
+                specRows.splice(idx, 1);
+                if (specRows.length === 0) specRows.push({ label: '', custom_label: '', value: '' });
+                renderSpecRows();
+            });
+            wrapper.appendChild(removeBtn);
+
+            specContainer.appendChild(wrapper);
+        });
+
+        serializeSpecRows();
+    }
+
+    addSpecBtn?.addEventListener('click', () => {
+        specRows.push({ label: '', custom_label: '', value: '' });
+        renderSpecRows();
     });
+
+    renderSpecRows();
+
+    /* ── 4. Custom Signers Repeater ── */
+    const roleDefaults = @json($defaultRoleNames);
+    const availableRoles = @json($availableSignatureRoles);
+    const sigContainer = document.getElementById('customSignaturesContainer');
+    const sigJsonInput = document.getElementById('custom_signatures_json');
+    const addSigBtn = document.getElementById('addSignerRowBtn');
+
+    let sigRows = [];
+    try {
+        const parsed = JSON.parse(sigJsonInput?.value || '[]');
+        if (Array.isArray(parsed)) sigRows = parsed;
+    } catch (_) {
+        sigRows = [];
+    }
+
+    function syncSignatures() {
+        const clean = sigRows
+            .map(r => ({ role: (r.role || '').trim(), name: (r.name || '').trim() }))
+            .filter(r => r.role !== '');
+        if (sigJsonInput) sigJsonInput.value = JSON.stringify(clean);
+    }
+
+    function renderSignatures() {
+        if (!sigContainer) return;
+        sigContainer.innerHTML = '';
+
+        if (sigRows.length === 0) {
+            sigContainer.innerHTML = '<p class="text-xs text-gray-400 italic">Belum ada custom signer dipilih (memakai default).</p>';
+            syncSignatures();
+            return;
+        }
+
+        sigRows.forEach((row, idx) => {
+            const div = document.createElement('div');
+            div.className = 'flex flex-col sm:flex-row items-stretch sm:items-center gap-2';
+
+            const roleSelect = document.createElement('select');
+            roleSelect.name = `custom_signatures[${idx}][role]`;
+            roleSelect.className = 'h-9 sm:w-48 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2.5';
+            availableRoles.forEach(role => {
+                const opt = document.createElement('option');
+                opt.value = role;
+                opt.textContent = role;
+                if (row.role === role) opt.selected = true;
+                roleSelect.appendChild(opt);
+            });
+            roleSelect.addEventListener('change', () => {
+                sigRows[idx].role = roleSelect.value;
+                if (!sigRows[idx].name && roleDefaults[roleSelect.value]) {
+                    sigRows[idx].name = roleDefaults[roleSelect.value];
+                }
+                renderSignatures();
+            });
+
+            const nameInput = document.createElement('input');
+            nameInput.type = 'text';
+            nameInput.name = `custom_signatures[${idx}][name]`;
+            nameInput.value = row.name || '';
+            nameInput.placeholder = 'Nama penandatangan';
+            nameInput.className = 'h-9 flex-1 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-3';
+            nameInput.addEventListener('input', () => {
+                sigRows[idx].name = nameInput.value;
+                syncSignatures();
+            });
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'h-9 w-9 inline-flex items-center justify-center rounded-md text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 font-bold';
+            delBtn.innerHTML = '&times;';
+            delBtn.addEventListener('click', () => {
+                sigRows.splice(idx, 1);
+                renderSignatures();
+            });
+
+            div.appendChild(roleSelect);
+            div.appendChild(nameInput);
+            div.appendChild(delBtn);
+            sigContainer.appendChild(div);
+        });
+
+        syncSignatures();
+    }
+
+    addSigBtn?.addEventListener('click', () => {
+        const nextRole = availableRoles.find(r => !sigRows.some(x => x.role === r)) || availableRoles[0] || 'PIC';
+        sigRows.push({ role: nextRole, name: roleDefaults[nextRole] || '' });
+        renderSignatures();
+    });
+
+    renderSignatures();
+
+    form?.addEventListener('submit', () => {
+        serializeSpecRows();
+        syncSignatures();
+    });
+});
 </script>
-@endpush
+@endsection
