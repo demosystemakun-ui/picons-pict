@@ -71,7 +71,7 @@
 
     // Mendukung array dari 'signatures' atau 'custom_signatures'
     $rawSignatures = $procurement['signatures'] ?? $procurement['custom_signatures'] ?? [
-        ['role' => 'PIC',         'name' => ''],
+        ['role' => 'Request By',  'name' => $procurement['request_by'] ?? ''],
         ['role' => 'Ops Manager', 'name' => ''],
         ['role' => 'FEM Manager', 'name' => ''],
         ['role' => 'COO',         'name' => ''],
@@ -79,6 +79,17 @@
 
     if (is_string($rawSignatures)) {
         $rawSignatures = json_decode($rawSignatures, true) ?? [];
+    }
+
+    // Pastikan kolom TTD ke-1 berlabel "Request By" (bukan "PIC") dan terisi nama pemohon
+    if (isset($rawSignatures[0]) && is_array($rawSignatures[0])) {
+        $firstRole = trim((string) ($rawSignatures[0]['role'] ?? ''));
+        if ($firstRole === '' || strcasecmp($firstRole, 'PIC') === 0) {
+            $rawSignatures[0]['role'] = 'Request By';
+        }
+        if (empty(trim((string) ($rawSignatures[0]['name'] ?? ''))) && !empty(trim((string) ($procurement['request_by'] ?? '')))) {
+            $rawSignatures[0]['name'] = trim((string) $procurement['request_by']);
+        }
     }
 
     // Filter array untuk membuang slot tanda tangan yang namanya dikosongkan
@@ -289,12 +300,17 @@
         background-color: #fff;
     }
     .sig-space {
+        display: table;
+        width: 100%;
         height: 54px;
+    }
+    .sig-name {
+        display: table-cell;
+        vertical-align: bottom;
         text-align: center;
-        vertical-align: top;
         font-size: 9.5px;
         font-weight: bold;
-        padding-top: 4px;
+        padding: 0 4px 4px 4px;
     }
     .sig-label {
         border-top: 1px solid #000;
@@ -551,7 +567,9 @@
                 @endphp
                 <td style="width: {{ $sigWidth }}%;">
                     <div class="sig-box">
-                        <div class="sig-space">{{ $name }}</div>
+                        <div class="sig-space">
+                            <div class="sig-name">{{ $name }}</div>
+                        </div>
                         <div class="sig-label">{{ $role }}</div>
                     </div>
                 </td>
