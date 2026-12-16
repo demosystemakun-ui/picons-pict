@@ -5,9 +5,9 @@
 
 @section('content')
 @php
-    $currentUser    = auth()->user();
-    $isGlobalAdmin  = $currentUser && $currentUser->hasAnyRole(['Super Admin', 'Admin']);
-    $userDeptName   = $currentUser?->department->name ?? null;
+    $currentUser   = auth()->user();
+    $isGlobalAdmin = $currentUser && $currentUser->hasAnyRole(['Super Admin', 'Admin']);
+    $userDeptName  = $currentUser?->department->name ?? null;
 @endphp
 
 <div class="space-y-6 pb-12">
@@ -137,7 +137,7 @@
         </div>
     </div>
 
-        {{-- ============================================================
+    {{-- ============================================================
          STOCK REPORT: OPERATIONS (DOMESTIC & EXIM) + OFFICE
     ============================================================ --}}
     @if($isGlobalAdmin && isset($divisionReport))
@@ -366,7 +366,6 @@
             </div>
         </section>
     @endif
-
 
     {{-- ============================================================
          PENDING PER MODUL (BREAKDOWN)
