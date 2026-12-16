@@ -18,13 +18,6 @@ use Illuminate\Support\Facades\Schema;
 
 class DashboardController extends Controller
 {
-    /**
-     * Kelompokkan divisi aktif di belakang layar:
-     * - domestic   : DOM
-     * - exim       : EXP + divisi anak Operations lainnya (tetap dihitung ke Exim tanpa ditampilkan terpisah)
-     * - operations : Gabungan domestic + exim
-     * - office     : OFC
-     */
     private function resolveDivisionGroups(): array
     {
         $departments = Department::where('is_active', true)->get();
@@ -98,7 +91,7 @@ class DashboardController extends Controller
         $isAdmin = $user->hasAnyRole(['Super Admin', 'Admin', 'Admin Departemen']);
 
         /* ═══════════════════════════════════════════════════════
-           JIKA USER BIASA (STAFF) → TAMPILKAN DASHBOARD TRACKING
+           USER BIASA (STAFF)
         ═══════════════════════════════════════════════════════ */
         if (! $isAdmin) {
             $myPRs = ProcurementRequest::where('user_id', $user->id);
@@ -129,7 +122,7 @@ class DashboardController extends Controller
         }
 
         /* ═══════════════════════════════════════════════════════
-           TENTUKAN CAKUPAN DIVISI (ADMIN GLOBAL VS ADMIN DEPARTEMEN)
+           ADMIN & ADMIN DEPARTEMEN
         ═══════════════════════════════════════════════════════ */
         $divisionGroups  = $this->resolveDivisionGroups();
         $canViewAllDepts = $user->hasAnyRole(['Super Admin', 'Admin']);
@@ -273,6 +266,40 @@ class DashboardController extends Controller
         $pendingApp = (clone $procurementQuery)->where('status', 'approved')->count()
                     + (clone $consumableQuery)->where('status', 'approved')->count();
 
+        /* ── GOODS RECEIVED ── */
+        $goodsReceivedCount = (clone $procurementQuery)->where(function ($q) {
+            $q->whereIn('status', ['received', 'completed']);
+
+            foreach (['delivery_date', 'received_date', 'received_at', 'delivered_at'] as $col) {
+                if (Schema::hasColumn('procurement_requests', $col)) {
+                    $q->orWhereNotNull($col);
+                }
+            }
+
+            if (method_exists(ProcurementRequest::class, 'purchase')) {
+                $q->orWhereHas('purchase', function ($pq) {
+                    $pq->whereIn('status', ['received', 'completed', 'delivered']);
+                    foreach (['delivery_date', 'received_date', 'received_at', 'delivered_at'] as $col) {
+                        if (Schema::hasColumn('purchases', $col)) {
+                            $pq->orWhereNotNull($col);
+                        }
+                    }
+                });
+            }
+        })->count();
+
+        if ($goodsReceivedCount === 0) {
+            $goodsReceivedCount = (clone $purchaseQuery)->where(function ($q) {
+                $q->whereIn('status', ['received', 'completed', 'delivered']);
+
+                foreach (['delivery_date', 'received_date', 'received_at', 'delivered_at'] as $col) {
+                    if (Schema::hasColumn('purchases', $col)) {
+                        $q->orWhereNotNull($col);
+                    }
+                }
+            })->count();
+        }
+
         /* ── STATS UTAMA ── */
         $stats = [
             'total_item'       => $totalItem,
@@ -282,36 +309,31 @@ class DashboardController extends Controller
             'pending_request'  => $pendingReq,
             'pending_approval' => $pendingApp,
             'purchase_order'   => (clone $purchaseQuery)->count(),
-            'goods_received'   => 0,
+            'goods_received'   => $goodsReceivedCount,
         ];
 
         /* ── BREAKDOWN PER MODUL ── */
         $moduleTotals = [
-            // PROCUREMENT
             'procurement_total'      => (clone $procurementQuery)->count(),
             'procurement_pending'    => $pendingProcurement,
             'procurement_approved'   => (clone $procurementQuery)->where('status', 'approved')->count(),
             'procurement_rejected'   => (clone $procurementQuery)->where('status', 'rejected')->count(),
 
-            // CONSUMABLE
             'consumable_total'       => (clone $consumableQuery)->count(),
             'consumable_pending'     => $pendingConsumable,
             'consumable_approved'    => (clone $consumableQuery)->where('status', 'approved')->count(),
             'consumable_rejected'    => (clone $consumableQuery)->where('status', 'rejected')->count(),
 
-            // CASH ADVANCE
             'cash_advance_total'     => (clone $cashAdvanceQuery)->count(),
             'cash_advance_pending'   => $pendingCashAdvance,
             'cash_advance_approved'  => (clone $cashAdvanceQuery)->where('status', 'approved')->count(),
             'cash_advance_rejected'  => (clone $cashAdvanceQuery)->where('status', 'rejected')->count(),
 
-            // LIQUIDATION
             'liquidation_total'      => (clone $liquidationQuery)->count(),
             'liquidation_pending'    => $pendingLiquidation,
             'liquidation_approved'   => (clone $liquidationQuery)->where('status', 'approved')->count(),
             'liquidation_rejected'   => (clone $liquidationQuery)->where('status', 'rejected')->count(),
 
-            // REIMBURSEMENT
             'reimbursement_total'    => (clone $reimbursementQuery)->count(),
             'reimbursement_pending'  => $pendingReimbursement,
             'reimbursement_approved' => (clone $reimbursementQuery)->where('status', 'approved')->count(),
