@@ -627,7 +627,6 @@
         ],
         [
             'role'     => 'COO',
-            'name'     => trim((string) ($cooSig['name'] ?? $p['coo_name'] ?? '')),
             'approved' => !empty($p['is_final_coo_approved']),
         ],
     ];
