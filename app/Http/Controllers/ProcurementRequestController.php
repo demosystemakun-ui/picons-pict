@@ -727,7 +727,7 @@ class ProcurementRequestController extends Controller
                         $ca->items()->create([
                             'item_description' => $item['item_name'],
                             'qty'              => $item['quantity'],
-                            'unit'             => $item['unit'] ?? 'Pcs',
+                            'unit'             => $item['unit'] ?? 'Pcs', 'Pak', 'Rim', 'Bottle', 'Dus', 'Litter', 'Roll',
                             'price'            => 0,
                             'purpose'          => $item['item_requirement_note'] ?? $procurementRequest->description,
                         ]);
