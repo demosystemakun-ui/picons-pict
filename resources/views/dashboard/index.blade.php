@@ -552,7 +552,7 @@
             </div>
         </section>
 
-        {{-- Grafik Pembelian --}}
+        {{-- Grafik Pembelian / Procurement Bulanan --}}
         <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden shadow-sm">
             <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 flex items-center justify-between">
                 <div class="flex items-center gap-3">
@@ -561,20 +561,30 @@
                     </div>
                     <div>
                         <h3 class="text-sm font-semibold text-gray-900 dark:text-white">Purchase Chart</h3>
-                        <p class="text-xs text-gray-500 dark:text-gray-400">Monthly procurement trend</p>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Monthly procurement trend ({{ now()->year }})</p>
                     </div>
                 </div>
             </header>
 
             <div class="p-6">
-                <div class="h-56 flex flex-col items-center justify-center gap-3 text-gray-400 text-sm border border-dashed border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50/50 dark:bg-gray-900/30">
-                    <div class="flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800">
-                        <i data-lucide="trending-up" class="w-6 h-6 text-gray-400 dark:text-gray-500"></i>
+                @if(isset($purchaseChartValues) && array_sum($purchaseChartValues) > 0)
+                    <div class="h-56 relative">
+                        <canvas
+                            id="purchaseChart"
+                            data-labels='@json($purchaseChartLabels ?? [])'
+                            data-values='@json($purchaseChartValues ?? [])'
+                        ></canvas>
                     </div>
-                    <span class="max-w-xs text-center text-xs leading-relaxed">
-                        Available after the Procurement module (Phase 3) is activated.
-                    </span>
-                </div>
+                @else
+                    <div class="h-56 flex flex-col items-center justify-center gap-3 text-gray-400 text-sm border border-dashed border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50/50 dark:bg-gray-900/30">
+                        <div class="flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800">
+                            <i data-lucide="trending-up" class="w-6 h-6 text-gray-400 dark:text-gray-500"></i>
+                        </div>
+                        <span class="max-w-xs text-center text-xs leading-relaxed">
+                            No procurement request data recorded for {{ now()->year }}.
+                        </span>
+                    </div>
+                @endif
             </div>
         </section>
     </div>
@@ -685,14 +695,13 @@
 </div>
 @endsection
 
-@if(isset($usageChartData) && $usageChartData->count() > 0)
-    @push('scripts')
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script>
-        document.addEventListener("DOMContentLoaded", function() {
-            const canvas = document.getElementById('usageChart');
-            const ctx = canvas.getContext('2d');
-
+@push('scripts')
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    document.addEventListener("DOMContentLoaded", function() {
+        const usageCanvas = document.getElementById('usageChart');
+        if (usageCanvas) {
+            const ctx = usageCanvas.getContext('2d');
             const gradient = ctx.createLinearGradient(0, 0, 0, 220);
             gradient.addColorStop(0, 'rgba(59, 130, 246, 0.9)');
             gradient.addColorStop(1, 'rgba(59, 130, 246, 0.4)');
@@ -700,10 +709,10 @@
             new Chart(ctx, {
                 type: 'bar',
                 data: {
-                    labels: JSON.parse(canvas.dataset.labels),
+                    labels: JSON.parse(usageCanvas.dataset.labels),
                     datasets: [{
                         label: 'Total Dipakai',
-                        data: JSON.parse(canvas.dataset.values),
+                        data: JSON.parse(usageCanvas.dataset.values),
                         backgroundColor: gradient,
                         hoverBackgroundColor: 'rgba(37, 99, 235, 1)',
                         borderColor: 'rgb(59, 130, 246)',
@@ -739,7 +748,60 @@
                     }
                 }
             });
-        });
-    </script>
-    @endpush
-@endif
+        }
+
+        const purchaseCanvas = document.getElementById('purchaseChart');
+        if (purchaseCanvas) {
+            const pCtx = purchaseCanvas.getContext('2d');
+            const pGradient = pCtx.createLinearGradient(0, 0, 0, 220);
+            pGradient.addColorStop(0, 'rgba(245, 158, 11, 0.35)');
+            pGradient.addColorStop(1, 'rgba(245, 158, 11, 0.0)');
+
+            new Chart(pCtx, {
+                type: 'line',
+                data: {
+                    labels: JSON.parse(purchaseCanvas.dataset.labels),
+                    datasets: [{
+                        label: 'Total PR',
+                        data: JSON.parse(purchaseCanvas.dataset.values),
+                        borderColor: 'rgb(245, 158, 11)',
+                        backgroundColor: pGradient,
+                        borderWidth: 2.5,
+                        fill: true,
+                        tension: 0.35,
+                        pointRadius: 3.5,
+                        pointHoverRadius: 5,
+                        pointBackgroundColor: 'rgb(245, 158, 11)'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                            padding: 12,
+                            cornerRadius: 8,
+                            titleFont: { size: 12, weight: '600' },
+                            bodyFont: { size: 12 },
+                            displayColors: false
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            ticks: { stepSize: 1, color: '#94a3b8', font: { size: 11 } },
+                            grid: { color: 'rgba(148, 163, 184, 0.1)', drawBorder: false }
+                        },
+                        x: {
+                            ticks: { color: '#94a3b8', font: { size: 11 } },
+                            grid: { display: false }
+                        }
+                    }
+                }
+            });
+        }
+    });
+</script>
+@endpush

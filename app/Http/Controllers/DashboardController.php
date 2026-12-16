@@ -12,6 +12,7 @@ use App\Models\ProcurementRequest;
 use App\Models\ProcurementRequestItem;
 use App\Models\Purchase;
 use App\Models\Reimbursement;
+use App\Models\StockUsage;
 use App\Models\Vendor;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -241,7 +242,7 @@ class DashboardController extends Controller
         $lowStockItems = $lowStockDeptStocks->map(function ($deptStock) use ($divisionGroups) {
             $item = $deptStock->item;
             if ($item) {
-                $deptId = (int) $deptStock->department_id;
+                $deptId     = (int) $deptStock->department_id;
                 $groupLabel = in_array($deptId, $divisionGroups['domestic'], true)
                     ? 'Domestic'
                     : (in_array($deptId, $divisionGroups['office'], true) ? 'Office' : 'Exim');
@@ -340,11 +341,45 @@ class DashboardController extends Controller
             'reimbursement_rejected' => (clone $reimbursementQuery)->where('status', 'rejected')->count(),
         ];
 
+        /* ── GRAFIK ITEM USAGE ── */
+        $usageChartData = StockUsage::with('departmentStock.item')
+            ->when($isDeptAdmin, function ($q) use ($allowedDeptIds) {
+                $q->whereHas('departmentStock', fn ($dq) => $dq->whereIn('department_id', $allowedDeptIds));
+            })
+            ->select('department_stock_id', DB::raw('SUM(quantity_used) as total_used'))
+            ->groupBy('department_stock_id')
+            ->orderByDesc('total_used')
+            ->take(6)
+            ->get()
+            ->map(function ($row) {
+                $row->item = $row->departmentStock?->item;
+                return $row;
+            })
+            ->filter(fn ($row) => $row->item !== null)
+            ->values();
+
+        /* ── GRAFIK PROCUREMENT BULANAN ── */
+        $monthlyCounts = (clone $procurementQuery)
+            ->whereYear('created_at', now()->year)
+            ->selectRaw('MONTH(created_at) as month, COUNT(*) as total')
+            ->groupBy('month')
+            ->pluck('total', 'month')
+            ->all();
+
+        $purchaseChartLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        $purchaseChartValues = collect(range(1, 12))
+            ->map(fn ($m) => (int) ($monthlyCounts[$m] ?? 0))
+            ->values()
+            ->all();
+
         return view('dashboard.index', compact(
             'stats',
             'moduleTotals',
             'lowStockItems',
-            'divisionReport'
+            'divisionReport',
+            'usageChartData',
+            'purchaseChartLabels',
+            'purchaseChartValues'
         ));
     }
 }
