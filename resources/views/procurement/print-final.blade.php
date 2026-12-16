@@ -207,10 +207,9 @@
     .fpr .cand-total { height: 18mm; font-size: 12.5px; line-height: 1.4; }
 
     .fpr-decision-wrap { width: 100%; margin-top: 4mm; }
-    .fpr-decision-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    .fpr-decision-grid > tbody > tr > td { border: none; vertical-align: top; padding: 0; height: 1px; }
-    .fpr-decision-left { width: 76%; padding-right: 4mm !important; }
-    .fpr-decision-right { width: 24%; }
+    .fpr-decision-grid { display: flex; align-items: stretch; gap: 4mm; width: 100%; }
+    .fpr-decision-left { flex: 1 1 0; min-width: 0; display: flex; }
+    .fpr-decision-right { flex: 0 0 24%; display: flex; }
 
     .fpr-box-table { width: 100%; border-collapse: collapse; table-layout: fixed; border: var(--bw-out) solid #000; }
     .fpr-box-table th, .fpr-box-table td {
@@ -220,13 +219,30 @@
         word-wrap: break-word;
         font-size: 12px;
     }
-    .fpr-decision-left > .fpr-box-table,
-    .fpr-decision-right > .fpr-box-table { height: 100%; }
-
     .fpr-box-table .dec-row { height: 18mm; font-size: 12.5px; line-height: 1.4; }
-    .fpr-reason-body { height: 34mm; text-align: center; vertical-align: middle !important; line-height: 1.4; padding: 2mm 3mm !important; font-size: 12.5px !important; }
-    .fpr-approved-space { height: 20mm; text-align: center; vertical-align: top !important; padding-top: 1.5mm !important; font-size: 11.5px !important; line-height: 1.25; }
-    .fpr-approved-role { text-align: center; font-size: 11.5px !important; font-weight: bold; padding: 1mm 2mm !important; height: 7mm; }
+
+    /* Kotak keputusan (kiri) & Approved by (kanan): flex, tinggi otomatis sama.
+       Tambahan tinggi hanya diserap area reason / kotak TTD, bukan header. */
+    .dec-box, .appr-box {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        border: var(--bw-out) solid #000;
+    }
+    .dec-box > div { border-top: var(--bw) solid #000; }
+    .dec-box > div:first-child, .appr-box > div:first-child { border-top: none; }
+    .dec-hdr { text-align: center; font-weight: bold; font-size: 12px; padding: 1mm 2mm; }
+    .dec-cols { display: flex; }
+    .dcol { padding: 1mm 2mm; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 12.5px; line-height: 1.4; }
+    .dcol-a { flex: 0 0 55%; border-right: var(--bw) solid #000; }
+    .dcol-b { flex: 1; }
+    .dec-sub .dcol { font-weight: bold; font-size: 12px; }
+    .dec-val { min-height: 18mm; }
+    .dec-reason { flex: 1; min-height: 34mm; display: flex; align-items: center; justify-content: center; text-align: center; padding: 2mm 3mm; font-size: 12.5px; line-height: 1.4; }
+
+    .appr-item { flex: 1; display: flex; flex-direction: column; border-top: var(--bw) solid #000; }
+    .appr-space { flex: 1; min-height: 20mm; text-align: center; padding: 1.5mm 1mm 0 1mm; font-size: 11.5px; line-height: 1.25; }
+    .appr-role { border-top: var(--bw) solid #000; text-align: center; font-weight: bold; font-size: 11.5px; padding: 1.2mm 1mm; }
     .fpr-final-wrap { width: 100%; margin-top: 4mm; }
     .fpr-final-wrap .dec-row { height: 17mm; }
 
@@ -234,7 +250,8 @@
     .fpr-bottom-sigs {
         display: flex;
         flex-wrap: wrap;
-        justify-content: space-around;
+        justify-content: flex-start;
+        gap: 4mm 6mm;
         width: 100%;
         margin-top: 6mm;
     }
@@ -253,9 +270,10 @@
     .fpr.fpr-compact .cand-total { height: 13mm; }
     .fpr.fpr-compact .vname { height: 8mm; }
     .fpr.fpr-compact .note { height: 10mm; }
-    .fpr.fpr-compact .fpr-reason-body { height: 16mm; }
+    .fpr.fpr-compact .dec-reason { min-height: 16mm; }
+    .fpr.fpr-compact .dec-val { min-height: 13mm; }
     .fpr.fpr-compact .fpr-box-table .dec-row { height: 13mm; }
-    .fpr.fpr-compact .fpr-approved-space { height: 14mm; }
+    .fpr.fpr-compact .appr-space { min-height: 12mm; }
     .fpr.fpr-compact .fpr-sig-card .sig-card-space { height: 18mm; }
     .fpr.fpr-compact .fpr-bottom-sigs { margin-top: 4mm; }
     .fpr.fpr-compact .fpr-decision-wrap,
@@ -1239,47 +1257,47 @@
     </table>
 
     <div class="fpr-decision-wrap">
-        <table class="fpr-decision-grid">
-            <tr>
-                <td class="fpr-decision-left" style="{{ $topCount > 0 ? '' : 'width:100%; padding-right:0 !important;' }}">
-                    <table class="fpr-box-table">
-                        <tr><th colspan="2" class="hdr">Decision by Operation group</th></tr>
-                        <tr>
-                            <th style="width: 55%;" class="center bold">Vendor/Supplier name</th>
-                            <th style="width: 45%;" class="center bold">Total Price</th>
-                        </tr>
-                        <tr>
-                            <td class="center bold dec-row">{{ $winner ? $vName($winner) : '-' }}</td>
-                            <td class="center dec-row">
+        <div class="fpr-decision-grid">
+            <div class="fpr-decision-left">
+                <div class="dec-box">
+                    <div class="dec-hdr">Decision by Operation group</div>
+                    <div class="dec-cols dec-sub">
+                        <div class="dcol dcol-a"><div>Vendor/Supplier name</div></div>
+                        <div class="dcol dcol-b"><div>Total Price</div></div>
+                    </div>
+                    <div class="dec-cols dec-val">
+                        <div class="dcol dcol-a"><div><strong>{{ $winner ? $vName($winner) : '-' }}</strong></div></div>
+                        <div class="dcol dcol-b">
+                            <div>
                                 @if($winner)
                                     <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
                                     <strong>{{ $taxLabel($winner) }}</strong>
                                 @else - @endif
-                            </td>
-                        </tr>
-                        <tr><th colspan="2" class="hdr">Reason why choose this vendor/supplier</th></tr>
-                        <tr><td colspan="2" class="fpr-reason-body">{!! nl2br(e($p['reason_choose_vendor'] ?? '-')) !!}</td></tr>
-                    </table>
-                </td>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="dec-hdr">Reason why choose this vendor/supplier</div>
+                    <div class="dec-reason"><div>{!! nl2br(e($p['reason_choose_vendor'] ?? '-')) !!}</div></div>
+                </div>
+            </div>
 
-                @if($topCount > 0)
-                    <td class="fpr-decision-right">
-                        <table class="fpr-box-table">
-                            <tr><th class="hdr">Approved by</th></tr>
-                            @foreach($topSignatures as $sig)
-                                <tr>
-                                    <td class="fpr-approved-space">
-                                        @if(($sig['name'] ?? '') !== '')<div>{{ $sig['name'] }}</div>@endif
-                                        @if($isSigApproved($sig))<div class="sig-ok">[ APPROVED ]</div>@endif
-                                    </td>
-                                </tr>
-                                <tr><td class="fpr-approved-role">{{ $sig['role'] }}</td></tr>
-                            @endforeach
-                        </table>
-                    </td>
-                @endif
-            </tr>
-        </table>
+            @if($topCount > 0)
+                <div class="fpr-decision-right">
+                    <div class="appr-box">
+                        <div class="dec-hdr">Approved by</div>
+                        @foreach($topSignatures as $sig)
+                            <div class="appr-item">
+                                <div class="appr-space">
+                                    @if(($sig['name'] ?? '') !== '')<div>{{ $sig['name'] }}</div>@endif
+                                    @if($isSigApproved($sig))<div class="sig-ok">[ APPROVED ]</div>@endif
+                                </div>
+                                <div class="appr-role">{{ $sig['role'] }}</div>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
+        </div>
     </div>
 
     <div class="fpr-final-wrap">
@@ -1432,7 +1450,8 @@
                     </table>
                     <div class="att-img-wrap">
                         @if($imgSrc)
-                            <img src="{{ $imgSrc }}">
+                            <img src="{{ $imgSrc }}" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+                            <div style="display:none; padding: 40px 10px; color: #b91c1c; font-size: 11px; word-break: break-all;">Gambar gagal dimuat: {{ \Illuminate\Support\Str::limit($imgSrc, 150) }}</div>
                         @else
                             <div style="padding: 40px 10px; color: #6b7280; font-style: italic; font-size: 11px;">Image attachment not available</div>
                         @endif

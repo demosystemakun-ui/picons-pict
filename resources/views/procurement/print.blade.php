@@ -278,8 +278,8 @@
     .pr1-sheet .sig-row {
         display: flex;
         flex-wrap: wrap;
-        justify-content: space-around;
-        gap: 4mm 0;
+        justify-content: flex-start;
+        gap: 4mm 5mm;
         margin-top: 5mm;
         break-inside: avoid;
         page-break-inside: avoid;
