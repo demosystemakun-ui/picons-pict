@@ -21,7 +21,6 @@
 
         <div class="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-               
                 <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">Dashboard</h1>
                 <p class="mt-1.5 text-sm text-slate-300 max-w-lg">
                     Real-time overview of the company's stock, requests, and procurement activities.
@@ -120,6 +119,113 @@
             </a>
         </div>
     </div>
+
+    {{-- ============================================================
+         STOCK REPORT PER DEPARTMENT (KHUSUS ADMIN & SUPER ADMIN)
+    ============================================================ --}}
+    @if(auth()->check() && auth()->user()->hasAnyRole(['Super Admin', 'Admin']) && isset($departmentStockSummary) && $departmentStockSummary->count() > 0)
+        @php
+            $grandTotalStock = (int) $departmentStockSummary->sum('total_stock');
+            $deptAccents = [
+                ['badge' => 'bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-800',       'bar' => 'bg-blue-500'],
+                ['badge' => 'bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-400 dark:ring-indigo-800', 'bar' => 'bg-indigo-500'],
+                ['badge' => 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-800', 'bar' => 'bg-emerald-500'],
+                ['badge' => 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-800',   'bar' => 'bg-amber-500'],
+                ['badge' => 'bg-purple-50 text-purple-700 ring-purple-200 dark:bg-purple-500/10 dark:text-purple-400 dark:ring-purple-800', 'bar' => 'bg-purple-500'],
+                ['badge' => 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:ring-rose-800',       'bar' => 'bg-rose-500'],
+                ['badge' => 'bg-teal-50 text-teal-700 ring-teal-200 dark:bg-teal-500/10 dark:text-teal-400 dark:ring-teal-800',       'bar' => 'bg-teal-500'],
+                ['badge' => 'bg-cyan-50 text-cyan-700 ring-cyan-200 dark:bg-cyan-500/10 dark:text-cyan-400 dark:ring-cyan-800',       'bar' => 'bg-cyan-500'],
+            ];
+        @endphp
+
+        <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden shadow-sm">
+            <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div class="flex items-center gap-3">
+                    <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                        <i data-lucide="layers" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Department Stock Report</h2>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Total stock & item distribution across all divisions</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3">
+                    <span class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                        <i data-lucide="boxes" class="w-3.5 h-3.5"></i>
+                        {{ number_format($grandTotalStock) }} Total Stock
+                    </span>
+                    <a href="{{ route('inventory.stock.index') }}" class="text-xs font-medium text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 transition">
+                        Manage Stock →
+                    </a>
+                </div>
+            </header>
+
+            <div class="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                @foreach ($departmentStockSummary as $idx => $dept)
+                    @php
+                        $accent    = $deptAccents[$idx % count($deptAccents)];
+                        $deptStock = (int) $dept->total_stock;
+                        $deptItems = (int) $dept->total_items;
+                        $lowCount  = (int) $dept->low_stock_count;
+                        $sharePct  = $grandTotalStock > 0 ? round(($deptStock / $grandTotalStock) * 100, 1) : 0;
+                    @endphp
+
+                    <a href="{{ route('inventory.stock.index', ['department_id' => $dept->id]) }}"
+                       class="group relative flex flex-col justify-between rounded-xl border border-gray-200/80 dark:border-gray-700/80 bg-gray-50/40 dark:bg-gray-900/20 p-4 hover:bg-white dark:hover:bg-gray-700/40 hover:border-indigo-300 dark:hover:border-indigo-700 hover:shadow-md transition-all duration-200">
+                        <div>
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ring-1 ring-inset {{ $accent['badge'] }}">
+                                        {{ $dept->code }}
+                                    </span>
+                                    <h3 class="mt-2 text-sm font-semibold text-gray-900 dark:text-white truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                                        {{ $dept->name }}
+                                    </h3>
+                                </div>
+                                <i data-lucide="arrow-up-right" class="w-4 h-4 text-gray-400 group-hover:text-indigo-500 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform shrink-0"></i>
+                            </div>
+
+                            <div class="mt-4 flex items-baseline justify-between">
+                                <div>
+                                    <div class="text-2xl font-bold text-gray-900 dark:text-white leading-none tracking-tight">
+                                        {{ number_format($deptStock) }}
+                                    </div>
+                                    <div class="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
+                                        Total Stock
+                                    </div>
+                                </div>
+                                <div class="text-right">
+                                    <div class="text-sm font-semibold text-gray-700 dark:text-gray-200 leading-none">
+                                        {{ number_format($deptItems) }}
+                                    </div>
+                                    <div class="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
+                                        {{ $deptItems === 1 ? 'Item' : 'Items' }}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-4 pt-3 border-t border-gray-200/70 dark:border-gray-700/70">
+                            <div class="flex items-center justify-between text-[11px] mb-1.5">
+                                <span class="text-gray-500 dark:text-gray-400">{{ $sharePct }}% of total</span>
+                                @if($lowCount > 0)
+                                    <span class="inline-flex items-center gap-1 font-medium text-red-600 dark:text-red-400">
+                                        <span class="h-1.5 w-1.5 rounded-full bg-red-500"></span>
+                                        {{ $lowCount }} low
+                                    </span>
+                                @else
+                                    <span class="text-emerald-600 dark:text-emerald-400 font-medium">Safe</span>
+                                @endif
+                            </div>
+                            <div class="w-full h-1.5 rounded-full bg-gray-200/80 dark:bg-gray-700 overflow-hidden">
+                                <div class="h-full rounded-full {{ $accent['bar'] }} transition-all duration-300" style="width: {{ min($sharePct, 100) }}%"></div>
+                            </div>
+                        </div>
+                    </a>
+                @endforeach
+            </div>
+        </section>
+    @endif
 
     {{-- ============================================================
          PENDING PER MODUL (BREAKDOWN)
