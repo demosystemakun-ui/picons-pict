@@ -73,11 +73,19 @@
 
     $existingFinal = $procurement->finalComparison;
 
+    /* ═══════════════════════════════════════════════════════════════════════
+     * DETEKSI PR CONSUMABLE (diperbaiki agar PR Consolidation terdeteksi)
+     * ═══════════════════════════════════════════════════════════════════════ */
+    $procurement->loadMissing('items');
+
     $isConsumablePr = (bool) (
         ($isConsumablePr ?? false)
         || !empty($procurement->is_consumable)
         || !empty($procurement->consumable_request_id)
+        || (($procurement->source ?? '') === 'consumable')
+        || (isset($procurement->items) && $procurement->items->contains(fn ($it) => !empty($it->consumable_request_item_id)))
         || str_contains(strtoupper((string) ($procurement->no ?? '')), 'CONS')
+        || str_contains(strtoupper((string) ($procurement->description ?? '')), 'CONSUMABLE')
         || in_array(strtolower(trim((string) ($procurement->procurement_method ?? ''))), ['consumable', 'consumables'], true)
     );
 
@@ -95,18 +103,17 @@
         ?: ($procurement->department->name ?? '')
     )));
 
-    $defaultDailyType = $defaultDailyType ?? 'office';
-    if (!isset($defaultDailyType) || !in_array($defaultDailyType, array_keys($dailyTypeMap), true)) {
-        $defaultDailyType = 'office';
-        if (str_contains($reqDivision, 'exim')) {
-            $defaultDailyType = 'exim';
-        } elseif (str_contains($reqDivision, 'domestic')) {
-            $defaultDailyType = 'domestic';
-        }
+    $defaultDailyType = 'office';
+    if (str_contains($reqDivision, 'exim')) {
+        $defaultDailyType = 'exim';
+    } elseif (str_contains($reqDivision, 'domestic')) {
+        $defaultDailyType = 'domestic';
     }
 
-    $selectedDailyType = $selectedDailyType
-        ?? old('daily_type', $existingFinal?->daily_type ?? $defaultDailyType);
+    $selectedDailyType = old(
+        'daily_type',
+        $existingFinal?->daily_type ?? $defaultDailyType
+    );
     if (!in_array($selectedDailyType, array_keys($dailyTypeMap), true)) {
         $selectedDailyType = $defaultDailyType;
     }
@@ -119,7 +126,6 @@
             'items' => [],
         ];
     }
-
     /* ═══════════════════════════════════════════════════════════════════════ */
 
     // Ambil semua kandidat vendor untuk blok "Candidates of suppliers" di Halaman 2 (Final PR)
@@ -259,7 +265,7 @@
         ['name', 'asc'],
     ])->values();
 
-    // 2. Pulihkan signer yang dicentang (jangan otomatis ambil dari PR 1 jika Final PR baru)
+    // 2. Pulihkan signer yang dicentang
     $oldEnabledKeys = old('enabled_signers');
     if (is_array($oldEnabledKeys)) {
         $enabledSignerKeys = $oldEnabledKeys;
@@ -872,7 +878,7 @@
                             class="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition disabled:opacity-60">
                         Scan Monotaro
                     </button>
-                                       <button type="button" onclick="triggerAiScan(this, '{{ route('procurement.comparisons.scan.others', $procurement) }}', 'tokopedia')"
+                    <button type="button" onclick="triggerAiScan(this, '{{ route('procurement.comparisons.scan.others', $procurement) }}', 'tokopedia')"
                             class="w-full rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition disabled:opacity-60">
                         Scan Tokopedia
                     </button>
@@ -1089,23 +1095,23 @@
                 {{-- ═══════════════════════════════════════════════════════════════════
                      DAILY INVENTORY RECAP — Admin boleh pilih sumber daily sebelum print
                      ═══════════════════════════════════════════════════════════════════ --}}
-                @if($isConsumablePr && $isAdmin)
-                    <div>
-                        <label for="daily_type" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                @if($isAdmin)
+                    <div class="rounded-xl border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/50 dark:bg-indigo-900/20 p-4">
+                        <label for="daily_type" class="block text-xs font-semibold text-indigo-900 dark:text-indigo-200 mb-1.5">
                             Lampirkan Daily Inventory Recap dari
                         </label>
                         <select name="daily_type" id="daily_type"
                                 onchange="refreshDailyRecap(this.value)"
-                                class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
+                                class="w-full sm:w-80 rounded-lg border-indigo-300 dark:border-indigo-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-indigo-500 focus:ring-indigo-500">
                             @foreach($dailyTypeMap as $key => $label)
                                 <option value="{{ $key }}" @selected($selectedDailyType === $key)>
-                                    {{ $label }} @if($key === $defaultDailyType) (default — {{ $procurement->division ?? '-' }}) @endif
+                                    {{ $label }} @if($key === $defaultDailyType) (Default Dept: {{ $procurement->division ?? '-' }}) @endif
                                 </option>
                             @endforeach
                         </select>
-                        <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
+                        <p class="text-[11px] text-indigo-700/80 dark:text-indigo-300/80 mt-1.5">
                             Default mengikuti departemen pemohon: <strong>{{ $procurement->division ?? '-' }}</strong>.
-                            Admin dapat mengganti sebelum print.
+                            Admin dapat mengganti sumber daily (Office / Exim / Domestic) sebelum print.
                         </p>
                     </div>
                 @endif
@@ -1312,7 +1318,7 @@
                 <div class="flex items-center gap-3">
                     <div>
                         <h3 class="text-base font-bold text-gray-900 dark:text-white">Print Preview Paket Surat &amp; Lampiran</h3>
-                        <p class="text-xs text-gray-500 dark:text-gray-400">Halaman 1 (PR 1) · Halaman 2 (Final PR) · Halaman 3 (Daily Recap, jika ada) · Halaman 4+ (Lampiran)</p>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Halaman 1 (PR 1) · Halaman 2 (Final PR) · Halaman 3 (Daily Recap) · Halaman 4+ (Lampiran)</p>
                     </div>
                     <span id="previewModeBadge" class="rounded-full px-2.5 py-0.5 text-xs font-bold"></span>
                 </div>
@@ -1486,7 +1492,7 @@
                     </div>
                 </div>
 
-                {{-- HALAMAN 2: FINAL PR (FORMAT EXCEL IDENTIK DENGAN print-final.blade.php) --}}
+                {{-- HALAMAN 2: FINAL PR --}}
                 <div class="print-sheet overflow-x-auto rounded-xl border border-gray-300 bg-white p-6 shadow-sm">
                     <div class="fpr-sheet mx-auto relative">
                         <div class="print-draft-watermark pr-watermark hidden">DRAFT</div>
@@ -1582,7 +1588,6 @@
                             </tr>
                         </table>
 
-                        {{-- BLOK DECISION BY OPERATION GROUP (KIRI) + APPROVED BY (KANAN) --}}
                         <div class="fpr-decision-wrap">
                             <table class="fpr-decision-grid">
                                 <tr>
@@ -1627,7 +1632,6 @@
                             </table>
                         </div>
 
-                        {{-- BLOK FINAL DECISION --}}
                         <div class="fpr-final-wrap">
                             <table class="fpr-box-table">
                                 <tr>
@@ -1651,15 +1655,14 @@
                             </table>
                         </div>
 
-                        {{-- KOTAK TTD BAWAH: 3 KOLOM SEJAJAR (Accounting MGR | CFO | CEO) --}}
                         <div id="printBottomSignersContainer"></div>
                     </div>
                 </div>
 
                 {{-- ═══════════════════════════════════════════════════════════════════
-                     HALAMAN 3: DAILY INVENTORY RECAP (khusus PR Consumable)
+                     HALAMAN 3: DAILY INVENTORY RECAP (khusus Admin / PR Consumable)
                      ═══════════════════════════════════════════════════════════════════ --}}
-                @if($isConsumablePr)
+                @if($isAdmin)
                     <div class="print-sheet overflow-x-auto rounded-xl border border-gray-300 bg-white p-6 shadow-sm" id="dailyRecapSheet">
                         <div class="relative z-20 space-y-4">
                             <div class="flex items-center justify-between border-b border-gray-300 pb-3">
@@ -2179,9 +2182,6 @@
             return !usedKeys.has(s.key);
         });
 
-        // Kanan:
-        // - Consumable PR -> default 3 (Ops. MGR, COO, HRGA)
-        // - Manual PR     -> default 2 (Ops. MGR, COO), otomatis jadi 3 jika user memilih HRGA atau signer ke-6
         const topSigners = [
             { role: 'Ops. MGR', name: opsSig?.name || '' },
             { role: 'COO',      name: cooSig?.name || '' },
@@ -2200,7 +2200,6 @@
             });
         }
 
-        // Bawah: selalu 3 default sejajar (Accounting MGR, CFO, CEO)
         const bottomSigners = [
             { role: 'Accounting MGR', name: accSig?.name || '' },
             { role: 'CFO',            name: cfoSig?.name || '' },
@@ -2245,9 +2244,8 @@
 
     function openPrintPreviewModal() {
         populatePrintPreview();
-        // Pastikan daily recap sinkron dengan pilihan dropdown terakhir (jika ada)
         const dailySelect = document.getElementById('daily_type');
-        if (dailySelect && IS_CONSUMABLE_PR) {
+        if (dailySelect && document.getElementById('dailyRecapBody')) {
             refreshDailyRecap(dailySelect.value);
         }
         document.getElementById('printPreviewModal')?.classList.remove('hidden');
@@ -2330,13 +2328,57 @@
         }
     });
 
-    // Pastikan dropdown daily juga disinkronkan sekali saat load (jika ada)
     document.addEventListener('DOMContentLoaded', () => {
         syncSelectedSigners();
-        const dailySelect = document.getElementById('daily_type');
-        if (dailySelect && IS_CONSUMABLE_PR) {
-            // Biarkan server-render menampilkan data awal; hanya fetch kalau perlu refresh.
+        updateDraftPrintIndicators();
+
+        const scanInput = document.getElementById('aiScreenshotInput');
+        const dropzone  = document.getElementById('aiDropzone');
+
+        if (scanInput) {
+            scanInput.addEventListener('change', () => {
+                pastedScanFiles = [];
+                updateSelectedScanLabel();
+            });
         }
+
+        if (dropzone) {
+            ['dragenter', 'dragover'].forEach(evt => {
+                dropzone.addEventListener(evt, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropzone.classList.add('bg-teal-50', 'border-teal-500');
+                });
+            });
+            ['dragleave', 'drop'].forEach(evt => {
+                dropzone.addEventListener(evt, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropzone.classList.remove('bg-teal-50', 'border-teal-500');
+                });
+            });
+            dropzone.addEventListener('drop', (e) => {
+                const files = e.dataTransfer?.files;
+                if (files && files.length) applyFilesToScanInput(files);
+            });
+        }
+
+        document.addEventListener('paste', (e) => {
+            const items = e.clipboardData?.items;
+            if (!items) return;
+
+            const files = [];
+            for (const item of items) {
+                if (item.kind === 'file' && item.type.startsWith('image/')) {
+                    const f = item.getAsFile();
+                    if (f) files.push(f);
+                }
+            }
+            if (files.length) {
+                e.preventDefault();
+                applyFilesToScanInput(files);
+            }
+        });
     });
 </script>
 @endpush
