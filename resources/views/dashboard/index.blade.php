@@ -4,6 +4,12 @@
 @section('page-title', 'Dashboard')
 
 @section('content')
+@php
+    $currentUser    = auth()->user();
+    $isGlobalAdmin  = $currentUser && $currentUser->hasAnyRole(['Super Admin', 'Admin']);
+    $userDeptName   = $currentUser?->department->name ?? null;
+@endphp
+
 <div class="space-y-6 pb-12">
 
     {{-- ============================================================
@@ -21,7 +27,14 @@
 
         <div class="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-                <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">Dashboard</h1>
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">Dashboard</h1>
+                    @if(!$isGlobalAdmin && $userDeptName)
+                        <span class="inline-flex items-center rounded-full bg-white/15 px-3 py-0.5 text-xs font-semibold text-white ring-1 ring-white/20">
+                            Division: {{ $userDeptName }}
+                        </span>
+                    @endif
+                </div>
                 <p class="mt-1.5 text-sm text-slate-300 max-w-lg">
                     Real-time overview of the company's stock, requests, and procurement activities.
                 </p>
@@ -40,55 +53,59 @@
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
 
         {{-- Inventory Summary --}}
-        <div class="lg:col-span-2 bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm p-6">
+        <div class="lg:col-span-2 bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm p-6 flex flex-col justify-between">
             @php
                 $miniStats = [
-                    ['label' => 'Total Item',       'value' => $stats['total_item']       ?? 0, 'icon' => 'package',       'color' => 'blue',   'url' => route('items.index')],
-                    ['label' => 'Total Stock',      'value' => $stats['total_stock']      ?? 0, 'icon' => 'boxes',         'color' => 'indigo', 'url' => route('inventory.stock.index')],
-                    ['label' => 'Purchase Order',   'value' => $stats['purchase_order']   ?? 0, 'icon' => 'shopping-cart', 'color' => 'purple', 'url' => '#'],
-                    ['label' => 'Goods Received',   'value' => $stats['goods_received']   ?? 0, 'icon' => 'truck',         'color' => 'green',  'url' => '#'],
+                    ['label' => 'Total Item',     'value' => $stats['total_item']     ?? 0, 'icon' => 'package',       'color' => 'blue',   'url' => route('items.index')],
+                    ['label' => 'Total Stock',    'value' => $stats['total_stock']    ?? 0, 'icon' => 'boxes',         'color' => 'indigo', 'url' => route('inventory.stock.index')],
+                    ['label' => 'Purchase Order', 'value' => $stats['purchase_order'] ?? 0, 'icon' => 'shopping-cart', 'color' => 'purple', 'url' => '#'],
+                    ['label' => 'Goods Received', 'value' => $stats['goods_received'] ?? 0, 'icon' => 'truck',         'color' => 'green',  'url' => '#'],
                 ];
 
-                if (auth()->check() && auth()->user()->hasRole('Super Admin')) {
+                if ($currentUser && $currentUser->hasRole('Super Admin')) {
                     $miniStats[] = ['label' => 'Total Vendor', 'value' => $stats['total_vendor'] ?? 0, 'icon' => 'building-2', 'color' => 'teal', 'url' => route('vendors.index')];
                 }
 
                 $colorMap = [
-                    'blue'   => ['bg' => 'bg-blue-50 dark:bg-blue-500/10',     'text' => 'text-blue-600 dark:text-blue-400',     'ring' => 'group-hover:ring-blue-200 dark:group-hover:ring-blue-800'],
-                    'indigo' => ['bg' => 'bg-indigo-50 dark:bg-indigo-500/10', 'text' => 'text-indigo-600 dark:text-indigo-400', 'ring' => 'group-hover:ring-indigo-200 dark:group-hover:ring-indigo-800'],
-                    'purple' => ['bg' => 'bg-purple-50 dark:bg-purple-500/10', 'text' => 'text-purple-600 dark:text-purple-400', 'ring' => 'group-hover:ring-purple-200 dark:group-hover:ring-purple-800'],
-                    'green'  => ['bg' => 'bg-emerald-50 dark:bg-emerald-500/10','text' => 'text-emerald-600 dark:text-emerald-400','ring' => 'group-hover:ring-emerald-200 dark:group-hover:ring-emerald-800'],
-                    'teal'   => ['bg' => 'bg-teal-50 dark:bg-teal-500/10',     'text' => 'text-teal-600 dark:text-teal-400',     'ring' => 'group-hover:ring-teal-200 dark:group-hover:ring-teal-800'],
+                    'blue'   => ['bg' => 'bg-blue-50 dark:bg-blue-500/10',       'text' => 'text-blue-600 dark:text-blue-400',       'ring' => 'group-hover:ring-blue-200 dark:group-hover:ring-blue-800'],
+                    'indigo' => ['bg' => 'bg-indigo-50 dark:bg-indigo-500/10',   'text' => 'text-indigo-600 dark:text-indigo-400',   'ring' => 'group-hover:ring-indigo-200 dark:group-hover:ring-indigo-800'],
+                    'purple' => ['bg' => 'bg-purple-50 dark:bg-purple-500/10',   'text' => 'text-purple-600 dark:text-purple-400',   'ring' => 'group-hover:ring-purple-200 dark:group-hover:ring-purple-800'],
+                    'green'  => ['bg' => 'bg-emerald-50 dark:bg-emerald-500/10', 'text' => 'text-emerald-600 dark:text-emerald-400', 'ring' => 'group-hover:ring-emerald-200 dark:group-hover:ring-emerald-800'],
+                    'teal'   => ['bg' => 'bg-teal-50 dark:bg-teal-500/10',       'text' => 'text-teal-600 dark:text-teal-400',       'ring' => 'group-hover:ring-teal-200 dark:group-hover:ring-teal-800'],
                 ];
             @endphp
 
-            <div class="flex items-center justify-between mb-5">
-                <div>
-                    <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Inventory Summary</h2>
-                    <p class="text-xs text-gray-500 dark:text-gray-400">Key warehouse & procurement metrics</p>
-                </div>
-                <a href="{{ route('inventory.stock.index') }}" class="text-xs font-medium text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 transition">
-                    View Details →
-                </a>
-            </div>
-
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-x-5 gap-y-6">
-                @foreach ($miniStats as $m)
-                    @php $c = $colorMap[$m['color']] ?? $colorMap['blue']; @endphp
-                    <a href="{{ $m['url'] }}" class="flex items-center gap-3.5 group">
-                        <div class="w-11 h-11 rounded-xl {{ $c['bg'] }} {{ $c['text'] }} ring-1 ring-transparent {{ $c['ring'] }} flex items-center justify-center shrink-0 group-hover:scale-105 transition-all duration-200">
-                            <i data-lucide="{{ $m['icon'] }}" class="w-5 h-5"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <div class="text-xl font-bold text-gray-900 dark:text-white leading-none tracking-tight">
-                                {{ number_format($m['value']) }}
-                            </div>
-                            <div class="text-xs text-gray-500 dark:text-gray-400 mt-1.5 truncate font-medium">
-                                {{ $m['label'] }}
-                            </div>
-                        </div>
+            <div>
+                <div class="flex items-center justify-between mb-5">
+                    <div>
+                        <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Inventory Summary</h2>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">
+                            {{ $isGlobalAdmin ? 'Key warehouse & procurement metrics across all divisions' : 'Division stock & procurement metrics (Office shared stock available in Stock menu)' }}
+                        </p>
+                    </div>
+                    <a href="{{ route('inventory.stock.index') }}" class="text-xs font-medium text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 transition shrink-0">
+                        View Details →
                     </a>
-                @endforeach
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-x-5 gap-y-6">
+                    @foreach ($miniStats as $m)
+                        @php $c = $colorMap[$m['color']] ?? $colorMap['blue']; @endphp
+                        <a href="{{ $m['url'] }}" class="flex items-center gap-3.5 group">
+                            <div class="w-11 h-11 rounded-xl {{ $c['bg'] }} {{ $c['text'] }} ring-1 ring-transparent {{ $c['ring'] }} flex items-center justify-center shrink-0 group-hover:scale-105 transition-all duration-200">
+                                <i data-lucide="{{ $m['icon'] }}" class="w-5 h-5"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <div class="text-xl font-bold text-gray-900 dark:text-white leading-none tracking-tight">
+                                    {{ number_format($m['value']) }}
+                                </div>
+                                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1.5 truncate font-medium">
+                                    {{ $m['label'] }}
+                                </div>
+                            </div>
+                        </a>
+                    @endforeach
+                </div>
             </div>
         </div>
 
@@ -121,20 +138,24 @@
     </div>
 
     {{-- ============================================================
-         STOCK REPORT PER DEPARTMENT (KHUSUS ADMIN & SUPER ADMIN)
+         STOCK REPORT: EXIM, DOMESTIC & OFFICE (ADMIN & SUPER ADMIN)
     ============================================================ --}}
-    @if(auth()->check() && auth()->user()->hasAnyRole(['Super Admin', 'Admin']) && isset($departmentStockSummary) && $departmentStockSummary->count() > 0)
+    @if($isGlobalAdmin && isset($departmentStockSummary) && $departmentStockSummary->count() > 0)
         @php
             $grandTotalStock = (int) $departmentStockSummary->sum('total_stock');
-            $deptAccents = [
-                ['badge' => 'bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-800',       'bar' => 'bg-blue-500'],
-                ['badge' => 'bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-400 dark:ring-indigo-800', 'bar' => 'bg-indigo-500'],
-                ['badge' => 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-800', 'bar' => 'bg-emerald-500'],
-                ['badge' => 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-800',   'bar' => 'bg-amber-500'],
-                ['badge' => 'bg-purple-50 text-purple-700 ring-purple-200 dark:bg-purple-500/10 dark:text-purple-400 dark:ring-purple-800', 'bar' => 'bg-purple-500'],
-                ['badge' => 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:ring-rose-800',       'bar' => 'bg-rose-500'],
-                ['badge' => 'bg-teal-50 text-teal-700 ring-teal-200 dark:bg-teal-500/10 dark:text-teal-400 dark:ring-teal-800',       'bar' => 'bg-teal-500'],
-                ['badge' => 'bg-cyan-50 text-cyan-700 ring-cyan-200 dark:bg-cyan-500/10 dark:text-cyan-400 dark:ring-cyan-800',       'bar' => 'bg-cyan-500'],
+            $groupStyles = [
+                'exim' => [
+                    'badge' => 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-800',
+                    'bar'   => 'bg-emerald-500',
+                ],
+                'domestic' => [
+                    'badge' => 'bg-purple-50 text-purple-700 ring-purple-200 dark:bg-purple-500/10 dark:text-purple-400 dark:ring-purple-800',
+                    'bar'   => 'bg-purple-500',
+                ],
+                'office' => [
+                    'badge' => 'bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-800',
+                    'bar'   => 'bg-blue-500',
+                ],
             ];
         @endphp
 
@@ -145,8 +166,8 @@
                         <i data-lucide="layers" class="w-5 h-5"></i>
                     </div>
                     <div>
-                        <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Department Stock Report</h2>
-                        <p class="text-xs text-gray-500 dark:text-gray-400">Total stock & item distribution across all divisions</p>
+                        <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Division Stock Report</h2>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Summary of Exim, Domestic, and Office stock</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-3">
@@ -160,27 +181,30 @@
                 </div>
             </header>
 
-            <div class="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                @foreach ($departmentStockSummary as $idx => $dept)
+            <div class="p-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+                @foreach ($departmentStockSummary as $dept)
                     @php
-                        $accent    = $deptAccents[$idx % count($deptAccents)];
+                        $style     = $groupStyles[$dept->group] ?? $groupStyles['office'];
                         $deptStock = (int) $dept->total_stock;
                         $deptItems = (int) $dept->total_items;
                         $lowCount  = (int) $dept->low_stock_count;
                         $sharePct  = $grandTotalStock > 0 ? round(($deptStock / $grandTotalStock) * 100, 1) : 0;
                     @endphp
 
-                    <a href="{{ route('inventory.stock.index', ['department_id' => $dept->id]) }}"
-                       class="group relative flex flex-col justify-between rounded-xl border border-gray-200/80 dark:border-gray-700/80 bg-gray-50/40 dark:bg-gray-900/20 p-4 hover:bg-white dark:hover:bg-gray-700/40 hover:border-indigo-300 dark:hover:border-indigo-700 hover:shadow-md transition-all duration-200">
+                    <a href="{{ route('inventory.stock.index', ['group' => $dept->group]) }}"
+                       class="group relative flex flex-col justify-between rounded-xl border border-gray-200/80 dark:border-gray-700/80 bg-gray-50/40 dark:bg-gray-900/20 p-5 hover:bg-white dark:hover:bg-gray-700/40 hover:border-indigo-300 dark:hover:border-indigo-700 hover:shadow-md transition-all duration-200">
                         <div>
                             <div class="flex items-start justify-between gap-2">
                                 <div class="min-w-0">
-                                    <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ring-1 ring-inset {{ $accent['badge'] }}">
+                                    <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ring-1 ring-inset {{ $style['badge'] }}">
                                         {{ $dept->code }}
                                     </span>
-                                    <h3 class="mt-2 text-sm font-semibold text-gray-900 dark:text-white truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                                    <h3 class="mt-2 text-base font-bold text-gray-900 dark:text-white truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
                                         {{ $dept->name }}
                                     </h3>
+                                    <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 truncate">
+                                        {{ $dept->subtitle }}
+                                    </p>
                                 </div>
                                 <i data-lucide="arrow-up-right" class="w-4 h-4 text-gray-400 group-hover:text-indigo-500 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform shrink-0"></i>
                             </div>
@@ -218,7 +242,7 @@
                                 @endif
                             </div>
                             <div class="w-full h-1.5 rounded-full bg-gray-200/80 dark:bg-gray-700 overflow-hidden">
-                                <div class="h-full rounded-full {{ $accent['bar'] }} transition-all duration-300" style="width: {{ min($sharePct, 100) }}%"></div>
+                                <div class="h-full rounded-full {{ $style['bar'] }} transition-all duration-300" style="width: {{ min($sharePct, 100) }}%"></div>
                             </div>
                         </div>
                     </a>
@@ -252,7 +276,7 @@
                 'total'    => $moduleTotals['consumable_total']      ?? 0,
                 'icon'     => 'clipboard-list',
                 'color'    => 'emerald',
-                'url'      => auth()->user()->hasRole('Super Admin')
+                'url'      => $currentUser && $currentUser->hasAnyRole(['Super Admin', 'Admin', 'Admin Departemen'])
                                 ? route('consumable-requests.index')
                                 : route('consumable-requests.my-index'),
             ],
@@ -427,7 +451,7 @@
             </header>
 
             <div class="p-6">
-               <div class="h-56 flex flex-col items-center justify-center gap-3 text-gray-400 text-sm border border-dashed border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50/50 dark:bg-gray-900/30">
+                <div class="h-56 flex flex-col items-center justify-center gap-3 text-gray-400 text-sm border border-dashed border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50/50 dark:bg-gray-900/30">
                     <div class="flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800">
                         <i data-lucide="trending-up" class="w-6 h-6 text-gray-400 dark:text-gray-500"></i>
                     </div>
