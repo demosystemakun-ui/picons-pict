@@ -1378,7 +1378,7 @@
                     </table>
                     <div class="att-img-wrap">
                         @if($imgSrc)
-                            <img src="{{ $imgSrc }}" alt="{{ $slot['label'] }}">
+                            <img src="{{ $imgSrc }}">
                         @else
                             <div style="padding: 40px 10px; color: #6b7280; font-style: italic; font-size: 11px;">Image attachment not available</div>
                         @endif
