@@ -306,7 +306,6 @@ class DashboardController extends Controller
             'total_item'       => $totalItem,
             'total_stock'      => $totalStock,
             'low_stock'        => $lowStockCount,
-            'total_vendor'     => $totalVendor,
             'pending_request'  => $pendingReq,
             'pending_approval' => $pendingApp,
             'purchase_order'   => (clone $purchaseQuery)->count(),

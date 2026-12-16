@@ -52,7 +52,7 @@
     ============================================================ --}}
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
 
-        {{-- Inventory Summary --}}
+           {{-- Inventory Summary --}}
         <div class="lg:col-span-2 bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm p-6 flex flex-col justify-between">
             @php
                 $miniStats = [
@@ -62,16 +62,11 @@
                     ['label' => 'Goods Received', 'value' => $stats['goods_received'] ?? 0, 'icon' => 'truck',         'color' => 'green',  'url' => '#'],
                 ];
 
-                if ($currentUser && $currentUser->hasRole('Super Admin')) {
-                    $miniStats[] = ['label' => 'Total Vendor', 'value' => $stats['total_vendor'] ?? 0, 'icon' => 'building-2', 'color' => 'teal', 'url' => route('vendors.index')];
-                }
-
                 $colorMap = [
                     'blue'   => ['bg' => 'bg-blue-50 dark:bg-blue-500/10',       'text' => 'text-blue-600 dark:text-blue-400',       'ring' => 'group-hover:ring-blue-200 dark:group-hover:ring-blue-800'],
                     'indigo' => ['bg' => 'bg-indigo-50 dark:bg-indigo-500/10',   'text' => 'text-indigo-600 dark:text-indigo-400',   'ring' => 'group-hover:ring-indigo-200 dark:group-hover:ring-indigo-800'],
                     'purple' => ['bg' => 'bg-purple-50 dark:bg-purple-500/10',   'text' => 'text-purple-600 dark:text-purple-400',   'ring' => 'group-hover:ring-purple-200 dark:group-hover:ring-purple-800'],
                     'green'  => ['bg' => 'bg-emerald-50 dark:bg-emerald-500/10', 'text' => 'text-emerald-600 dark:text-emerald-400', 'ring' => 'group-hover:ring-emerald-200 dark:group-hover:ring-emerald-800'],
-                    'teal'   => ['bg' => 'bg-teal-50 dark:bg-teal-500/10',       'text' => 'text-teal-600 dark:text-teal-400',       'ring' => 'group-hover:ring-teal-200 dark:group-hover:ring-teal-800'],
                 ];
             @endphp
 
@@ -88,10 +83,10 @@
                     </a>
                 </div>
 
-                <div class="grid grid-cols-2 sm:grid-cols-3 gap-x-5 gap-y-6">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
                     @foreach ($miniStats as $m)
                         @php $c = $colorMap[$m['color']] ?? $colorMap['blue']; @endphp
-                        <a href="{{ $m['url'] }}" class="flex items-center gap-3.5 group">
+                        <a href="{{ $m['url'] }}" class="flex items-center gap-3 group">
                             <div class="w-11 h-11 rounded-xl {{ $c['bg'] }} {{ $c['text'] }} ring-1 ring-transparent {{ $c['ring'] }} flex items-center justify-center shrink-0 group-hover:scale-105 transition-all duration-200">
                                 <i data-lucide="{{ $m['icon'] }}" class="w-5 h-5"></i>
                             </div>
@@ -108,6 +103,7 @@
                 </div>
             </div>
         </div>
+
 
         {{-- Highlight cards --}}
         <div class="flex flex-col gap-4">
