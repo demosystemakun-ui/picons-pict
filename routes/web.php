@@ -175,7 +175,6 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/final-pr/store', [VendorComparisonController::class, 'storeFinalPr'])->name('final-pr.store');
             Route::post('/final-pr/decision', [VendorComparisonController::class, 'decideFinalPr'])->name('final-pr.decision');
 
-            // ✅ ROUTE DAILY RECAP (dipindahkan ke dalam grup comparisons agar name & URL tepat)
             Route::get('/final-pr/daily-recap', [ProcurementRequestController::class, 'dailyRecap'])
                 ->name('final-pr.daily-recap');
 
@@ -218,6 +217,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
     Route::get('/reports/consumable-summary', [ReportController::class, 'consumableSummary'])
         ->name('reports.consumable-summary')
+        ->middleware('role:Super Admin|Admin');
+    Route::get('/reports/inventory-stock', [ReportController::class, 'inventoryStock'])
+        ->name('reports.inventory-stock')
         ->middleware('role:Super Admin|Admin');
 });
 

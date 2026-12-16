@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Department;
+use App\Models\DepartmentStock;
 use App\Models\ProcurementRequest;
 use App\Models\Purchase;
 use App\Models\PurchaseItem;
+use App\Models\StockUsage;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -197,6 +200,171 @@ class ReportController extends Controller
             'totalItems'   => $groups->sum(fn ($g) => $g->items->count()),
             'pendingCount' => $groups->where('is_delivered', false)->count(),
             'avgLeadTime'  => $avgLeadTime,
+        ]);
+    }
+
+    /**
+     * Pengelompokan divisi menjadi 3 grup utama: EXIM, DOMESTIC, dan OFFICE.
+     */
+    private function resolveDivisionGroups(): array
+    {
+        $departments = Department::where('is_active', true)->get();
+
+        $opsParentIds = $departments->filter(fn ($d) =>
+            $d->type === 'parent' || strtoupper(trim((string) $d->code)) === 'OPS'
+        )->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        $domesticIds = $departments->filter(fn ($d) =>
+            strtoupper(trim((string) $d->code)) === 'DOM'
+            || strtoupper(trim((string) $d->report_group)) === 'DOMESTIC'
+        )->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        $officeIds = $departments->filter(fn ($d) =>
+            strtoupper(trim((string) $d->code)) === 'OFC'
+            || strtoupper(trim((string) $d->report_group)) === 'OFFICE'
+            || $d->type === 'admin'
+            || (bool) $d->is_admin_only
+        )->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        $eximIds = $departments->filter(function ($d) use ($opsParentIds, $domesticIds, $officeIds) {
+            $id = (int) $d->id;
+            return ! in_array($id, $opsParentIds, true)
+                && ! in_array($id, $domesticIds, true)
+                && ! in_array($id, $officeIds, true);
+        })->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        return [
+            'exim'     => ['label' => 'EXIM',     'ids' => $eximIds],
+            'domestic' => ['label' => 'DOMESTIC', 'ids' => $domesticIds],
+            'office'   => ['label' => 'OFFICE',   'ids' => $officeIds],
+        ];
+    }
+
+    /**
+     * Laporan Inventory Stock Consumable per bulan & divisi (Exim, Domestic, Office).
+     */
+    public function inventoryStock(Request $request)
+    {
+        $month = (int) $request->input('month', now()->month);
+        $year  = (int) $request->input('year', now()->year);
+
+        $startOfMonth = Carbon::create($year, $month, 1)->startOfDay();
+        $endOfMonth   = (clone $startOfMonth)->endOfMonth()->endOfDay();
+
+        $divisionMap = $this->resolveDivisionGroups();
+
+        $selectedDivisions = $request->has('filter_applied')
+            ? array_values(array_intersect(array_keys($divisionMap), (array) $request->input('divisions', [])))
+            : ['exim', 'domestic', 'office'];
+
+        $hasStockInTable = class_exists(\App\Models\StockIn::class) && Schema::hasTable('stock_ins');
+        $hasStockUsage   = class_exists(StockUsage::class) && Schema::hasTable('stock_usages');
+
+        $sections = [];
+
+        foreach ($selectedDivisions as $divKey) {
+            $meta    = $divisionMap[$divKey];
+            $deptIds = $meta['ids'];
+
+            if (empty($deptIds)) {
+                continue;
+            }
+
+            $groupedStocks = DepartmentStock::with(['item.unit'])
+                ->whereIn('department_id', $deptIds)
+                ->get()
+                ->filter(fn ($ds) => $ds->item !== null)
+                ->sortBy(fn ($ds) => strtolower($ds->item->item_name))
+                ->groupBy('item_id');
+
+            $rows = [];
+            $no   = 1;
+
+            foreach ($groupedStocks as $itemId => $stocks) {
+                $firstStock   = $stocks->first();
+                $item         = $firstStock->item;
+                $stockIds     = $stocks->pluck('id')->all();
+                $currentStock = (float) $stocks->sum('stock');
+
+                $stockOut   = 0.0;
+                $usageAfter = 0.0;
+
+                if ($hasStockUsage) {
+                    $stockOut = (float) StockUsage::whereIn('department_stock_id', $stockIds)
+                        ->whereBetween('created_at', [$startOfMonth, $endOfMonth])
+                        ->sum('quantity_used');
+
+                    $usageAfter = (float) StockUsage::whereIn('department_stock_id', $stockIds)
+                        ->where('created_at', '>', $endOfMonth)
+                        ->sum('quantity_used');
+                }
+
+                $stockInMonth = 0.0;
+                $inAfter      = 0.0;
+                $arrivalDate  = null;
+
+                if ($hasStockInTable) {
+                    $stockInMonth = (float) \App\Models\StockIn::whereIn('department_stock_id', $stockIds)
+                        ->whereBetween('created_at', [$startOfMonth, $endOfMonth])
+                        ->sum('quantity_in');
+
+                    $inAfter = (float) \App\Models\StockIn::whereIn('department_stock_id', $stockIds)
+                        ->where('created_at', '>', $endOfMonth)
+                        ->sum('quantity_in');
+
+                    $arrivalDate = \App\Models\StockIn::whereIn('department_stock_id', $stockIds)
+                        ->where('created_at', '<=', $endOfMonth)
+                        ->latest('created_at')
+                        ->value('created_at');
+                }
+
+                if (! $arrivalDate) {
+                    $arrivalDate = $firstStock->updated_at ?? $firstStock->created_at;
+                }
+
+                $remaining = max(0, $currentStock + $usageAfter - $inAfter);
+                $stockIn   = $stockInMonth > 0 ? $stockInMonth : ($remaining + $stockOut);
+
+                $unitLabel = $item->unit->name ?? ($item->unit->code ?? 'Pcs');
+                $minStock  = (float) ($item->minimum_stock ?? 1);
+                $remark    = ($remaining <= 0 || $remaining <= $minStock) ? 'Will be order' : '';
+
+                $rows[] = [
+                    'no'           => $no++,
+                    'item_name'    => $item->item_name,
+                    'arrival_date' => $arrivalDate ? Carbon::parse($arrivalDate)->format('d F Y') : '-',
+                    'stock_in'     => $stockIn,
+                    'stock_out'    => $stockOut,
+                    'remaining'    => $remaining,
+                    'unit'         => $unitLabel,
+                    'remark'       => $remark,
+                ];
+            }
+
+            $sections[] = [
+                'key'   => $divKey,
+                'label' => $meta['label'],
+                'rows'  => $rows,
+            ];
+        }
+
+        $signDate   = $request->input('sign_date', now()->format('Y-m-d'));
+        $preparedBy = $request->input('prepared_by', auth()->user()->name ?? 'Elsa');
+        $checkedBy  = $request->input('checked_by', 'Dwi Widy Handoko');
+        $approvedBy = $request->input('approved_by', 'Takumi Nibe');
+
+        return view('reports.inventory-stock', [
+            'month'             => $month,
+            'year'              => $year,
+            'monthTitle'        => strtoupper($startOfMonth->format('F')) . " '" . $startOfMonth->format('y'),
+            'monthCellLabel'    => strtoupper($startOfMonth->format('F')),
+            'selectedDivisions' => $selectedDivisions,
+            'sections'          => $sections,
+            'signDate'          => $signDate,
+            'signDateFormatted' => Carbon::parse($signDate)->format('d F Y'),
+            'preparedBy'        => $preparedBy,
+            'checkedBy'         => $checkedBy,
+            'approvedBy'        => $approvedBy,
         ]);
     }
 }

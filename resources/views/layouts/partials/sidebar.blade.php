@@ -148,6 +148,11 @@
             'links'  => [
                 ['route' => 'reports.index', 'label' => 'Purchase & Vendor Report'],
                 ['route' => 'reports.consumable-summary', 'label' => 'Consumable Summary'],
+                <a href="{{ route('reports.inventory-stock') }}"
+   class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors {{ request()->routeIs('reports.inventory-stock') ? 'bg-white/10 text-white font-semibold' : 'text-slate-300 hover:bg-white/5 hover:text-white' }}">
+    <span>Inventory Stock Report</span>
+</a>
+
             ],
         ])
 
