@@ -623,7 +623,6 @@
     $topSignatures = [
         [
             'role'     => 'Ops. MGR',
-            'name'     => trim((string) ($opsSig['name'] ?? $p['ops_mgr_name'] ?? $p['ops_manager_name'] ?? '')),
             'approved' => !empty($p['is_final_ops_approved']),
         ],
         [
@@ -636,7 +635,7 @@
     if ($isConsumablePr || $hrgaSig) {
         $topSignatures[] = [
             'role'     => trim((string) ($hrgaSig['role'] ?? $hrgaSig['position'] ?? 'HRGA')) ?: 'HRGA',
-            'name'     => trim((string) ($hrgaSig['name'] ?? '')),
+
             'approved' => !empty($p['is_final_hrga_approved']),
         ];
     }
@@ -644,7 +643,6 @@
     $bottomSignatures = [
         [
             'role'     => 'Accounting MGR',
-            'name'     => trim((string) ($accSig['name'] ?? $p['accounting_mgr_name'] ?? '')),
             'approved' => !empty($p['is_accounting_approved']),
         ],
         [
@@ -662,7 +660,6 @@
     foreach ($extraSelected as $ex) {
         $bottomSignatures[] = [
             'role'     => trim((string) ($ex['role'] ?? $ex['position'] ?? 'Signer')) ?: 'Signer',
-            'name'     => trim((string) ($ex['name'] ?? '')),
             'approved' => false,
         ];
     }
