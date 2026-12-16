@@ -124,6 +124,7 @@
                 $procurementLinks[] = ['route' => 'procurement.purchases.index', 'label' => 'Purchase Orders (PO)'];
                 $procurementLinks[] = ['route' => 'cash-advances.index',         'label' => 'Cash Advance'];
                 $procurementLinks[] = ['route' => 'reimbursement.index',         'label' => 'Reimbursement'];
+                $procurementLinks[] = ['route' => 'liquidations.index',          'label' => 'Liquidation'];
             }
         @endphp
 
