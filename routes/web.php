@@ -175,6 +175,10 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/final-pr/store', [VendorComparisonController::class, 'storeFinalPr'])->name('final-pr.store');
             Route::post('/final-pr/decision', [VendorComparisonController::class, 'decideFinalPr'])->name('final-pr.decision');
 
+            // ✅ ROUTE DAILY RECAP (dipindahkan ke dalam grup comparisons agar name & URL tepat)
+            Route::get('/final-pr/daily-recap', [ProcurementRequestController::class, 'dailyRecap'])
+                ->name('final-pr.daily-recap');
+
             Route::middleware('role:Super Admin|Admin')->group(function () {
                 Route::patch('/{vendor}/override-saw', [VendorComparisonController::class, 'overrideSawCandidate'])->name('override-saw');
                 Route::patch('/update-final-number', [VendorComparisonController::class, 'updateFinalNumber'])->name('update-final-number');
@@ -191,11 +195,6 @@ Route::middleware(['auth'])->group(function () {
         Route::patch('/{procurementRequest}/status', [ProcurementRequestController::class, 'updateStatus'])
             ->name('status')
             ->middleware('role:Super Admin|Admin');
-
-            Route::get(
-    '/procurement/{procurement}/comparisons/final-pr/daily-recap',
-    [ProcurementRequestController::class, 'dailyRecap']
-)->name('procurement.comparisons.final-pr.daily-recap');
 
         Route::get('/purchases',                       [PurchaseController::class, 'index'])->name('purchases.index');
         Route::get('/purchases/{purchase}',            [PurchaseController::class, 'show'])->name('purchases.show');
