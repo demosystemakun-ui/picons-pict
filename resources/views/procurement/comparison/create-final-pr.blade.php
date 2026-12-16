@@ -831,9 +831,9 @@
                             class="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition disabled:opacity-60">
                         Scan Monotaro
                     </button>
-                    <button type="button" onclick="triggerAiScan(this, '{{ route('procurement.comparisons.scan.others', $procurement) }}', 'others')"
-                            class="w-full rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition disabled:opacity-60">
-                        Scan Other Marketplaces
+                                       <button type="button" onclick="triggerAiScan(this, '{{ route('procurement.comparisons.scan.others', $procurement) }}', 'tokopedia')"
+                            class="w-full rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-semibold py-2.5 px-4 shadow-sm transition disabled:opacity-60">
+                        Scan Tokopedia
                     </button>
                 </div>
             </form>
