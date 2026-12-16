@@ -192,6 +192,11 @@ Route::middleware(['auth'])->group(function () {
             ->name('status')
             ->middleware('role:Super Admin|Admin');
 
+            Route::get(
+    '/procurement/{procurement}/comparisons/final-pr/daily-recap',
+    [ProcurementRequestController::class, 'dailyRecap']
+)->name('procurement.comparisons.final-pr.daily-recap');
+
         Route::get('/purchases',                       [PurchaseController::class, 'index'])->name('purchases.index');
         Route::get('/purchases/{purchase}',            [PurchaseController::class, 'show'])->name('purchases.show');
         Route::post('/purchases/{purchase}/receive',   [PurchaseController::class, 'receive'])->name('purchases.receive');

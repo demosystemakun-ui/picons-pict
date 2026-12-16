@@ -81,6 +81,47 @@
         || in_array(strtolower(trim((string) ($procurement->procurement_method ?? ''))), ['consumable', 'consumables'], true)
     );
 
+    /* ═══════════════════════════════════════════════════════════════════════
+     * DAILY INVENTORY RECAP (default ikut departemen pemohon, admin bisa override)
+     * ═══════════════════════════════════════════════════════════════════════ */
+    $dailyTypeMap = $dailyTypeMap ?? [
+        'office'   => 'Office',
+        'exim'     => 'Exim',
+        'domestic' => 'Domestic',
+    ];
+
+    $reqDivision = strtolower(trim((string) (
+        $procurement->division
+        ?: ($procurement->department->name ?? '')
+    )));
+
+    $defaultDailyType = $defaultDailyType ?? 'office';
+    if (!isset($defaultDailyType) || !in_array($defaultDailyType, array_keys($dailyTypeMap), true)) {
+        $defaultDailyType = 'office';
+        if (str_contains($reqDivision, 'exim')) {
+            $defaultDailyType = 'exim';
+        } elseif (str_contains($reqDivision, 'domestic')) {
+            $defaultDailyType = 'domestic';
+        }
+    }
+
+    $selectedDailyType = $selectedDailyType
+        ?? old('daily_type', $existingFinal?->daily_type ?? $defaultDailyType);
+    if (!in_array($selectedDailyType, array_keys($dailyTypeMap), true)) {
+        $selectedDailyType = $defaultDailyType;
+    }
+
+    if (!isset($dailyRecap) || !is_array($dailyRecap)) {
+        $dailyRecap = [
+            'type'  => $selectedDailyType,
+            'label' => $dailyTypeMap[$selectedDailyType] ?? 'Office',
+            'date'  => now()->format('d F Y'),
+            'items' => [],
+        ];
+    }
+
+    /* ═══════════════════════════════════════════════════════════════════════ */
+
     // Ambil semua kandidat vendor untuk blok "Candidates of suppliers" di Halaman 2 (Final PR)
     $rawCandidateVendors = $vendors ?? $comparisonVendors ?? null;
     if (is_null($rawCandidateVendors)) {
@@ -1045,6 +1086,30 @@
                               class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500">{{ old('reason_choose_vendor', $existingFinal?->reason_choose_vendor ?? '') }}</textarea>
                 </div>
 
+                {{-- ═══════════════════════════════════════════════════════════════════
+                     DAILY INVENTORY RECAP — Admin boleh pilih sumber daily sebelum print
+                     ═══════════════════════════════════════════════════════════════════ --}}
+                @if($isConsumablePr && $isAdmin)
+                    <div>
+                        <label for="daily_type" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                            Lampirkan Daily Inventory Recap dari
+                        </label>
+                        <select name="daily_type" id="daily_type"
+                                onchange="refreshDailyRecap(this.value)"
+                                class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
+                            @foreach($dailyTypeMap as $key => $label)
+                                <option value="{{ $key }}" @selected($selectedDailyType === $key)>
+                                    {{ $label }} @if($key === $defaultDailyType) (default — {{ $procurement->division ?? '-' }}) @endif
+                                </option>
+                            @endforeach
+                        </select>
+                        <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
+                            Default mengikuti departemen pemohon: <strong>{{ $procurement->division ?? '-' }}</strong>.
+                            Admin dapat mengganti sebelum print.
+                        </p>
+                    </div>
+                @endif
+
                 {{-- DROPDOWN MASTER DATA SIGNATURE (OPSIONAL, KOTAK DEFAULT TETAP TAMPIL) --}}
                 <div class="pt-3 border-t border-gray-100 dark:border-gray-700 space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1247,7 +1312,7 @@
                 <div class="flex items-center gap-3">
                     <div>
                         <h3 class="text-base font-bold text-gray-900 dark:text-white">Print Preview Paket Surat &amp; Lampiran</h3>
-                        <p class="text-xs text-gray-500 dark:text-gray-400">Halaman 1 (PR 1) · Halaman 2 (Final PR) · Halaman 3+ (Lampiran)</p>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Halaman 1 (PR 1) · Halaman 2 (Final PR) · Halaman 3 (Daily Recap, jika ada) · Halaman 4+ (Lampiran)</p>
                     </div>
                     <span id="previewModeBadge" class="rounded-full px-2.5 py-0.5 text-xs font-bold"></span>
                 </div>
@@ -1591,7 +1656,59 @@
                     </div>
                 </div>
 
-                {{-- HALAMAN 3+: LAMPIRAN SURAT --}}
+                {{-- ═══════════════════════════════════════════════════════════════════
+                     HALAMAN 3: DAILY INVENTORY RECAP (khusus PR Consumable)
+                     ═══════════════════════════════════════════════════════════════════ --}}
+                @if($isConsumablePr)
+                    <div class="print-sheet overflow-x-auto rounded-xl border border-gray-300 bg-white p-6 shadow-sm" id="dailyRecapSheet">
+                        <div class="relative z-20 space-y-4">
+                            <div class="flex items-center justify-between border-b border-gray-300 pb-3">
+                                <div>
+                                    <p class="text-[11px] font-bold uppercase tracking-wider text-indigo-700">Daily Inventory Recap</p>
+                                    <h4 class="text-base font-bold mt-0.5" id="dailyRecapTitle">
+                                        Daily — {{ $dailyTypeMap[$selectedDailyType] ?? 'Office' }}
+                                    </h4>
+                                    <p class="text-xs text-gray-500 mt-1">
+                                        Departemen pemohon: <strong>{{ $procurement->division ?? '-' }}</strong>
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div id="dailyRecapBody">
+                                @php $recapItems = $dailyRecap['items'] ?? []; @endphp
+                                <div class="text-xs text-gray-500 mb-2">Tanggal: <strong>{{ $dailyRecap['date'] ?? '-' }}</strong></div>
+                                @if(count($recapItems) > 0)
+                                    <table class="w-full border-collapse text-xs" style="border:1px solid #000;">
+                                        <thead>
+                                            <tr style="background:#f3f4f6;">
+                                                <th style="border:1px solid #000; padding:4px 6px; width:5%;">No</th>
+                                                <th style="border:1px solid #000; padding:4px 6px; text-align:left;">Item</th>
+                                                <th style="border:1px solid #000; padding:4px 6px; width:12%;">Qty</th>
+                                                <th style="border:1px solid #000; padding:4px 6px; width:12%;">Unit</th>
+                                                <th style="border:1px solid #000; padding:4px 6px; width:15%;">Stock</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach($recapItems as $i => $it)
+                                                <tr>
+                                                    <td style="border:1px solid #000; padding:4px 6px; text-align:center;">{{ $i + 1 }}</td>
+                                                    <td style="border:1px solid #000; padding:4px 6px;">{{ $it['name'] ?? '-' }}</td>
+                                                    <td style="border:1px solid #000; padding:4px 6px; text-align:center;">{{ $it['qty'] ?? 0 }}</td>
+                                                    <td style="border:1px solid #000; padding:4px 6px; text-align:center;">{{ $it['unit'] ?? '-' }}</td>
+                                                    <td style="border:1px solid #000; padding:4px 6px; text-align:center;">{{ $it['stock'] ?? '-' }}</td>
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                @else
+                                    <p class="text-xs text-gray-500 italic py-8 text-center">Tidak ada data daily inventory.</p>
+                                @endif
+                            </div>
+                        </div>
+                    </div>
+                @endif
+
+                {{-- HALAMAN 4+: LAMPIRAN SURAT --}}
                 <div class="print-sheet relative bg-white rounded-xl border border-gray-300 p-6 shadow-sm overflow-hidden">
                     <div class="print-draft-watermark pr-watermark hidden">DRAFT</div>
                     <div class="relative z-20 space-y-4">
@@ -1676,6 +1793,8 @@
 <script>
     const MASTER_SIGNERS = @json($masterSignatureList);
     const IS_CONSUMABLE_PR = @json($isConsumablePr);
+    const DAILY_TYPE_MAP = @json($dailyTypeMap);
+    const DAILY_RECAP_ROUTE = @json(route('procurement.comparisons.final-pr.daily-recap', $procurement));
 
     function escapeHtml(str) {
         return String(str ?? '')
@@ -1860,6 +1979,72 @@
             if (match) prefixInput.value = match[1].padStart(2, '0');
         }
         updateDraftPrintIndicators();
+    }
+
+    /* ═══ DAILY INVENTORY RECAP (AJAX preview) ═══ */
+    function renderDailyRecapBody(data) {
+        const body = document.getElementById('dailyRecapBody');
+        if (!body) return;
+
+        const items = data?.items || [];
+        if (!items.length) {
+            body.innerHTML = `
+                <div class="text-xs text-gray-500 mb-2">Tanggal: <strong>${escapeHtml(data?.date || '-')}</strong></div>
+                <p class="text-xs text-gray-500 italic py-8 text-center">Tidak ada data daily inventory.</p>
+            `;
+            return;
+        }
+
+        body.innerHTML = `
+            <div class="text-xs text-gray-500 mb-2">Tanggal: <strong>${escapeHtml(data.date || '-')}</strong></div>
+            <table class="w-full border-collapse text-xs" style="border:1px solid #000;">
+                <thead>
+                    <tr style="background:#f3f4f6;">
+                        <th style="border:1px solid #000; padding:4px 6px; width:5%;">No</th>
+                        <th style="border:1px solid #000; padding:4px 6px; text-align:left;">Item</th>
+                        <th style="border:1px solid #000; padding:4px 6px; width:12%;">Qty</th>
+                        <th style="border:1px solid #000; padding:4px 6px; width:12%;">Unit</th>
+                        <th style="border:1px solid #000; padding:4px 6px; width:15%;">Stock</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${items.map((it, i) => `
+                        <tr>
+                            <td style="border:1px solid #000; padding:4px 6px; text-align:center;">${i + 1}</td>
+                            <td style="border:1px solid #000; padding:4px 6px;">${escapeHtml(it.name ?? '-')}</td>
+                            <td style="border:1px solid #000; padding:4px 6px; text-align:center;">${escapeHtml(it.qty ?? 0)}</td>
+                            <td style="border:1px solid #000; padding:4px 6px; text-align:center;">${escapeHtml(it.unit ?? '-')}</td>
+                            <td style="border:1px solid #000; padding:4px 6px; text-align:center;">${escapeHtml(it.stock ?? '-')}</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        `;
+    }
+
+    async function refreshDailyRecap(type) {
+        const body  = document.getElementById('dailyRecapBody');
+        const title = document.getElementById('dailyRecapTitle');
+        if (!body || !DAILY_RECAP_ROUTE) return;
+
+        body.innerHTML = '<div class="text-center py-8 text-gray-400 text-xs">Memuat data daily...</div>';
+
+        try {
+            const res = await fetch(`${DAILY_RECAP_ROUTE}?type=${encodeURIComponent(type)}`, {
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin',
+            });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const data = await res.json();
+
+            if (title) {
+                const label = data.label || DAILY_TYPE_MAP[type] || type;
+                title.textContent = `Daily — ${label}`;
+            }
+            renderDailyRecapBody(data);
+        } catch (e) {
+            body.innerHTML = '<div class="text-center py-8 text-rose-500 text-xs">Gagal memuat data daily recap.</div>';
+        }
     }
 
     /* ═══ AI SCAN UPLOAD / PASTE / SUBMIT ═══ */
@@ -2060,6 +2245,11 @@
 
     function openPrintPreviewModal() {
         populatePrintPreview();
+        // Pastikan daily recap sinkron dengan pilihan dropdown terakhir (jika ada)
+        const dailySelect = document.getElementById('daily_type');
+        if (dailySelect && IS_CONSUMABLE_PR) {
+            refreshDailyRecap(dailySelect.value);
+        }
         document.getElementById('printPreviewModal')?.classList.remove('hidden');
         document.body.style.overflow = 'hidden';
     }
@@ -2130,76 +2320,22 @@
 
     window.addEventListener('afterprint', () => {
         const pkg = document.getElementById('printLetterPackage');
-        if (!pkg || !printPkgOriginalParent) return;
-
-        if (printPkgOriginalNextSibling && printPkgOriginalNextSibling.parentNode === printPkgOriginalParent) {
-            printPkgOriginalParent.insertBefore(pkg, printPkgOriginalNextSibling);
-        } else {
-            printPkgOriginalParent.appendChild(pkg);
+        if (!pkg) return;
+        if (printPkgOriginalParent && pkg.parentElement === document.body) {
+            if (printPkgOriginalNextSibling && printPkgOriginalNextSibling.parentNode === printPkgOriginalParent) {
+                printPkgOriginalParent.insertBefore(pkg, printPkgOriginalNextSibling);
+            } else {
+                printPkgOriginalParent.appendChild(pkg);
+            }
         }
-        printPkgOriginalParent = null;
-        printPkgOriginalNextSibling = null;
     });
 
+    // Pastikan dropdown daily juga disinkronkan sekali saat load (jika ada)
     document.addEventListener('DOMContentLoaded', () => {
         syncSelectedSigners();
-        updateDraftPrintIndicators();
-
-        const scanInput = document.getElementById('aiScreenshotInput');
-        const dropzone  = document.getElementById('aiDropzone');
-
-        if (scanInput) {
-            scanInput.addEventListener('change', () => {
-                pastedScanFiles = Array.from(scanInput.files || []);
-                updateSelectedScanLabel();
-            });
-        }
-
-        if (dropzone) {
-            ['dragenter', 'dragover'].forEach(evt => {
-                dropzone.addEventListener(evt, (e) => {
-                    e.preventDefault();
-                    dropzone.classList.add('border-teal-500', 'bg-teal-50/70');
-                });
-            });
-            ['dragleave', 'drop'].forEach(evt => {
-                dropzone.addEventListener(evt, (e) => {
-                    e.preventDefault();
-                    dropzone.classList.remove('border-teal-500', 'bg-teal-50/70');
-                });
-            });
-            dropzone.addEventListener('drop', (e) => {
-                const files = Array.from(e.dataTransfer?.files || []).filter(f => f.type.startsWith('image/'));
-                if (files.length) applyFilesToScanInput(files);
-            });
-        }
-
-        document.addEventListener('paste', (e) => {
-            if (!document.getElementById('aiScanForm')) return;
-            const items = Array.from(e.clipboardData?.items || []);
-            const imageFiles = items
-                .filter(it => it.type.startsWith('image/'))
-                .map((it, idx) => {
-                    const blob = it.getAsFile();
-                    if (!blob) return null;
-                    const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
-                    return new File([blob], `paste_${Date.now()}_${idx + 1}.${ext}`, { type: blob.type });
-                })
-                .filter(Boolean);
-
-            if (imageFiles.length) {
-                const existing = scanInput?.files ? Array.from(scanInput.files) : pastedScanFiles;
-                applyFilesToScanInput([...existing, ...imageFiles]);
-            }
-        });
-    });
-
-    document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
-            closePrintPreviewModal();
-            closeSaveFinalPrModal();
-            closeFinalPrDecisionModal();
-            document.getElementById('masterSignerPickerDropdown')?.classList.add('hidden');
+        const dailySelect = document.getElementById('daily_type');
+        if (dailySelect && IS_CONSUMABLE_PR) {
+            // Biarkan server-render menampilkan data awal; hanya fetch kalau perlu refresh.
         }
     });
 </script>

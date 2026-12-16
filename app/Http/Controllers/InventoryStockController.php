@@ -840,16 +840,17 @@ class InventoryStockController extends Controller
     /* ═══════════════════════════════════════════════════════════════
        CREATE, STORE, USE
     ═══════════════════════════════════════════════════════════════ */
-    public function create()
+       public function create()
     {
         $manageableIds = $this->ownGroupDepartmentIds();
 
         $departments = $manageableIds === null
-            ? Department::where('type', '!=', 'parent')->orderBy('name')->get()
-            : Department::whereIn('id', $manageableIds)->orderBy('name')->get();
+            ? Department::whereIn('code', ['EXP', 'DOM', 'OFC'])->orderBy('name')->get()
+            : Department::whereIn('id', $manageableIds)->whereIn('code', ['EXP', 'DOM', 'OFC'])->orderBy('name')->get();
 
         return view('inventory.stock.create', compact('departments'));
     }
+
 
     public function store(Request $request)
     {

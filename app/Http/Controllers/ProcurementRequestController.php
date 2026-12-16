@@ -63,6 +63,116 @@ class ProcurementRequestController extends Controller
         return !$this->isFromConsumableRequest($procurementRequest);
     }
 
+    /* ═══════════════════════════════════════════════════════════════════════
+     * DAILY INVENTORY RECAP (default ikut departemen pemohon, admin bisa override)
+     * ═══════════════════════════════════════════════════════════════════════ */
+
+    /**
+     * Peta tipe daily yang didukung.
+     */
+    private function dailyTypeMap(): array
+    {
+        return [
+            'office'   => 'Office',
+            'exim'     => 'Exim',
+            'domestic' => 'Domestic',
+        ];
+    }
+
+    /**
+     * Tentukan daily_type default berdasarkan departemen / divisi pemohon PR.
+     * - Divisi mengandung "exim"     → exim
+     * - Divisi mengandung "domestic" → domestic
+     * - Lainnya (office, head, dll)  → office
+     */
+    private function resolveDefaultDailyType(ProcurementRequest $procurementRequest): string
+    {
+        $division = strtolower(trim((string) (
+            $procurementRequest->division
+            ?: ($procurementRequest->department->name ?? '')
+        )));
+
+        if (str_contains($division, 'exim')) {
+            return 'exim';
+        }
+
+        if (str_contains($division, 'domestic')) {
+            return 'domestic';
+        }
+
+        return 'office';
+    }
+
+    /**
+     * Tentukan daily_type final:
+     * 1) Pilihan admin yang tersimpan di final comparison (override)
+     * 2) Default dari departemen pemohon
+     */
+    private function resolveDailyType(ProcurementRequest $procurementRequest, ?ProcurementComparison $final = null): string
+    {
+        $valid = array_keys($this->dailyTypeMap());
+
+        $saved = $final?->daily_type
+            ?? $procurementRequest->finalComparison?->daily_type
+            ?? null;
+
+        if (is_string($saved) && in_array(strtolower(trim($saved)), $valid, true)) {
+            return strtolower(trim($saved));
+        }
+
+        return $this->resolveDefaultDailyType($procurementRequest);
+    }
+
+    /**
+     * Build data daily recap untuk tipe tertentu.
+     * ⚠️ Sesuaikan query dengan tabel daily inventory Anda.
+     */
+    private function buildDailyRecap(ProcurementRequest $procurementRequest, string $type): array
+    {
+        $type = in_array($type, array_keys($this->dailyTypeMap()), true) ? $type : 'office';
+        $label = $this->dailyTypeMap()[$type] ?? 'Office';
+
+        // ⚠️ GANTI dengan model/query daily Anda. Contoh:
+        // $rows = \App\Models\DailyInventory::where('type', $type)
+        //     ->whereDate('date', now()->toDateString())
+        //     ->orderBy('item_name')
+        //     ->get()
+        //     ->map(fn ($r) => [
+        //         'name'  => $r->item_name,
+        //         'qty'   => $r->qty,
+        //         'unit'  => $r->unit,
+        //         'stock' => $r->stock,
+        //     ])->all();
+
+        $rows = [];
+
+        return [
+            'type'  => $type,
+            'label' => $label,
+            'date'  => now()->format('d F Y'),
+            'items' => $rows,
+        ];
+    }
+
+    /**
+     * Endpoint AJAX untuk preview daily recap saat admin ganti dropdown di form Final PR.
+     */
+    public function dailyRecap(Request $request, ProcurementRequest $procurementRequest)
+    {
+        if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {
+            abort(403, 'You cannot access daily recap for this PR.');
+        }
+
+        $type = strtolower(trim((string) $request->query('type', 'office')));
+        if (!in_array($type, array_keys($this->dailyTypeMap()), true)) {
+            return response()->json(['error' => 'Invalid daily type'], 422);
+        }
+
+        return response()->json($this->buildDailyRecap($procurementRequest, $type));
+    }
+
+    /* ═══════════════════════════════════════════════════════════════════════ */
+
     private function buildConsumableSummaryHistory(ProcurementRequest $currentPr): array
     {
         if (!$this->isFromConsumableRequest($currentPr)) {
@@ -571,6 +681,9 @@ class ProcurementRequestController extends Controller
             }
 
             if ($isBundle) {
+                // Default daily_type: ikut departemen pemohon (admin bisa override di form Final PR)
+                $defaultDailyType = $this->resolveDefaultDailyType($procurementRequest);
+
                 $finalData = [
                     'procurement_request_id' => $procurementRequest->id,
                     'vendor_name'            => $procurementRequest->vendor_suggestion ?: '-',
@@ -585,6 +698,10 @@ class ProcurementRequestController extends Controller
                     'status'                 => 'draft',
                     'is_selected'            => 1,
                 ];
+
+                if (Schema::hasColumn('procurement_comparisons', 'daily_type')) {
+                    $finalData['daily_type'] = $defaultDailyType;
+                }
 
                 if (Schema::hasColumn('procurement_comparisons', 'custom_signatures')) {
                     $finalData['custom_signatures'] = $customSignatures;
@@ -1084,6 +1201,17 @@ class ProcurementRequestController extends Controller
         $procurement['accounting_mgr_name'] = $final?->accounting_mgr_name ?? '';
         $procurement['cfo_name']            = $final?->cfo_name ?? '';
         $procurement['ceo_name']            = $final?->ceo_name ?? '';
+
+        /* ═══ DAILY INVENTORY RECAP ═══
+         * Default: ikut departemen/divisi pemohon PR (bukan admin login)
+         * Override: kolom daily_type yang tersimpan di final comparison
+         */
+        $dailyType        = $this->resolveDailyType($procurementRequest, $final);
+        $dailyTypeMap     = $this->dailyTypeMap();
+        $procurement['daily_type']       = $dailyType;
+        $procurement['daily_type_label'] = $dailyTypeMap[$dailyType] ?? 'Office';
+        $procurement['daily_recap']      = $this->buildDailyRecap($procurementRequest, $dailyType);
+        $procurement['daily_type_map']   = $dailyTypeMap;
 
         $procurement['items'] = $procurementRequest->items->isNotEmpty()
             ? $procurementRequest->items->map(fn ($item) => [
