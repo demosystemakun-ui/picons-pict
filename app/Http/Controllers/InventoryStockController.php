@@ -42,11 +42,43 @@ class InventoryStockController extends Controller
         ],
     ];
 
-    private function isPrivileged(): bool
-    {
-        $user = auth()->user();
-        return $user->hasRole('Super Admin') || $user->hasRole('Admin');
+ private function isPrivileged(): bool
+{
+    $user = auth()->user();
+
+    return $user && $user->hasAnyRole(['Super Admin', 'Admin']);
+}
+
+private function allowedDepartmentIds(): ?array
+{
+    if ($this->isPrivileged()) {
+        return null; // Rangga (Admin / Super Admin) bisa lihat semua divisi
     }
+
+    $user = auth()->user();
+    $dept = $user?->department;
+
+    if (! $dept) {
+        return $user?->department_id ? [(int) $user->department_id] : [];
+    }
+
+    // Ambil semua divisi dalam report_group yang sama (misal EXP & INT -> EXIM, DOM -> DOMESTIC)
+    if (filled($dept->report_group) && strtoupper(trim((string) $dept->report_group)) !== 'OPS') {
+        $ids = Department::query()
+            ->where('type', '!=', 'parent')
+            ->where('report_group', $dept->report_group)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if (! empty($ids)) {
+            return $ids;
+        }
+    }
+
+    return [(int) $dept->id];
+}
+
 
     private function isOfficeStock(DepartmentStock $stock): bool
     {

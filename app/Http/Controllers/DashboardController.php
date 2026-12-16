@@ -2,71 +2,127 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Item;
-use App\Models\ProcurementRequest;
-use App\Models\ConsumableRequest;
-use App\Models\Vendor;
-use App\Models\DepartmentStock;
 use App\Models\CashAdvance;
+use App\Models\ConsumableRequest;
+use App\Models\Department;
+use App\Models\DepartmentStock;
+use App\Models\Item;
 use App\Models\Liquidation;
+use App\Models\ProcurementRequest;
+use App\Models\ProcurementRequestItem;
+use App\Models\Purchase;
 use App\Models\Reimbursement;
+use App\Models\Vendor;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class DashboardController extends Controller
 {
     public function index()
     {
         $user    = auth()->user();
-        // Cek apakah user adalah Super Admin / Admin / Admin Departemen
         $isAdmin = $user->hasAnyRole(['Super Admin', 'Admin', 'Admin Departemen']);
 
         /* ═══════════════════════════════════════════════════════
            JIKA USER BIASA (STAFF) → TAMPILKAN DASHBOARD TRACKING
         ═══════════════════════════════════════════════════════ */
-        if (!$isAdmin) {
-            // 1. Statistik Pengajuan PR User ini
+        if (! $isAdmin) {
             $myPRs = ProcurementRequest::where('user_id', $user->id);
-            
+
             $my_pr_total    = (clone $myPRs)->count();
             $my_pr_pending  = (clone $myPRs)->where('status', 'pending')->count();
-            $my_pr_approved = (clone $myPRs)->whereIn('status', ['approved', 'processed', 'pending_review_final', 'pending_final_sign', 'final_approved', 'received', 'completed'])->count();
+            $my_pr_approved = (clone $myPRs)->whereIn('status', [
+                'approved', 'processed', 'pending_review_final',
+                'pending_final_sign', 'final_approved', 'received', 'completed',
+            ])->count();
             $my_pr_rejected = (clone $myPRs)->whereIn('status', ['rejected', 'revision'])->count();
 
-            // 2. Riwayat Pengajuan Terakhir
             $recent_prs = (clone $myPRs)->latest()->take(5)->get();
 
-            // 3. Barang Paling Sering Dipakai (Berdasarkan pengajuan barang)
-            // Mengambil dari item PR yang paling sering diajukan oleh user ini
-            $most_used_items = \App\Models\ProcurementRequestItem::whereHas('procurementRequest', function($q) use ($user) {
-                                    $q->where('user_id', $user->id);
-                                })
-                                ->select('item_name', \Illuminate\Support\Facades\DB::raw('SUM(quantity) as total_used'))
-                                ->groupBy('item_name')
-                                ->orderByDesc('total_used')
-                                ->take(5)
-                                ->get();
+            $most_used_items = ProcurementRequestItem::whereHas('procurementRequest', function ($q) use ($user) {
+                    $q->where('user_id', $user->id);
+                })
+                ->select('item_name', DB::raw('SUM(quantity) as total_used'))
+                ->groupBy('item_name')
+                ->orderByDesc('total_used')
+                ->take(5)
+                ->get();
 
             return view('dashboard.user', compact(
-                'my_pr_total', 'my_pr_pending', 'my_pr_approved', 'my_pr_rejected', 
+                'my_pr_total', 'my_pr_pending', 'my_pr_approved', 'my_pr_rejected',
                 'recent_prs', 'most_used_items'
             ));
         }
 
         /* ═══════════════════════════════════════════════════════
-           JIKA ADMIN → TAMPILKAN DASHBOARD GLOBAL (KODE ANDA)
+           TENTUKAN CAKUPAN DIVISI (ADMIN GLOBAL VS ADMIN DEPARTEMEN)
         ═══════════════════════════════════════════════════════ */
-        $procurementQuery = ProcurementRequest::query();
-        $consumableQuery  = ConsumableRequest::query();
+        $isDeptAdmin    = $user->hasRole('Admin Departemen') && ! $user->hasAnyRole(['Super Admin', 'Admin']);
+        $allowedDeptIds = [];
 
-        // Filter tambahan untuk Admin Departemen
-        if ($user->hasRole('Admin Departemen')) {
-            $procurementQuery->where('department_id', $user->department_id);
+        if ($isDeptAdmin) {
+            $dept = $user->department;
+
+            if ($dept && filled($dept->report_group) && strtoupper(trim((string) $dept->report_group)) !== 'OPS') {
+                $allowedDeptIds = Department::query()
+                    ->where('type', '!=', 'parent')
+                    ->where('report_group', $dept->report_group)
+                    ->pluck('id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+            }
+
+            if (empty($allowedDeptIds) && $user->department_id) {
+                $allowedDeptIds = [(int) $user->department_id];
+            }
         }
 
-        /* ── STOCK & ITEM METRICS ── */
-        $totalItem  = Item::count();
-        $totalStock = DepartmentStock::sum('stock') ?? 0;
+        // Helper untuk membatasi query modul ke divisi Admin Departemen
+        $scopeByDivision = function ($query) use ($isDeptAdmin, $allowedDeptIds) {
+            if (! $isDeptAdmin) {
+                return $query;
+            }
 
-        $lowStockDeptStocks = DepartmentStock::with(['item.category', 'item.unit', 'department'])
+            if (empty($allowedDeptIds)) {
+                return $query->whereRaw('1 = 0');
+            }
+
+            $model = $query->getModel();
+            $table = $model->getTable();
+
+            if (Schema::hasColumn($table, 'department_id')) {
+                return $query->whereIn($table . '.department_id', $allowedDeptIds);
+            }
+
+            if (method_exists($model, 'user')) {
+                return $query->whereHas('user', fn ($q) => $q->whereIn('department_id', $allowedDeptIds));
+            }
+
+            if (method_exists($model, 'procurementRequest')) {
+                return $query->whereHas('procurementRequest', fn ($q) => $q->whereIn('department_id', $allowedDeptIds));
+            }
+
+            return $query;
+        };
+
+        /* ── BASE QUERY PER MODUL ── */
+        $deptStockQuery     = $scopeByDivision(DepartmentStock::query());
+        $procurementQuery   = $scopeByDivision(ProcurementRequest::query());
+        $consumableQuery    = $scopeByDivision(ConsumableRequest::query());
+        $cashAdvanceQuery   = $scopeByDivision(CashAdvance::query());
+        $liquidationQuery   = $scopeByDivision(Liquidation::query());
+        $reimbursementQuery = $scopeByDivision(Reimbursement::query());
+        $purchaseQuery      = $scopeByDivision(Purchase::query());
+
+        /* ── STOCK & ITEM METRICS ── */
+        $totalItem = $isDeptAdmin
+            ? (clone $deptStockQuery)->distinct('item_id')->count('item_id')
+            : Item::count();
+
+        $totalStock = (clone $deptStockQuery)->sum('stock') ?? 0;
+
+        $lowStockDeptStocks = (clone $deptStockQuery)
+            ->with(['item.category', 'item.unit', 'department'])
             ->where('stock', '<=', 5)
             ->get();
 
@@ -74,7 +130,7 @@ class DashboardController extends Controller
             $item = $deptStock->item;
             if ($item) {
                 $item->current_stock = $deptStock->stock;
-                $item->item_name = $item->item_name . ' (' . ($deptStock->department->name ?? '') . ')';
+                $item->item_name     = $item->item_name . ' (' . ($deptStock->department->name ?? '') . ')';
             }
             return $item;
         })->filter();
@@ -82,13 +138,12 @@ class DashboardController extends Controller
         $lowStockCount = $lowStockDeptStocks->count();
         $totalVendor   = Vendor::where('is_active', true)->count();
 
-        /* ── PENDING REQUEST ── */
-        $pendingProcurement  = (clone $procurementQuery)->where('status', 'pending')->count();
-        $pendingConsumable   = (clone $consumableQuery)->where('status', 'pending')->count();
-        
-        $pendingCashAdvance  = \App\Models\CashAdvance::where('status', 'pending')->count();
-        $pendingLiquidation  = \App\Models\Liquidation::where('status', 'pending')->count();
-        $pendingReimbursement = \App\Models\Reimbursement::where('status', 'pending')->count();
+        /* ── PENDING REQUEST & APPROVAL ── */
+        $pendingProcurement   = (clone $procurementQuery)->where('status', 'pending')->count();
+        $pendingConsumable    = (clone $consumableQuery)->where('status', 'pending')->count();
+        $pendingCashAdvance   = (clone $cashAdvanceQuery)->where('status', 'pending')->count();
+        $pendingLiquidation   = (clone $liquidationQuery)->where('status', 'pending')->count();
+        $pendingReimbursement = (clone $reimbursementQuery)->where('status', 'pending')->count();
 
         $pendingReq = $pendingProcurement + $pendingConsumable + $pendingCashAdvance + $pendingLiquidation + $pendingReimbursement;
         $pendingApp = (clone $procurementQuery)->where('status', 'approved')->count()
@@ -102,41 +157,41 @@ class DashboardController extends Controller
             'total_vendor'     => $totalVendor,
             'pending_request'  => $pendingReq,
             'pending_approval' => $pendingApp,
-            'purchase_order'   => \App\Models\Purchase::count(), // Pastikan model Purchase ada
+            'purchase_order'   => (clone $purchaseQuery)->count(),
             'goods_received'   => 0,
         ];
 
         /* ── BREAKDOWN PER MODUL ── */
         $moduleTotals = [
             // PROCUREMENT
-            'procurement_total'    => (clone $procurementQuery)->count(),
-            'procurement_pending'  => $pendingProcurement,
-            'procurement_approved' => (clone $procurementQuery)->where('status', 'approved')->count(),
-            'procurement_rejected' => (clone $procurementQuery)->where('status', 'rejected')->count(),
+            'procurement_total'      => (clone $procurementQuery)->count(),
+            'procurement_pending'    => $pendingProcurement,
+            'procurement_approved'   => (clone $procurementQuery)->where('status', 'approved')->count(),
+            'procurement_rejected'   => (clone $procurementQuery)->where('status', 'rejected')->count(),
 
             // CONSUMABLE
-            'consumable_total'     => (clone $consumableQuery)->count(),
-            'consumable_pending'   => $pendingConsumable,
-            'consumable_approved'  => (clone $consumableQuery)->where('status', 'approved')->count(),
-            'consumable_rejected'  => (clone $consumableQuery)->where('status', 'rejected')->count(),
+            'consumable_total'       => (clone $consumableQuery)->count(),
+            'consumable_pending'     => $pendingConsumable,
+            'consumable_approved'    => (clone $consumableQuery)->where('status', 'approved')->count(),
+            'consumable_rejected'    => (clone $consumableQuery)->where('status', 'rejected')->count(),
 
             // CASH ADVANCE
-            'cash_advance_total'     => \App\Models\CashAdvance::count(),
+            'cash_advance_total'     => (clone $cashAdvanceQuery)->count(),
             'cash_advance_pending'   => $pendingCashAdvance,
-            'cash_advance_approved'  => \App\Models\CashAdvance::where('status', 'approved')->count(),
-            'cash_advance_rejected'  => \App\Models\CashAdvance::where('status', 'rejected')->count(),
+            'cash_advance_approved'  => (clone $cashAdvanceQuery)->where('status', 'approved')->count(),
+            'cash_advance_rejected'  => (clone $cashAdvanceQuery)->where('status', 'rejected')->count(),
 
             // LIQUIDATION
-            'liquidation_total'      => \App\Models\Liquidation::count(),
+            'liquidation_total'      => (clone $liquidationQuery)->count(),
             'liquidation_pending'    => $pendingLiquidation,
-            'liquidation_approved'   => \App\Models\Liquidation::where('status', 'approved')->count(),
-            'liquidation_rejected'   => \App\Models\Liquidation::where('status', 'rejected')->count(),
+            'liquidation_approved'   => (clone $liquidationQuery)->where('status', 'approved')->count(),
+            'liquidation_rejected'   => (clone $liquidationQuery)->where('status', 'rejected')->count(),
 
             // REIMBURSEMENT
-            'reimbursement_total'     => \App\Models\Reimbursement::count(),
-            'reimbursement_pending'   => $pendingReimbursement,
-            'reimbursement_approved'  => \App\Models\Reimbursement::where('status', 'approved')->count(),
-            'reimbursement_rejected'  => \App\Models\Reimbursement::where('status', 'rejected')->count(),
+            'reimbursement_total'    => (clone $reimbursementQuery)->count(),
+            'reimbursement_pending'  => $pendingReimbursement,
+            'reimbursement_approved' => (clone $reimbursementQuery)->where('status', 'approved')->count(),
+            'reimbursement_rejected' => (clone $reimbursementQuery)->where('status', 'rejected')->count(),
         ];
 
         return view('dashboard.index', compact('stats', 'moduleTotals', 'lowStockItems'));

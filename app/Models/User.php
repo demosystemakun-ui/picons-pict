@@ -42,4 +42,21 @@ class User extends Authenticatable
     {
         return $this->belongsTo(Department::class);
     }
+
+    /**
+     * Cek apakah user berasal dari divisi Admin/Office (OFC)
+     * yang berhak melihat seluruh data lintas divisi (Domestic & Exim).
+     */
+    public function canViewAllDivisions(): bool
+    {
+        $department = $this->department;
+
+        if (! $department) {
+            return false;
+        }
+
+        return $department->type === 'admin'
+            || (bool) $department->is_admin_only
+            || strtoupper((string) $department->code) === 'OFC';
+    }
 }
