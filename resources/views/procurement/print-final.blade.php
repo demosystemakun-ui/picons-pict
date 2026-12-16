@@ -1360,7 +1360,7 @@
 
             @foreach($slots as $slot)
                 @php
-                    $imgSrc    = $resolvePrintImage($slot['item']);
+                    $imgSrc    = $resolvePrintImage;
                     $isWinCell = (!$isManualPr && $winner)
                         || ($isManualPr && $winner && str_contains(strtolower($winnerLabel), strtolower($slot['group_label'])));
                 @endphp
@@ -1394,9 +1394,9 @@
     <div class="sheet inventory-stock-section">
         @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
 
-        <h2 class="csum-title">LAMPIRAN INVENTORY STOCK</h2>
+        <h2 class="csum-title">INVENTORY STOCK ATTACHMENT</h2>
         <div class="csum-subtitle">
-            Departemen: {{ $resolvedDeptName !== '' ? $resolvedDeptName : '-' }} &nbsp;|&nbsp; Periode: {{ $dailyMonth }}
+            Department: {{ $resolvedDeptName !== '' ? $resolvedDeptName : '-' }} &nbsp;|&nbsp; Period: {{ $dailyMonth }}
         </div>
 
         <table class="inv-table">
