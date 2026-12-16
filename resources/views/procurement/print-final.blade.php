@@ -1360,7 +1360,7 @@
 
             @foreach($slots as $slot)
                 @php
-                    $imgSrc    = $resolvePrintImage;
+                    $imgSrc    = $resolvePrintImage($slot['item']);
                     $isWinCell = (!$isManualPr && $winner)
                         || ($isManualPr && $winner && str_contains(strtolower($winnerLabel), strtolower($slot['group_label'])));
                 @endphp
