@@ -140,6 +140,50 @@
     if (empty($initialSpecRows)) {
         $initialSpecRows[] = ['label' => '', 'custom_label' => '', 'value' => ''];
     }
+
+    /* ═══════════════════════════════════════════════════════════════════════
+     * DAILY INVENTORY RECAP (default ikut departemen pemohon, admin bisa override)
+     * ═══════════════════════════════════════════════════════════════════════ */
+    $isAdmin = auth()->user()?->hasAnyRole(['Super Admin', 'Admin']) ?? false;
+
+    $procurementRequest->loadMissing('items', 'finalComparison');
+
+    $isConsumablePr = (bool) (
+        !empty($procurementRequest->is_consumable)
+        || !empty($procurementRequest->consumable_request_id)
+        || (($procurementRequest->source ?? '') === 'consumable')
+        || $procurementRequest->items->contains(fn ($it) => !empty($it->consumable_request_item_id))
+        || str_contains(strtoupper((string) ($procurementRequest->no ?? '')), 'CONS')
+        || str_contains(strtoupper((string) ($procurementRequest->description ?? '')), 'CONSUMABLE')
+        || in_array(strtolower(trim((string) ($procurementRequest->procurement_method ?? ''))), ['consumable', 'consumables'], true)
+    );
+
+    $dailyTypeMap = [
+        'office'   => 'Office',
+        'exim'     => 'Exim',
+        'domestic' => 'Domestic',
+    ];
+
+    $reqDivision = strtolower(trim((string) (
+        $procurementRequest->division
+        ?: ($procurementRequest->department->name ?? '')
+    )));
+
+    $defaultDailyType = 'office';
+    if (str_contains($reqDivision, 'exim')) {
+        $defaultDailyType = 'exim';
+    } elseif (str_contains($reqDivision, 'domestic')) {
+        $defaultDailyType = 'domestic';
+    }
+
+    $selectedDailyType = old(
+        'daily_type',
+        $procurementRequest->finalComparison?->daily_type
+            ?? ($procurementRequest->daily_type ?? $defaultDailyType)
+    );
+    if (!in_array($selectedDailyType, array_keys($dailyTypeMap), true)) {
+        $selectedDailyType = $defaultDailyType;
+    }
 @endphp
 
 @section('content')
@@ -501,6 +545,28 @@
                     <textarea id="target_purchase" name="target_purchase" rows="2" placeholder="Consider the installation schedule"
                               class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('target_purchase', $procurementRequest->target_purchase) }}</textarea>
                 </div>
+
+                {{-- ═══════════════════════════════════════════════════════════════════
+                     DAILY INVENTORY RECAP — Pilihan Admin untuk PR Consumable
+                     ═══════════════════════════════════════════════════════════════════ --}}
+                @if($isAdmin && $isConsumablePr)
+                    <div class="pt-4 border-t border-gray-100 dark:border-gray-700">
+                        <label for="daily_type" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                            Lampirkan Daily Inventory Recap dari
+                        </label>
+                        <select name="daily_type" id="daily_type"
+                                class="w-full sm:w-72 h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                            @foreach($dailyTypeMap as $key => $label)
+                                <option value="{{ $key }}" {{ $selectedDailyType === $key ? 'selected' : '' }}>
+                                    {{ $label }} @if($key === $defaultDailyType) (Default Dept: {{ $procurementRequest->division ?? '-' }}) @endif
+                                </option>
+                            @endforeach
+                        </select>
+                        <p class="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">
+                            Default mengikuti departemen pemohon: <strong>{{ $procurementRequest->division ?? '-' }}</strong>. Admin dapat mengganti sumber daily sebelum print Final PR.
+                        </p>
+                    </div>
+                @endif
             </div>
         </section>
 
