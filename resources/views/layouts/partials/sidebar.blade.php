@@ -81,7 +81,7 @@
             ])
         @endif
 
-        {{-- ─── Inventory (HANYA ADMIN & ADMIN DEPARTEMEN) ─── --}}
+        {{-- ─── Inventory (Admin & Admin Departemen) ─── --}}
         @if(auth()->check() && auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Admin Departemen']))
             @include('layouts.partials.sidebar-group', [
                 'label'  => 'Inventory',
@@ -89,9 +89,6 @@
                 'active' => request()->routeIs('inventory.*'),
                 'links'  => [
                     ['route' => 'inventory.stock.index', 'label' => 'Stock'],
-                    ['route' => null,                    'label' => 'Goods Receipt'],
-                    ['route' => null,                    'label' => 'Goods Issue'],
-                    ['route' => null,                    'label' => 'Stock Adjustment'],
                 ],
             ])
         @endif
@@ -127,7 +124,6 @@
                 $procurementLinks[] = ['route' => 'procurement.purchases.index', 'label' => 'Purchase Orders (PO)'];
                 $procurementLinks[] = ['route' => 'cash-advances.index',         'label' => 'Cash Advance'];
                 $procurementLinks[] = ['route' => 'reimbursement.index',         'label' => 'Reimbursement'];
-                $procurementLinks[] = ['route' => null,                          'label' => 'Liquidation'];
             }
         @endphp
 
@@ -152,27 +148,17 @@
             ],
         ])
 
-        {{-- ─── Settings ─── --}}
-        @php
-            $settingsLinks = [
-                ['route' => null, 'label' => 'Users'],
-                ['route' => null, 'label' => 'Roles & Permissions'],
-            ];
-
-            if (auth()->check() && auth()->user()->hasRole('Super Admin')) {
-                $settingsLinks[] = [
-                    'route' => 'system.backup.sql',
-                    'label' => 'Backup Database (.SQL)',
-                ];
-            }
-        @endphp
-
-        @include('layouts.partials.sidebar-group', [
-            'label'  => 'Settings',
-            'icon'   => 'settings',
-            'active' => request()->routeIs('system.backup.*'),
-            'links'  => $settingsLinks,
-        ])
+        {{-- ─── Settings (Super Admin only) ─── --}}
+        @if(auth()->check() && auth()->user()->hasRole('Super Admin'))
+            @include('layouts.partials.sidebar-group', [
+                'label'  => 'Settings',
+                'icon'   => 'settings',
+                'active' => request()->routeIs('system.backup.*'),
+                'links'  => [
+                    ['route' => 'system.backup.sql', 'label' => 'Backup Database (.SQL)'],
+                ],
+            ])
+        @endif
     </nav>
 </aside>
 
