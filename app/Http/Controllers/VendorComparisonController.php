@@ -565,7 +565,7 @@ class VendorComparisonController extends Controller
                             'qty'              => $item->quantity ?? $item->qty ?? 1,
                             'unit'             => 'Pcs',
                             'price'            => $item->unit_price ?? $item->price ?? 0,
-                       ]);
+                        ]);
                     }
                 }
             }
@@ -799,8 +799,8 @@ class VendorComparisonController extends Controller
         $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
 
         $requestedMode = strtolower(trim((string) $request->input('scan_mode', $mode)));
-        if ($requestedMode === 'shopee') {
-            $mode = 'shopee';
+        if (in_array($requestedMode, ['shopee', 'tokopedia'], true)) {
+            $mode = $requestedMode;
         }
 
         $request->validate([
@@ -859,7 +859,9 @@ class VendorComparisonController extends Controller
 
         DB::beginTransaction();
         try {
-$extracted = $this->ai->extractVendors($uploadedFiles, $mode, null, !$isConsumable);
+            // Tokopedia memakai ekstraksi AI yang sama dengan "others" (nama toko dibaca dari screenshot).
+            $aiMode    = $mode === 'tokopedia' ? 'others' : $mode;
+            $extracted = $this->ai->extractVendors($uploadedFiles, $aiMode, null, !$isConsumable);
             if (empty($extracted)) {
                 DB::rollBack();
                 return back()->with('error', 'AI did not detect vendor data from the screenshots.');
@@ -888,9 +890,11 @@ $extracted = $this->ai->extractVendors($uploadedFiles, $mode, null, !$isConsumab
 
                     $vendorKey          = strtolower($rawVendorName);
                     $displayVendorName  = $rawVendorName;
-                    $displayMarketplace = ($rawMarketplace !== '' && strtolower($rawMarketplace) !== 'others' && strtolower($rawMarketplace) !== 'auto')
-                        ? ucfirst($rawMarketplace)
-                        : ucfirst($mode);
+                    $displayMarketplace = $mode === 'tokopedia'
+                        ? 'Tokopedia'
+                        : (($rawMarketplace !== '' && strtolower($rawMarketplace) !== 'others' && strtolower($rawMarketplace) !== 'auto')
+                            ? ucfirst($rawMarketplace)
+                            : ucfirst($mode));
                 }
 
                 $entryShipping = max((float) ($item['shipping_cost'] ?? 0), 0.0);

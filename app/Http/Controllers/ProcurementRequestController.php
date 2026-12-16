@@ -1043,7 +1043,7 @@ class ProcurementRequestController extends Controller
 
     /**
      * Pilih lampiran yang dicetak:
-     *  - PR Manual     => SEMUA lampiran (Shopee, Monotaro, Other) tetap dibawa.
+     *  - PR Manual     => SEMUA lampiran (Shopee, Monotaro, Tokopedia, Other) tetap dibawa.
      *  - PR Consumable => hanya lampiran vendor pemenang.
      */
     private function resolveAttachmentsForPrint(ProcurementRequest $procurementRequest, bool $isManualPr)
@@ -1172,13 +1172,21 @@ class ProcurementRequestController extends Controller
             $arr['vendor_name']        = $att->vendor?->vendor_name ?? null;
             $arr['vendor_marketplace'] = $att->vendor?->marketplace ?? null;
 
-            // Kelompok lembar lampiran berdasarkan tombol scan yang dipakai (shopee / monotaro / others).
+            // Kelompok lembar lampiran berdasarkan tombol scan yang dipakai (shopee / monotaro / tokopedia / others).
             $mode = strtolower(trim((string) ($att->mode ?? '')));
+            $hint = strtolower(implode(' ', [
+                (string) ($att->vendor?->marketplace ?? ''),
+                (string) ($att->vendor?->vendor_name ?? ''),
+                (string) ($att->vendor?->company_name ?? ''),
+                (string) ($att->original_name ?? ''),
+                (string) ($att->notes ?? ''),
+            ]));
+
             $arr['scan_source'] = match (true) {
                 $mode === 'shopee'                          => 'shopee',
                 $mode === 'monotaro'                        => 'monotaro',
                 $mode === 'tokopedia'                       => 'tokopedia',
-                in_array($mode, ['others', 'other'], true)  => 'other',
+                in_array($mode, ['others', 'other'], true)  => str_contains($hint, 'tokopedia') ? 'tokopedia' : 'other',
                 default                                     => '',
             };
 
