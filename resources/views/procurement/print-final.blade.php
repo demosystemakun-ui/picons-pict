@@ -245,7 +245,7 @@
         break-inside: avoid;
         page-break-inside: avoid;
     }
-       .att-slot.is-winner-evidence { border: 1px solid #d1d5db; background: #ffffff; }
+    .att-slot.is-winner-evidence { border: 1px solid #d1d5db; background: #ffffff; }
     .att-selected-check {
         display: inline-flex;
         align-items: center;
@@ -261,7 +261,6 @@
         line-height: 1;
         vertical-align: middle;
     }
-
     .att-caption { width: 100%; border-collapse: collapse; margin-bottom: 2mm; font-size: 10.5px; color: #374151; }
     .att-caption td { border: none; padding: 0; vertical-align: middle; }
     .att-img-wrap { text-align: center; height: 111mm; display: flex; align-items: center; justify-content: center; }
@@ -686,7 +685,7 @@
         };
     };
 
-    /* ── Vendor lookup untuk mapping attachment -> jenis vendor (Shopee / Monotaro / Other) ── */
+    /* ── Vendor lookup untuk mapping attachment -> jenis vendor (Shopee / Monotaro / Tokopedia / Other) ── */
     $vendorTypeMap = [];
     foreach ($vendors as $v) {
         $vId = is_array($v) ? ($v['id'] ?? null) : ($v->id ?? null);
@@ -698,16 +697,19 @@
                 $vendorTypeMap[(string) $vId] = 'shopee';
             } elseif (str_contains($hay, 'monotaro')) {
                 $vendorTypeMap[(string) $vId] = 'monotaro';
-            } else {
+            } elseif (str_contains($hay, 'tokopedia')) {
                 $vendorTypeMap[(string) $vId] = 'tokopedia';
+            } else {
+                $vendorTypeMap[(string) $vId] = 'other';
             }
         }
     }
 
     /*
-     * ── Tentukan jenis lembar lampiran (shopee / monotaro / tokopedia) ──
+     * ── Tentukan jenis lembar lampiran (shopee / monotaro / tokopedia / other) ──
      * Prioritas:
-     *  1) Tombol scan yang dipakai saat upload (kolom `mode`: shopee / monotaro / tokopedia / others)
+     *  1) Kolom `mode` hasil tombol scan (shopee / monotaro / tokopedia). Mode 'others' tidak langsung
+     *     dianggap other, tetap dicek ke langkah berikutnya.
      *  2) scan_source dari controller
      *  3) Kata kunci pada nama file / path / notes
      *  4) Marketplace vendor yang terhubung dengan lampiran
@@ -719,8 +721,7 @@
         $mode = strtolower(trim((string) $attGet('mode')));
         if ($mode === 'shopee') return 'shopee';
         if ($mode === 'monotaro') return 'monotaro';
-        if ($mode === 'tokopedia') return 'tokopedia';      
-        if (in_array($mode, ['others', 'other'], true)) return 'other';
+        if ($mode === 'tokopedia') return 'tokopedia';
 
         $explicitSource = strtolower(trim((string) (
             $attGet('scan_source') ?: ($attGet('vendor_type') ?: ($attGet('marketplace') ?: $attGet('source_type')))
@@ -728,7 +729,6 @@
         if (str_contains($explicitSource, 'shopee')) return 'shopee';
         if (str_contains($explicitSource, 'monotaro')) return 'monotaro';
         if (str_contains($explicitSource, 'tokopedia')) return 'tokopedia';
-        if ($explicitSource === 'other' || $explicitSource === 'others') return 'other';
 
         $haystack = strtolower(implode(' ', [
             (string) $attGet('original_name'),
@@ -758,10 +758,10 @@
     };
 
     $groupMeta = [
-        'shopee'   => ['label' => 'Shopee',   'badge' => 'SHOPEE'],
-        'monotaro' => ['label' => 'Monotaro', 'badge' => 'MONOTARO'],
+        'shopee'    => ['label' => 'Shopee',    'badge' => 'SHOPEE'],
+        'monotaro'  => ['label' => 'Monotaro',  'badge' => 'MONOTARO'],
         'tokopedia' => ['label' => 'Tokopedia', 'badge' => 'TOKOPEDIA'],
-        'other'    => ['label' => 'Other',    'badge' => 'OTHER'],
+        'other'     => ['label' => 'Other',     'badge' => 'OTHER'],
     ];
 
     /* ── Filter lampiran: PR Manual simpan SEMUA lampiran; PR Consumable filter ke winner ── */
@@ -835,7 +835,7 @@
     })->values();
 
     /* ── Susun slot lampiran: 1 gambar besar per slot, 2 slot (atas & bawah) per lembar ──
-       Urutan vendor: Shopee -> Monotaro -> Other. Satu lembar boleh memuat 2 vendor berbeda,
+       Urutan vendor: Shopee -> Monotaro -> Tokopedia -> Other. Satu lembar boleh memuat 2 vendor berbeda,
        dan setiap slot selalu menampilkan nama vendornya. */
     $typeLabel = function ($att) use ($getAttType): string {
         $t = $getAttType($att);
@@ -847,7 +847,7 @@
     $evidenceSlots      = [];
     $groupedAttachments = $sorted->groupBy(fn ($a) => $detectAttachmentVendorGroup($a));
 
-    foreach (['shopee', 'monotaro', 'other'] as $grpKey) {
+    foreach (['shopee', 'monotaro', 'tokopedia', 'other'] as $grpKey) {
         $grpItems = $groupedAttachments->get($grpKey, collect())->values();
         if ($grpItems->isEmpty()) continue;
 
@@ -1347,7 +1347,7 @@
                 <tr>
                     <td>
                         <div class="att-doc-title">SCREENSHOT EVIDENCE ATTACHMENT</div>
-                          <div class="att-doc-meta">
+                        <div class="att-doc-meta">
                             <strong>Final PR:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp;
                             <strong>Initial PR:</strong> {{ $p['pr_awal_no'] ?? '-' }}
                             @if(!$isManualPr && $winner)
@@ -1371,7 +1371,7 @@
                 <div class="att-slot {{ $isWinCell ? 'is-winner-evidence' : '' }}">
                     <table class="att-caption">
                         <tr>
-                             <td>
+                            <td>
                                 @if($isWinCell)<span class="att-selected-check">&#10004;</span>@endif
                                 <span class="att-group-chip">{{ $slot['group_badge'] }}</span>
                                 &nbsp;<strong>{{ $slot['label'] }}</strong>
