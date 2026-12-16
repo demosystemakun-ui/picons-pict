@@ -137,26 +137,13 @@
         </div>
     </div>
 
-    {{-- ============================================================
-         STOCK REPORT: EXIM, DOMESTIC & OFFICE (ADMIN & SUPER ADMIN)
+        {{-- ============================================================
+         STOCK REPORT: OPERATIONS (DOMESTIC & EXIM) + OFFICE
     ============================================================ --}}
-    @if($isGlobalAdmin && isset($departmentStockSummary) && $departmentStockSummary->count() > 0)
+    @if($isGlobalAdmin && isset($divisionReport))
         @php
-            $grandTotalStock = (int) $departmentStockSummary->sum('total_stock');
-            $groupStyles = [
-                'exim' => [
-                    'badge' => 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-800',
-                    'bar'   => 'bg-emerald-500',
-                ],
-                'domestic' => [
-                    'badge' => 'bg-purple-50 text-purple-700 ring-purple-200 dark:bg-purple-500/10 dark:text-purple-400 dark:ring-purple-800',
-                    'bar'   => 'bg-purple-500',
-                ],
-                'office' => [
-                    'badge' => 'bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-800',
-                    'bar'   => 'bg-blue-500',
-                ],
-            ];
+            $ops = $divisionReport->operations;
+            $ofc = $divisionReport->office;
         @endphp
 
         <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden shadow-sm">
@@ -167,13 +154,13 @@
                     </div>
                     <div>
                         <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Division Stock Report</h2>
-                        <p class="text-xs text-gray-500 dark:text-gray-400">Summary of Exim, Domestic, and Office stock</p>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Operations (Domestic &amp; Exim) and Office stock overview</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-3">
                     <span class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
                         <i data-lucide="boxes" class="w-3.5 h-3.5"></i>
-                        {{ number_format($grandTotalStock) }} Total Stock
+                        {{ number_format($divisionReport->grand_total_stock) }} Total Stock
                     </span>
                     <a href="{{ route('inventory.stock.index') }}" class="text-xs font-medium text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 transition">
                         Manage Stock →
@@ -181,75 +168,205 @@
                 </div>
             </header>
 
-            <div class="p-6 grid grid-cols-1 md:grid-cols-3 gap-4">
-                @foreach ($departmentStockSummary as $dept)
-                    @php
-                        $style     = $groupStyles[$dept->group] ?? $groupStyles['office'];
-                        $deptStock = (int) $dept->total_stock;
-                        $deptItems = (int) $dept->total_items;
-                        $lowCount  = (int) $dept->low_stock_count;
-                        $sharePct  = $grandTotalStock > 0 ? round(($deptStock / $grandTotalStock) * 100, 1) : 0;
-                    @endphp
+            <div class="p-6 grid grid-cols-1 lg:grid-cols-3 gap-5">
 
-                    <a href="{{ route('inventory.stock.index', ['group' => $dept->group]) }}"
-                       class="group relative flex flex-col justify-between rounded-xl border border-gray-200/80 dark:border-gray-700/80 bg-gray-50/40 dark:bg-gray-900/20 p-5 hover:bg-white dark:hover:bg-gray-700/40 hover:border-indigo-300 dark:hover:border-indigo-700 hover:shadow-md transition-all duration-200">
-                        <div>
-                            <div class="flex items-start justify-between gap-2">
-                                <div class="min-w-0">
-                                    <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ring-1 ring-inset {{ $style['badge'] }}">
-                                        {{ $dept->code }}
+                {{-- CARD 1: OPERATIONS (BERISI DOMESTIC & EXIM) --}}
+                <div class="lg:col-span-2 flex flex-col justify-between rounded-xl border border-gray-200/90 dark:border-gray-700 bg-gray-50/40 dark:bg-gray-900/20 p-5">
+                    <div>
+                        <div class="flex items-start justify-between gap-3">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-800">
+                                        {{ $ops->code }}
                                     </span>
-                                    <h3 class="mt-2 text-base font-bold text-gray-900 dark:text-white truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
-                                        {{ $dept->name }}
-                                    </h3>
-                                    <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 truncate">
-                                        {{ $dept->subtitle }}
-                                    </p>
+                                    <span class="text-sm font-bold text-gray-900 dark:text-white">{{ $ops->name }}</span>
+                                    <span class="text-xs text-gray-500 dark:text-gray-400">· {{ $ops->subtitle }}</span>
                                 </div>
-                                <i data-lucide="arrow-up-right" class="w-4 h-4 text-gray-400 group-hover:text-indigo-500 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform shrink-0"></i>
+                                <div class="mt-2.5 flex items-baseline gap-4">
+                                    <div>
+                                        <span class="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">
+                                            {{ number_format($ops->total_stock) }}
+                                        </span>
+                                        <span class="text-xs text-gray-500 dark:text-gray-400 ml-1">Total Stock</span>
+                                    </div>
+                                    <span class="text-gray-300 dark:text-gray-600">•</span>
+                                    <div>
+                                        <span class="text-sm font-semibold text-gray-800 dark:text-gray-200">
+                                            {{ number_format($ops->total_items) }}
+                                        </span>
+                                        <span class="text-xs text-gray-500 dark:text-gray-400 ml-0.5">
+                                            {{ $ops->total_items === 1 ? 'Item' : 'Items' }}
+                                        </span>
+                                    </div>
+                                </div>
                             </div>
 
-                            <div class="mt-4 flex items-baseline justify-between">
-                                <div>
-                                    <div class="text-2xl font-bold text-gray-900 dark:text-white leading-none tracking-tight">
-                                        {{ number_format($deptStock) }}
+                            <a href="{{ route('inventory.stock.index', ['group' => 'operations']) }}"
+                               class="inline-flex items-center gap-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-200 hover:border-amber-300 hover:text-amber-600 dark:hover:text-amber-400 transition shrink-0">
+                                <span>View All</span>
+                                <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
+                            </a>
+                        </div>
+
+                        {{-- RINCIAN DOMESTIC & EXIM DI DALAM OPERATIONS --}}
+                        <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {{-- Sub-card Domestic --}}
+                            <a href="{{ route('inventory.stock.index', ['group' => 'domestic']) }}"
+                               class="group rounded-xl border border-purple-200/70 dark:border-purple-800/50 bg-white dark:bg-gray-800/90 p-4 hover:border-purple-400 dark:hover:border-purple-600 hover:shadow-sm transition-all">
+                                <div class="flex items-center justify-between">
+                                    <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-purple-50 text-purple-700 ring-1 ring-inset ring-purple-200 dark:bg-purple-500/10 dark:text-purple-400 dark:ring-purple-800">
+                                        {{ $ops->domestic->code }}
+                                    </span>
+                                    <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-gray-400 group-hover:text-purple-500 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"></i>
+                                </div>
+                                <div class="mt-2">
+                                    <div class="text-sm font-bold text-gray-900 dark:text-white group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors">
+                                        {{ $ops->domestic->name }}
                                     </div>
-                                    <div class="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
-                                        Total Stock
+                                    <div class="text-[11px] text-gray-500 dark:text-gray-400">
+                                        {{ $ops->domestic->subtitle }}
                                     </div>
                                 </div>
-                                <div class="text-right">
-                                    <div class="text-sm font-semibold text-gray-700 dark:text-gray-200 leading-none">
-                                        {{ number_format($deptItems) }}
+                                <div class="mt-3 pt-2.5 border-t border-gray-100 dark:border-gray-700/70 flex items-baseline justify-between">
+                                    <div>
+                                        <span class="text-lg font-bold text-gray-900 dark:text-white">
+                                            {{ number_format($ops->domestic->total_stock) }}
+                                        </span>
+                                        <span class="text-[11px] text-gray-500 dark:text-gray-400 ml-1">Stock</span>
                                     </div>
-                                    <div class="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
-                                        {{ $deptItems === 1 ? 'Item' : 'Items' }}
+                                    <div class="flex items-center gap-2 text-[11px]">
+                                        <span class="font-medium text-gray-600 dark:text-gray-300">
+                                            {{ number_format($ops->domestic->total_items) }} {{ $ops->domestic->total_items === 1 ? 'Item' : 'Items' }}
+                                        </span>
+                                        @if($ops->domestic->low_stock_count > 0)
+                                            <span class="inline-flex items-center gap-1 font-medium text-red-600 dark:text-red-400">
+                                                <span class="h-1.5 w-1.5 rounded-full bg-red-500"></span>
+                                                {{ $ops->domestic->low_stock_count }} low
+                                            </span>
+                                        @endif
                                     </div>
+                                </div>
+                            </a>
+
+                            {{-- Sub-card Exim --}}
+                            <a href="{{ route('inventory.stock.index', ['group' => 'exim']) }}"
+                               class="group rounded-xl border border-emerald-200/70 dark:border-emerald-800/50 bg-white dark:bg-gray-800/90 p-4 hover:border-emerald-400 dark:hover:border-emerald-600 hover:shadow-sm transition-all">
+                                <div class="flex items-center justify-between">
+                                    <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-800">
+                                        {{ $ops->exim->code }}
+                                    </span>
+                                    <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-gray-400 group-hover:text-emerald-500 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"></i>
+                                </div>
+                                <div class="mt-2">
+                                    <div class="text-sm font-bold text-gray-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                                        {{ $ops->exim->name }}
+                                    </div>
+                                    <div class="text-[11px] text-gray-500 dark:text-gray-400">
+                                        {{ $ops->exim->subtitle }}
+                                    </div>
+                                </div>
+                                <div class="mt-3 pt-2.5 border-t border-gray-100 dark:border-gray-700/70 flex items-baseline justify-between">
+                                    <div>
+                                        <span class="text-lg font-bold text-gray-900 dark:text-white">
+                                            {{ number_format($ops->exim->total_stock) }}
+                                        </span>
+                                        <span class="text-[11px] text-gray-500 dark:text-gray-400 ml-1">Stock</span>
+                                    </div>
+                                    <div class="flex items-center gap-2 text-[11px]">
+                                        <span class="font-medium text-gray-600 dark:text-gray-300">
+                                            {{ number_format($ops->exim->total_items) }} {{ $ops->exim->total_items === 1 ? 'Item' : 'Items' }}
+                                        </span>
+                                        @if($ops->exim->low_stock_count > 0)
+                                            <span class="inline-flex items-center gap-1 font-medium text-red-600 dark:text-red-400">
+                                                <span class="h-1.5 w-1.5 rounded-full bg-red-500"></span>
+                                                {{ $ops->exim->low_stock_count }} low
+                                            </span>
+                                        @endif
+                                    </div>
+                                </div>
+                            </a>
+                        </div>
+                    </div>
+
+                    <div class="mt-4 pt-3 border-t border-gray-200/70 dark:border-gray-700/70">
+                        <div class="flex items-center justify-between text-[11px] mb-1.5">
+                            <span class="text-gray-500 dark:text-gray-400">{{ $ops->share_pct }}% of total company stock</span>
+                            @if($ops->low_stock_count > 0)
+                                <span class="inline-flex items-center gap-1 font-medium text-red-600 dark:text-red-400">
+                                    <span class="h-1.5 w-1.5 rounded-full bg-red-500"></span>
+                                    {{ $ops->low_stock_count }} low stock
+                                </span>
+                            @else
+                                <span class="text-emerald-600 dark:text-emerald-400 font-medium">Safe</span>
+                            @endif
+                        </div>
+                        <div class="w-full h-1.5 rounded-full bg-gray-200/80 dark:bg-gray-700 overflow-hidden">
+                            <div class="h-full rounded-full bg-amber-500 transition-all duration-300" style="width: {{ min($ops->share_pct, 100) }}%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                {{-- CARD 2: OFFICE --}}
+                <a href="{{ route('inventory.stock.index', ['group' => 'office']) }}"
+                   class="group flex flex-col justify-between rounded-xl border border-gray-200/90 dark:border-gray-700 bg-gray-50/40 dark:bg-gray-900/20 p-5 hover:bg-white dark:hover:bg-gray-700/40 hover:border-blue-300 dark:hover:border-blue-700 hover:shadow-md transition-all duration-200">
+                    <div>
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-800">
+                                    {{ $ofc->code }}
+                                </span>
+                                <h3 class="mt-2.5 text-lg font-bold text-gray-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                                    {{ $ofc->name }}
+                                </h3>
+                                <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                                    {{ $ofc->subtitle }}
+                                </p>
+                            </div>
+                            <i data-lucide="arrow-up-right" class="w-4 h-4 text-gray-400 group-hover:text-blue-500 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform shrink-0"></i>
+                        </div>
+
+                        <div class="mt-6 flex items-baseline justify-between">
+                            <div>
+                                <div class="text-3xl font-bold text-gray-900 dark:text-white leading-none tracking-tight">
+                                    {{ number_format($ofc->total_stock) }}
+                                </div>
+                                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1.5">
+                                    Total Stock
+                                </div>
+                            </div>
+                            <div class="text-right">
+                                <div class="text-lg font-semibold text-gray-700 dark:text-gray-200 leading-none">
+                                    {{ number_format($ofc->total_items) }}
+                                </div>
+                                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1.5">
+                                    {{ $ofc->total_items === 1 ? 'Item' : 'Items' }}
                                 </div>
                             </div>
                         </div>
+                    </div>
 
-                        <div class="mt-4 pt-3 border-t border-gray-200/70 dark:border-gray-700/70">
-                            <div class="flex items-center justify-between text-[11px] mb-1.5">
-                                <span class="text-gray-500 dark:text-gray-400">{{ $sharePct }}% of total</span>
-                                @if($lowCount > 0)
-                                    <span class="inline-flex items-center gap-1 font-medium text-red-600 dark:text-red-400">
-                                        <span class="h-1.5 w-1.5 rounded-full bg-red-500"></span>
-                                        {{ $lowCount }} low
-                                    </span>
-                                @else
-                                    <span class="text-emerald-600 dark:text-emerald-400 font-medium">Safe</span>
-                                @endif
-                            </div>
-                            <div class="w-full h-1.5 rounded-full bg-gray-200/80 dark:bg-gray-700 overflow-hidden">
-                                <div class="h-full rounded-full {{ $style['bar'] }} transition-all duration-300" style="width: {{ min($sharePct, 100) }}%"></div>
-                            </div>
+                    <div class="mt-6 pt-3 border-t border-gray-200/70 dark:border-gray-700/70">
+                        <div class="flex items-center justify-between text-[11px] mb-1.5">
+                            <span class="text-gray-500 dark:text-gray-400">{{ $ofc->share_pct }}% of total company stock</span>
+                            @if($ofc->low_stock_count > 0)
+                                <span class="inline-flex items-center gap-1 font-medium text-red-600 dark:text-red-400">
+                                    <span class="h-1.5 w-1.5 rounded-full bg-red-500"></span>
+                                    {{ $ofc->low_stock_count }} low stock
+                                </span>
+                            @else
+                                <span class="text-emerald-600 dark:text-emerald-400 font-medium">Safe</span>
+                            @endif
                         </div>
-                    </a>
-                @endforeach
+                        <div class="w-full h-1.5 rounded-full bg-gray-200/80 dark:bg-gray-700 overflow-hidden">
+                            <div class="h-full rounded-full bg-blue-500 transition-all duration-300" style="width: {{ min($ofc->share_pct, 100) }}%"></div>
+                        </div>
+                    </div>
+                </a>
+
             </div>
         </section>
     @endif
+
 
     {{-- ============================================================
          PENDING PER MODUL (BREAKDOWN)
