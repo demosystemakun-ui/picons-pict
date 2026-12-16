@@ -890,6 +890,15 @@ class InventoryStockController extends Controller
             ->with('success', 'Incoming stock successfully recorded.');
     }
 
+    public function printDepartmentQr($id)
+{
+    $department = \App\Models\Department::findOrFail($id);
+    $scanUrl    = route('inventory.scan.dept', $department->id);
+
+    return view('inventory.print-department-qr', compact('department', 'scanUrl'));
+}
+
+
     public function useItemForm($id)
     {
         $stock = DepartmentStock::with(['department', 'item'])->findOrFail($id);

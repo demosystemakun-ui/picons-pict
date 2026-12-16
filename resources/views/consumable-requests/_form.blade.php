@@ -30,6 +30,36 @@
             : (!$isAdminRole ? ($authUser->name ?? '') : '')
     );
 
+    // Kategori Unit Lengkap (Umum, ATK, Cairan/Kebersihan, Berat/Panjang, Master DB)
+    $unitCategories = [
+        'Satuan & Kemasan Umum' => [
+            'Pcs', 'Unit', 'Set', 'Pair', 'Pack', 'Pak', 'Box', 'Dus', 'Carton', 'Lusin', 'Gross', 'Lot',
+        ],
+        'Kertas & ATK' => [
+            'Rim', 'Sheet', 'Lembar', 'Book', 'Buku', 'Pad', 'Roll', 'Tube',
+        ],
+        'Cairan & Kebersihan' => [
+            'Bottle', 'Botol', 'Can', 'Kaleng', 'Gallon', 'Galon', 'Jerigen', 'Drum', 'Liter', 'Ml', 'Sachet', 'Pouch',
+        ],
+        'Berat & Ukuran Panjang' => [
+            'Kg', 'Gram', 'Ons', 'Ton', 'Meter', 'Cm', 'Inch', 'Feet', 'Bag', 'Karung', 'Sack',
+        ],
+    ];
+
+    $dbUnits = \App\Models\Unit::orderBy('name')->get();
+    if ($dbUnits->isNotEmpty()) {
+        $existingFlat = collect($unitCategories)->flatten()->map(fn ($v) => strtolower($v))->all();
+        $extraDbUnits = $dbUnits->map(fn ($u) => $u->code ?: $u->name)
+            ->filter(fn ($val) => !empty($val) && !in_array(strtolower($val), $existingFlat, true))
+            ->unique()
+            ->values()
+            ->all();
+
+        if (!empty($extraDbUnits)) {
+            $unitCategories['Lainnya (Master Unit)'] = $extraDbUnits;
+        }
+    }
+
     $initialItems = old('items');
     if (!is_array($initialItems)) {
         $initialItems = $isEdit
@@ -59,7 +89,7 @@
                     'purpose_2'        => $item->purpose_2 ?? '',
                     'purpose_3'        => $item->purpose_3 ?? '',
                     'quantity'         => $item->quantity ?? $item->quantity_requested ?? 1,
-                    'unit'             => $item->unit ?? 'Pcs',
+                    'unit'             => !empty($item->unit) ? $item->unit : 'Pcs',
                     'existing_picture' => $picPath,
                     'picture_url'      => $picUrl,
                 ];
@@ -70,6 +100,7 @@
     $defaultApprovedBy = old('approved_by', $isEdit ? ($consumableRequest->approved_by ?? '') : '');
     $defaultVerifiedBy = old('verified_by', $isEdit ? ($consumableRequest->verified_by ?? '') : '');
 @endphp
+
 
 <script>
     window.__UNIT_OPTIONS = @json($units ?? []);
