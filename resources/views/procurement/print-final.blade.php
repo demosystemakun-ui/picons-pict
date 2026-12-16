@@ -245,7 +245,23 @@
         break-inside: avoid;
         page-break-inside: avoid;
     }
-    .att-slot.is-winner-evidence { border: 1.5px solid #059669; background: #f0fdf4; }
+       .att-slot.is-winner-evidence { border: 1px solid #d1d5db; background: #ffffff; }
+    .att-selected-check {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 16px;
+        height: 16px;
+        margin-right: 4px;
+        border: 1.5px solid #059669;
+        border-radius: 3px;
+        color: #059669;
+        font-size: 12px;
+        font-weight: 900;
+        line-height: 1;
+        vertical-align: middle;
+    }
+
     .att-caption { width: 100%; border-collapse: collapse; margin-bottom: 2mm; font-size: 10.5px; color: #374151; }
     .att-caption td { border: none; padding: 0; vertical-align: middle; }
     .att-img-wrap { text-align: center; height: 111mm; display: flex; align-items: center; justify-content: center; }
@@ -1331,10 +1347,9 @@
                 <tr>
                     <td>
                         <div class="att-doc-title">SCREENSHOT EVIDENCE ATTACHMENT</div>
-                        <div class="att-doc-meta">
+                          <div class="att-doc-meta">
                             <strong>Final PR:</strong> {{ $p['no'] ?? '-' }} &nbsp;|&nbsp;
-                            <strong>Initial PR:</strong> {{ $p['pr_awal_no'] ?? '-' }} &nbsp;|&nbsp;
-                            <strong>Mode:</strong> {{ $isManualPr ? 'Manual (All Attachments)' : 'Selected Vendor' }}
+                            <strong>Initial PR:</strong> {{ $p['pr_awal_no'] ?? '-' }}
                             @if(!$isManualPr && $winner)
                                 &nbsp;|&nbsp; <strong>Selected Vendor:</strong> {{ $winnerLabel }} (Rp {{ $money($winner['total_price'] ?? 0) }})
                             @endif
@@ -1356,7 +1371,8 @@
                 <div class="att-slot {{ $isWinCell ? 'is-winner-evidence' : '' }}">
                     <table class="att-caption">
                         <tr>
-                            <td>
+                             <td>
+                                @if($isWinCell)<span class="att-selected-check">&#10004;</span>@endif
                                 <span class="att-group-chip">{{ $slot['group_badge'] }}</span>
                                 &nbsp;<strong>{{ $slot['label'] }}</strong>
                                 <span style="color:#6b7280;">&nbsp;({{ $slot['pos'] }}/{{ $slot['group_count'] }} Image {{ $slot['group_label'] }})</span>
