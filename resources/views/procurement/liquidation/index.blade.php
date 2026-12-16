@@ -9,6 +9,14 @@
             <h1 class="text-xl font-semibold text-gray-900">Liquidations</h1>
             <p class="text-sm text-gray-500">List of liquidation forms.</p>
         </div>
+
+        <a href="{{ route('liquidations.create') }}"
+           class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+            </svg>
+            <span>Create Liquidation</span>
+        </a>
     </div>
 
     @if(session('success'))
@@ -35,7 +43,7 @@
             @forelse($liquidations as $lq)
                 <tr>
                     <td class="px-4 py-3 font-medium">{{ $lq->number ?: '-' }}</td>
-                    <td class="px-4 py-3">{{ $lq->request_date->format('d M Y') }}</td>
+                    <td class="px-4 py-3">{{ optional($lq->request_date)->format('d M Y') ?? '-' }}</td>
                     <td class="px-4 py-3">{{ $lq->requested_by }}</td>
                     <td class="px-4 py-3">{{ $lq->department }}</td>
                     <td class="px-4 py-3 text-center">
@@ -49,6 +57,7 @@
                     <td class="px-4 py-3">
                         <div class="flex justify-end gap-1.5">
                             <a href="{{ route('liquidations.show', $lq) }}" class="rounded-md border px-2.5 py-1 text-xs hover:bg-gray-50">View</a>
+                            <a href="{{ route('liquidations.print', $lq) }}" target="_blank" class="rounded-md border px-2.5 py-1 text-xs hover:bg-gray-50">Print</a>
                         </div>
                     </td>
                 </tr>
