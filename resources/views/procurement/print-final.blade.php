@@ -6,10 +6,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Print Procurement Request (Final) — {{ $procurement['no'] ?? '' }}</title>
 <style>
+    /* Default: tabel-tabel lebar (price comparison, inventory, daily, summary) = A4 LANDSCAPE */
     @page {
         size: A4 landscape;
         margin: 7mm 9mm;
     }
+
+    /* Form PR 1 & PR 2: A4 PORTRAIT, 1 lembar penuh per form */
+    @page form-portrait {
+        size: A4 portrait;
+        margin: 9mm 10mm;
+    }
+    .form-page { page: form-portrait; }
 
     /* Halaman lampiran screenshot: A4 PORTRAIT supaya gambar lebih besar & tulisan terbaca */
     @page att-portrait {
@@ -26,7 +34,7 @@
 
     body {
         font-family: Calibri, Arial, Helvetica, sans-serif;
-        font-size: 10.5px;
+        font-size: 11px;
         color: #000;
         background: #e5e7eb;
         margin: 0;
@@ -66,7 +74,7 @@
     .btn-close { background: #374151; color: #f3f4f6; }
     .btn-close:hover { background: #4b5563; }
 
-    /* ── Wrapper & halaman (A4 Landscape) ── */
+    /* ── Wrapper & halaman ── */
     .page-wrapper {
         max-width: 297mm;
         margin: 18px auto 32px auto;
@@ -82,6 +90,15 @@
         overflow: hidden;
     }
     .sheet + .sheet { margin-top: 24px; }
+
+    /* Form portrait di layar: lebar A4 portrait */
+    .sheet.form-page {
+        max-width: 210mm;
+        margin-left: auto;
+        margin-right: auto;
+        padding: 9mm 10mm;
+        min-height: 297mm;
+    }
 
     .sheet > .pr1-sheet {
         padding: 0 !important;
@@ -133,6 +150,15 @@
             min-height: 0;
             overflow: visible;
         }
+        /* ruang aman 0.6mm supaya garis tepi kanan/kiri tidak terpotong printer */
+        .sheet.form-page {
+            max-width: none;
+            width: 100%;
+            min-height: 0;
+            margin-left: 0;
+            margin-right: 0;
+            padding: 0.6mm;
+        }
         .sheet + .sheet {
             margin-top: 0;
             break-before: page;
@@ -143,73 +169,104 @@
             break-inside: avoid;
             page-break-inside: avoid;
         }
+        .sheet.form-page { break-inside: avoid; page-break-inside: avoid; }
     }
 
-    /* ═══ HALAMAN 2: PR 2 (FINAL PR — PERSIS FORMAT EXCEL) ═══ */
+    /* ═══ HALAMAN 2: PR 2 (FINAL PR — FORMAT EXCEL, A4 PORTRAIT 1 LEMBAR) ═══ */
+    .fpr { --bw: 1.5px; --bw-out: 2px; font-size: 12.5px; }
     .fpr table { width: 100%; border-collapse: collapse; }
-    .fpr .main-table { table-layout: fixed; border: 1.5px solid #000; }
+    .fpr .main-table { table-layout: fixed; border: var(--bw-out) solid #000; }
     .fpr .main-table td {
-        border: 1px solid #000;
-        padding: 4px 7px;
+        border: var(--bw) solid #000;
+        padding: 1mm 2mm;
         vertical-align: middle;
         word-wrap: break-word;
     }
 
-    .fpr .title-cell { text-align: center; padding: 6px 0 4px 0 !important; }
+    .fpr .title-cell { text-align: center; padding: 1.5mm 0 1mm 0 !important; height: 13mm; }
     .fpr .bold-underline-title {
-        font-size: 19px;
+        font-size: 25px;
         font-weight: bold;
         display: inline-block;
-        border-bottom: 2px solid #000;
-        padding-bottom: 2px;
-        line-height: 1.15;
+        border-bottom: 2.5px solid #000;
+        padding-bottom: 1px;
+        line-height: 1.1;
     }
-    .fpr .no-cell { text-align: center; padding: 4px 0 !important; font-size: 11px; }
+    .fpr .no-cell { text-align: center; padding: 1mm 0 !important; font-size: 13px; height: 8mm; }
 
-    .fpr .label-col { font-weight: bold; font-size: 10px; }
+    .fpr .label-col { font-weight: bold; font-size: 11.5px; height: 8mm; }
     .fpr .center { text-align: center; }
     .fpr .bold { font-weight: bold; }
-    .fpr .hdr { text-align: center; font-weight: bold; font-size: 10.5px; }
-    .fpr .sub { font-weight: bold; font-size: 10.5px; }
-    .fpr .note { color: #c0392b; font-size: 9.2px; line-height: 1.4; }
-    .fpr .chk { font-size: 15px; line-height: 1; }
+    .fpr .hdr { text-align: center; font-weight: bold; font-size: 12px; }
+    .fpr .sub { font-weight: bold; font-size: 12px; height: 7.5mm; }
+    .fpr .note { color: #c0392b; font-size: 10.5px; line-height: 1.45; height: 12mm; }
+    .fpr .chk { font-size: 20px; line-height: 1; font-family: 'DejaVu Sans', 'Segoe UI Symbol', sans-serif; }
 
-    .fpr .cand-total { height: 42px; }
+    .fpr .vlabel { font-size: 11.5px; height: 7mm; }
+    .fpr .vname { font-size: 13px; height: 9mm; }
+    .fpr .cand-total { height: 18mm; font-size: 12.5px; line-height: 1.4; }
 
-    .fpr-decision-wrap { width: 100%; margin-top: 8px; }
+    .fpr-decision-wrap { width: 100%; margin-top: 4mm; }
     .fpr-decision-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    .fpr-decision-grid > tbody > tr > td { border: none; vertical-align: top; padding: 0; }
-    .fpr-decision-left { width: 74%; padding-right: 10px !important; }
-    .fpr-decision-right { width: 26%; }
+    .fpr-decision-grid > tbody > tr > td { border: none; vertical-align: top; padding: 0; height: 1px; }
+    .fpr-decision-left { width: 76%; padding-right: 4mm !important; }
+    .fpr-decision-right { width: 24%; }
 
-    .fpr-box-table { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1.5px solid #000; }
+    .fpr-box-table { width: 100%; border-collapse: collapse; table-layout: fixed; border: var(--bw-out) solid #000; }
     .fpr-box-table th, .fpr-box-table td {
-        border: 1px solid #000;
-        padding: 4px 6px;
+        border: var(--bw) solid #000;
+        padding: 1mm 2mm;
         vertical-align: middle;
         word-wrap: break-word;
-        font-size: 10px;
+        font-size: 12px;
     }
+    .fpr-decision-left > .fpr-box-table,
+    .fpr-decision-right > .fpr-box-table { height: 100%; }
 
-    .fpr-reason-body { height: 82px; text-align: center; vertical-align: middle !important; line-height: 1.35; padding: 6px 10px !important; }
-    .fpr-approved-space { height: 40px; text-align: center; vertical-align: top !important; padding-top: 4px !important; font-size: 9.5px; line-height: 1.25; }
-    .fpr-approved-role { text-align: center; font-size: 9.5px; font-weight: bold; padding: 2px 4px !important; }
-    .fpr-final-wrap { width: 100%; margin-top: 8px; }
+    .fpr-box-table .dec-row { height: 18mm; font-size: 12.5px; line-height: 1.4; }
+    .fpr-reason-body { height: 34mm; text-align: center; vertical-align: middle !important; line-height: 1.4; padding: 2mm 3mm !important; font-size: 12.5px !important; }
+    .fpr-approved-space { height: 20mm; text-align: center; vertical-align: top !important; padding-top: 1.5mm !important; font-size: 11.5px !important; line-height: 1.25; }
+    .fpr-approved-role { text-align: center; font-size: 11.5px !important; font-weight: bold; padding: 1mm 2mm !important; height: 7mm; }
+    .fpr-final-wrap { width: 100%; margin-top: 4mm; }
+    .fpr-final-wrap .dec-row { height: 17mm; }
 
-    .fpr-bottom-sigs { width: 100%; margin-top: 10px; border-collapse: collapse; table-layout: fixed; }
-    .fpr-bottom-sigs td.sig-slot { width: 33.3333%; border: none; vertical-align: top; padding: 0 8px; }
-    .fpr-bottom-sigs td.sig-slot:first-child { padding-left: 0; }
-    .fpr-bottom-sigs td.sig-slot:last-child { padding-right: 0; }
-    .fpr-sig-card { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1.2px solid #000; }
-    .fpr-sig-card td.sig-card-space { height: 46px; text-align: center; vertical-align: top; padding: 5px 4px 2px 4px; font-size: 10px; line-height: 1.25; border-bottom: 1px solid #000; }
-    .fpr-sig-card td.sig-card-role { text-align: center; padding: 3px 4px; font-weight: bold; font-size: 10px; }
+    /* TTD bawah: kotak kecil ukuran tetap, tersebar rata (seperti kotak biru di Excel) */
+    .fpr-bottom-sigs {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-around;
+        width: 100%;
+        margin-top: 6mm;
+    }
+    .fpr-sig-card { width: 40mm; border: var(--bw-out) solid #000; background: transparent; }
+    .fpr-sig-card .sig-card-space {
+        height: 24mm;
+        text-align: center;
+        padding: 1.5mm 1mm 0 1mm;
+        font-size: 11.5px;
+        line-height: 1.25;
+        border-bottom: var(--bw) solid #000;
+    }
+    .fpr-sig-card .sig-card-role { text-align: center; padding: 1.2mm 1mm; font-weight: bold; font-size: 12px; }
+
+    /* Mode ringkas: dipakai kalau vendor > 3 atau TTD atas > 2 supaya tetap muat 1 lembar */
+    .fpr.fpr-compact .cand-total { height: 13mm; }
+    .fpr.fpr-compact .vname { height: 8mm; }
+    .fpr.fpr-compact .note { height: 10mm; }
+    .fpr.fpr-compact .fpr-reason-body { height: 16mm; }
+    .fpr.fpr-compact .fpr-box-table .dec-row { height: 13mm; }
+    .fpr.fpr-compact .fpr-approved-space { height: 14mm; }
+    .fpr.fpr-compact .fpr-sig-card .sig-card-space { height: 18mm; }
+    .fpr.fpr-compact .fpr-bottom-sigs { margin-top: 4mm; }
+    .fpr.fpr-compact .fpr-decision-wrap,
+    .fpr.fpr-compact .fpr-final-wrap { margin-top: 3mm; }
 
     /* ═══ HALAMAN 3: PRICE COMPARISON ═══ */
     .price-comparison-section { color: #000; }
-    .pc-title { text-align: center; font-size: 14px; font-weight: bold; letter-spacing: 0.5px; text-transform: uppercase; margin: 0 0 12px 0; }
-    .pc-table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
-    .pc-table th, .pc-table td { border: 1px solid #000; padding: 5px 7px; vertical-align: middle; }
-    .pc-table thead th { text-align: center; font-weight: bold; font-size: 11px; padding: 6px; background-color: #ffffff; }
+    .pc-title { text-align: center; font-size: 15px; font-weight: bold; letter-spacing: 0.5px; text-transform: uppercase; margin: 0 0 12px 0; }
+    .pc-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+    .pc-table th, .pc-table td { border: 1.5px solid #000; padding: 5px 7px; vertical-align: middle; }
+    .pc-table thead th { text-align: center; font-weight: bold; font-size: 12px; padding: 6px; background-color: #ffffff; }
     .pc-empty-corner { border-left: none !important; border-bottom: none !important; background: transparent !important; }
     .pc-item-col { text-align: left; }
     .pc-qty-col { text-align: center; white-space: nowrap; }
@@ -267,13 +324,13 @@
     .att-img-wrap img { width: 100%; height: 100%; object-fit: contain; }
 
     /* ═══ LAMPIRAN INVENTORY STOCK, DAILY INVENTORY & SUMMARY ═══ */
-    .csum-title { text-align: center; font-size: 13px; font-weight: bold; letter-spacing: 0.4px; text-transform: uppercase; margin: 0 0 8px 0; }
-    .csum-subtitle { text-align: center; font-size: 10.5px; color: #374151; margin: -4px 0 10px 0; font-weight: 600; }
-    .csum-table { width: 100%; border-collapse: collapse; font-size: 9.5px; color: #000; }
-    .csum-table th, .csum-table td { border: 1px solid #000; padding: 4px 5px; vertical-align: middle; }
+    .csum-title { text-align: center; font-size: 14px; font-weight: bold; letter-spacing: 0.4px; text-transform: uppercase; margin: 0 0 8px 0; }
+    .csum-subtitle { text-align: center; font-size: 11.5px; color: #374151; margin: -4px 0 10px 0; font-weight: 600; }
+    .csum-table { width: 100%; border-collapse: collapse; font-size: 10.5px; color: #000; }
+    .csum-table th, .csum-table td { border: 1.5px solid #000; padding: 4px 5px; vertical-align: middle; }
     .csum-table thead th { background: #f3f4f6; font-weight: bold; text-align: center; }
-    .inv-table { width: 100%; border-collapse: collapse; font-size: 10.5px; color: #000; }
-    .inv-table th, .inv-table td { border: 1px solid #000; padding: 5px 7px; vertical-align: middle; }
+    .inv-table { width: 100%; border-collapse: collapse; font-size: 11.5px; color: #000; }
+    .inv-table th, .inv-table td { border: 1.5px solid #000; padding: 5px 7px; vertical-align: middle; }
     .inv-table thead th { background: #f3f4f6; font-weight: bold; text-align: center; }
 
     .daily-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 6.5px; color: #000; margin-bottom: 10px; }
@@ -335,7 +392,7 @@
 <div class="toolbar no-print">
     <div class="toolbar-info">
         <strong>Procurement Request Form (Final)</strong> — {{ $p['no'] ?? '-' }}
-        <span style="margin-left:8px; background:#0284c7; color:#fff; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">A4 LANDSCAPE &bull; LAMPIRAN PORTRAIT</span>
+        <span style="margin-left:8px; background:#0284c7; color:#fff; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">FORM &amp; LAMPIRAN PORTRAIT &bull; TABEL LANDSCAPE</span>
         @if(!empty($isDraft1))
             <span style="margin-left:6px; background:#f59e0b; color:#111827; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">PR 1 DRAFT</span>
         @endif
@@ -665,6 +722,9 @@
 
     $topCount = count($topSignatures);
     $bottomChunks = array_chunk($bottomSignatures, 3);
+
+    // Mode ringkas supaya PR 2 tetap muat 1 lembar kalau vendor > 3 (2 baris kandidat) atau TTD atas > 2
+    $isCompactForm = count($vendorRowsList) > 1 || $topCount > 2 || count($bottomChunks) > 1;
 
     $isSigApproved = function (array $sig) use ($p): bool {
         if (!empty($sig['approved'])) return true;
@@ -1100,9 +1160,9 @@
         ->values();
 @endphp
 
-{{-- ═══ HALAMAN 1: PR 1 ═══ --}}
+{{-- ═══ HALAMAN 1: PR 1 (A4 PORTRAIT, 1 LEMBAR) ═══ --}}
 @if(!empty($pr1) && is_array($pr1))
-    <div class="sheet">
+    <div class="sheet form-page">
         @if(!empty($isDraft1))<div class="watermark">DRAFT</div>@endif
 
         @include('procurement.print', [
@@ -1113,8 +1173,8 @@
     </div>
 @endif
 
-{{-- ═══ HALAMAN 2: PR 2 (FINAL PR) ═══ --}}
-<div class="sheet fpr">
+{{-- ═══ HALAMAN 2: PR 2 (FINAL PR, A4 PORTRAIT, 1 LEMBAR) ═══ --}}
+<div class="sheet fpr form-page {{ $isCompactForm ? 'fpr-compact' : '' }}">
     @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
 
     <table class="main-table">
@@ -1149,14 +1209,14 @@
 
         @foreach($vendorRowsList as $row)
             @php $cells = $row->values()->all(); @endphp
-            <tr>@for($i = 0; $i < 3; $i++)<td colspan="4" class="center">Company name</td>@endfor</tr>
+            <tr>@for($i = 0; $i < 3; $i++)<td colspan="4" class="center vlabel">Company name</td>@endfor</tr>
             <tr>
                 @for($i = 0; $i < 3; $i++)
                     @php $v = $cells[$i] ?? null; @endphp
-                    <td colspan="4" class="center bold">{{ $v ? $vName($v) : '' }}</td>
+                    <td colspan="4" class="center bold vname">{{ $v ? $vName($v) : '' }}</td>
                 @endfor
             </tr>
-            <tr>@for($i = 0; $i < 3; $i++)<td colspan="4" class="center">TOTAL price</td>@endfor</tr>
+            <tr>@for($i = 0; $i < 3; $i++)<td colspan="4" class="center vlabel">TOTAL price</td>@endfor</tr>
             <tr>
                 @for($i = 0; $i < 3; $i++)
                     @php $v = $cells[$i] ?? null; @endphp
@@ -1189,8 +1249,8 @@
                             <th style="width: 45%;" class="center bold">Total Price</th>
                         </tr>
                         <tr>
-                            <td style="height: 54px;" class="center bold">{{ $winner ? $vName($winner) : '-' }}</td>
-                            <td style="height: 54px;" class="center">
+                            <td class="center bold dec-row">{{ $winner ? $vName($winner) : '-' }}</td>
+                            <td class="center dec-row">
                                 @if($winner)
                                     <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
                                     <strong>{{ $taxLabel($winner) }}</strong>
@@ -1230,8 +1290,8 @@
                 <th style="width: 45%;" class="center bold">Total Price</th>
             </tr>
             <tr>
-                <td style="height: 48px;" class="center bold">{{ $winner ? $vName($winner) : '-' }}</td>
-                <td style="height: 48px;" class="center">
+                <td class="center bold dec-row">{{ $winner ? $vName($winner) : '-' }}</td>
+                <td class="center dec-row">
                     @if($winner)
                         <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
                         <strong>{{ $taxLabel($winner) }}</strong>
@@ -1242,23 +1302,17 @@
     </div>
 
     @foreach($bottomChunks as $chunk)
-        <table class="fpr-bottom-sigs">
-            <tr>
-                @foreach($chunk as $sig)
-                    <td class="sig-slot">
-                        <table class="fpr-sig-card">
-                            <tr>
-                                <td class="sig-card-space">
-                                    @if(($sig['name'] ?? '') !== '')<div>{{ $sig['name'] }}</div>@endif
-                                    @if($isSigApproved($sig))<div class="sig-ok">[ APPROVED ]</div>@endif
-                                </td>
-                            </tr>
-                            <tr><td class="sig-card-role">{{ $sig['role'] }}</td></tr>
-                        </table>
-                    </td>
-                @endforeach
-            </tr>
-        </table>
+        <div class="fpr-bottom-sigs">
+            @foreach($chunk as $sig)
+                <div class="fpr-sig-card">
+                    <div class="sig-card-space">
+                        @if(($sig['name'] ?? '') !== '')<div>{{ $sig['name'] }}</div>@endif
+                        @if($isSigApproved($sig))<div class="sig-ok">[ APPROVED ]</div>@endif
+                    </div>
+                    <div class="sig-card-role">{{ $sig['role'] }}</div>
+                </div>
+            @endforeach
+        </div>
     @endforeach
 </div>
 
