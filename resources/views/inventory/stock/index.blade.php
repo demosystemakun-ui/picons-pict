@@ -40,11 +40,11 @@
                 Export
             </button>
 
-            @if(request('department_id'))
-    <a href="{{ route('inventory.department.print-qr', request('department_id')) }}" target="_blank" class="flex items-center gap-2 bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-lg text-sm font-medium shadow-sm transition">
-        <i data-lucide="qr-code" class="w-4 h-4"></i> Cetak QR Lemari
-    </a>
-@endif
+            @if(!empty($qrDepartmentId))
+                <a href="{{ route('inventory.department.print-qr', $qrDepartmentId) }}" target="_blank" class="flex items-center gap-2 bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-lg text-sm font-medium shadow-sm transition">
+                    <i data-lucide="qr-code" class="w-4 h-4"></i> Cetak QR Lemari
+                </a>
+            @endif
 
             @if(auth()->user()->hasRole('Super Admin'))
                 <a href="{{ route('inventory.stock.create') }}"
@@ -61,7 +61,7 @@
     {{-- ═══ FILTER & SEARCH ═══ --}}
     <div class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 shadow-sm">
         <form method="GET" action="{{ route('inventory.stock.index') }}" class="flex flex-wrap items-center gap-3">
-            
+
             <div class="relative w-full sm:w-64">
                 <svg class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/>
@@ -112,13 +112,14 @@
             </div>
 
             @if(auth()->user()->hasRole('Super Admin'))
+                {{-- Filter grup: Exim / International, Domestic, Office (angka = jumlah baris stok di grup itu) --}}
                 <div class="relative w-full sm:w-auto">
-                    <select name="department_id" onchange="this.form.submit()"
+                    <select name="group" onchange="this.form.submit()"
                             class="w-full sm:w-auto appearance-none rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 pl-3 pr-8 py-1.5 text-sm cursor-pointer focus:border-slate-500 focus:ring-slate-500">
                         <option value="">Semua Departemen</option>
-                        @foreach($departments as $dept)
-                            <option value="{{ $dept->id }}" {{ request('department_id') == $dept->id ? 'selected' : '' }}>
-                                {{ $dept->name }}
+                        @foreach($groupOptions as $opt)
+                            <option value="{{ $opt['key'] }}" {{ ($selectedGroup ?? '') === $opt['key'] ? 'selected' : '' }}>
+                                {{ $opt['label'] }} ({{ $opt['count'] }})
                             </option>
                         @endforeach
                     </select>
@@ -128,7 +129,7 @@
                 </div>
             @endif
 
-            @if(request('department_id') || request('period_value') || request('period_type') || request('search') || request('stock_status'))
+            @if(request('group') || request('department_id') || request('period_value') || request('period_type') || request('search') || request('stock_status'))
                 <a href="{{ route('inventory.stock.index') }}" class="inline-flex items-center justify-center rounded-md p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 transition" title="Reset filter">
                     <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />

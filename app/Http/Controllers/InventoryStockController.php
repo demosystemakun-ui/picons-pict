@@ -23,6 +23,19 @@ class InventoryStockController extends Controller
 {
     private const MIN_SCORE = 60;
 
+    /** Kode departemen yang mewakili tiap grup (dipakai dropdown, tombol QR & mapping lama department_id). */
+    private const GROUP_CODES = [
+        'exim'     => ['EXP', 'INT'],
+        'domestic' => ['DOM'],
+        'office'   => ['OFC'],
+    ];
+
+    private const GROUP_LABELS = [
+        'exim'     => 'Exim / International',
+        'domestic' => 'Domestic',
+        'office'   => 'Office',
+    ];
+
     private const FIELD_ALIASES = [
         'department' => [
             'departemen', 'department', 'dept', 'dep', 'unit kerja', 'divisi', 'division',
@@ -55,11 +68,13 @@ class InventoryStockController extends Controller
 
     /**
      * Pengelompokan seluruh divisi aktif ke dalam 3 grup utama:
-     * - exim     : EXP + divisi anak Operations lainnya (HSE, FEM, PFSO, SHP, IT, dll.)
      * - domestic : DOM
-     * - office   : OFC
+     * - office   : OFC (atau divisi bertipe admin / admin-only)
+     * - exim     : SEMUA sisanya di bawah Operations, TERMASUK departemen Operations (OPS) itu sendiri,
+     *              karena stok yang tercatat atas nama "Operations" adalah stok operasional Exim/International
+     *              (EXP/INT, HSE, FEM, PFSO, SHP, IT, dll.).
      */
-      private function resolveDivisionGroups(): array
+    private function resolveDivisionGroups(): array
     {
         $departments = Department::where('is_active', true)->get();
 
@@ -76,10 +91,6 @@ class InventoryStockController extends Controller
         })->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
 
         $eximIds = $departments->filter(function ($d) use ($domesticIds, $officeIds) {
-            $code = strtoupper(trim((string) $d->code));
-            if ($d->type === 'parent' || $code === 'OPS') {
-                return false;
-            }
             return ! in_array((int) $d->id, $domesticIds, true)
                 && ! in_array((int) $d->id, $officeIds, true);
         })->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
@@ -89,6 +100,22 @@ class InventoryStockController extends Controller
             'domestic' => $domesticIds,
             'office'   => $officeIds,
         ];
+    }
+
+    /**
+     * Ubah kode departemen (mis. dari link lama ?department_id=) menjadi key grup.
+     */
+    private function groupKeyFromCode(string $code): ?string
+    {
+        $code = strtoupper(trim($code));
+
+        foreach (self::GROUP_CODES as $key => $codes) {
+            if (in_array($code, $codes, true)) {
+                return $key;
+            }
+        }
+
+        return null;
     }
 
     private function resolveFilterDepartmentIds(Request $request, array $groups, ?array $usableIds = null): ?array
@@ -103,15 +130,11 @@ class InventoryStockController extends Controller
         }
 
         if ($request->filled('department_id')) {
-            $deptId = (int) $request->department_id;
-            $code   = strtoupper(trim((string) (Department::where('id', $deptId)->value('code') ?? '')));
+            $deptId   = (int) $request->department_id;
+            $code     = (string) (Department::where('id', $deptId)->value('code') ?? '');
+            $groupKey = $this->groupKeyFromCode($code);
 
-            $mapped = match ($code) {
-                'EXP'   => $groups['exim'],
-                'DOM'   => $groups['domestic'],
-                'OFC'   => $groups['office'],
-                default => [$deptId],
-            };
+            $mapped = $groupKey !== null ? $groups[$groupKey] : [$deptId];
 
             return $usableIds !== null
                 ? array_values(array_intersect($mapped, $usableIds))
@@ -166,7 +189,7 @@ class InventoryStockController extends Controller
     /* ═══════════════════════════════════════════════════════════════
        INDEX
     ═══════════════════════════════════════════════════════════════ */
-   public function index(Request $request)
+    public function index(Request $request)
     {
         $isPrivileged = $this->isPrivileged();
         $usableIds    = $this->usableDepartmentIds();
@@ -203,12 +226,12 @@ class InventoryStockController extends Controller
 
             $departments = Department::where('is_active', true)
                 ->whereIn('id', $usableIds)
-                ->whereIn('code', ['EXP', 'DOM', 'OFC'])
+                ->whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])
                 ->orderBy('name')
                 ->get();
         } else {
             $departments = Department::where('is_active', true)
-                ->whereIn('code', ['EXP', 'DOM', 'OFC'])
+                ->whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])
                 ->orderBy('name')
                 ->get();
         }
@@ -216,6 +239,45 @@ class InventoryStockController extends Controller
         if ($filteredIds !== null) {
             $query->whereIn('department_id', $filteredIds);
             $statsBase->whereIn('department_id', $filteredIds);
+        }
+
+        /* ── Pilihan filter grup (Exim / Domestic / Office) + jumlah baris stok masing-masing ── */
+        $groupOptions = [];
+        foreach (self::GROUP_LABELS as $key => $label) {
+            $ids = $groups[$key] ?? [];
+            if (! $isPrivileged) {
+                $ids = array_values(array_intersect($ids, $usableIds ?? []));
+            }
+
+            $groupOptions[] = [
+                'key'   => $key,
+                'label' => $label,
+                'count' => empty($ids) ? 0 : DepartmentStock::whereIn('department_id', $ids)->count(),
+            ];
+        }
+
+        $selectedGroup = strtolower(trim((string) $request->input('group', '')));
+        if (! isset($groups[$selectedGroup])) {
+            $selectedGroup = '';
+        }
+        if ($selectedGroup === '' && $request->filled('department_id')) {
+            $selectedGroup = (string) ($this->groupKeyFromCode(
+                (string) (Department::where('id', (int) $request->department_id)->value('code') ?? '')
+            ) ?? '');
+        }
+
+        /* ── Departemen untuk tombol "Cetak QR Lemari" ── */
+        $qrDepartmentId = null;
+        if ($selectedGroup !== '') {
+            $codes = self::GROUP_CODES[$selectedGroup] ?? [];
+            if (! empty($codes)) {
+                $qrDepartmentId = Department::whereRaw(
+                    'UPPER(TRIM(code)) IN (' . implode(',', array_fill(0, count($codes), '?')) . ')',
+                    $codes
+                )->value('id');
+            }
+        } elseif ($request->filled('department_id')) {
+            $qrDepartmentId = (int) $request->department_id;
         }
 
         if ($request->filled('search')) {
@@ -299,7 +361,7 @@ class InventoryStockController extends Controller
 
         return view('inventory.stock.index', compact(
             'stocks', 'departments', 'categories', 'units',
-            'isPrivileged', 'stats'
+            'isPrivileged', 'stats', 'groupOptions', 'selectedGroup', 'qrDepartmentId'
         ));
     }
 
@@ -852,17 +914,16 @@ class InventoryStockController extends Controller
     /* ═══════════════════════════════════════════════════════════════
        CREATE, STORE, USE
     ═══════════════════════════════════════════════════════════════ */
-       public function create()
+    public function create()
     {
         $manageableIds = $this->ownGroupDepartmentIds();
 
         $departments = $manageableIds === null
-            ? Department::whereIn('code', ['EXP', 'DOM', 'OFC'])->orderBy('name')->get()
-            : Department::whereIn('id', $manageableIds)->whereIn('code', ['EXP', 'DOM', 'OFC'])->orderBy('name')->get();
+            ? Department::whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])->orderBy('name')->get()
+            : Department::whereIn('id', $manageableIds)->whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])->orderBy('name')->get();
 
         return view('inventory.stock.create', compact('departments'));
     }
-
 
     public function store(Request $request)
     {
@@ -903,13 +964,12 @@ class InventoryStockController extends Controller
     }
 
     public function printDepartmentQr($id)
-{
-    $department = \App\Models\Department::findOrFail($id);
-    $scanUrl    = route('inventory.scan.dept', $department->id);
+    {
+        $department = \App\Models\Department::findOrFail($id);
+        $scanUrl    = route('inventory.scan.dept', $department->id);
 
-    return view('inventory.print-department-qr', compact('department', 'scanUrl'));
-}
-
+        return view('inventory.print-department-qr', compact('department', 'scanUrl'));
+    }
 
     public function useItemForm($id)
     {
