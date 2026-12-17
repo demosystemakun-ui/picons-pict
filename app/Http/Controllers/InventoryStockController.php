@@ -348,8 +348,18 @@ class InventoryStockController extends Controller
             'available' => (clone $statsBase)->where('stock', '>', 5)->count(),
         ];
 
+        
         $categories = Category::all();
         $units      = Unit::all();
+
+
+        $allocationDepartments = Department::where('is_active', true)
+    ->where(function ($q) {
+        $q->whereIn(DB::raw('UPPER(TRIM(code))'), ['OFC', 'EXP', 'DOM'])
+          ->orWhereIn(DB::raw('UPPER(TRIM(report_group))'), ['OFFICE', 'EXIM', 'DOMESTIC']);
+    })
+    ->orderBy('name')
+    ->get();
 
         return view('inventory.stock.index', compact(
             'stocks', 'departments', 'categories', 'units',
@@ -444,6 +454,62 @@ class InventoryStockController extends Controller
             'perUser', 'periodType', 'periodValue'
         ));
     }
+
+    public function updateAllocation(Request $request, $id)
+{
+    if (!$this->isPrivileged()) {
+        abort(403, 'Hanya Admin dan Super Admin yang dapat mengubah alokasi stok.');
+    }
+
+    $request->validate([
+        'department_id' => 'required|exists:departments,id',
+        'stock'         => 'required|integer|min:0',
+    ]);
+
+    $sourceStock = DepartmentStock::findOrFail($id);
+    $targetDept  = Department::findOrFail((int) $request->department_id);
+
+    // Validasi ketat: hanya boleh Office (OFC), Exim (EXP), atau Domestic (DOM)
+    $code  = strtoupper(trim((string) $targetDept->code));
+    $group = strtoupper(trim((string) $targetDept->report_group));
+    $isValid = in_array($code, ['OFC', 'EXP', 'DOM'], true)
+        || in_array($group, ['OFFICE', 'EXIM', 'DOMESTIC'], true);
+
+    if (!$isValid) {
+        return back()->with('error', 'Tujuan alokasi hanya boleh ke Office, Exim / International, atau Domestic.');
+    }
+
+    DB::transaction(function () use ($sourceStock, $targetDept, $request) {
+        $newStockQty = (int) $request->stock;
+
+        // Jika departemen tidak berubah, cukup update jumlah stok
+        if ((int) $sourceStock->department_id === (int) $targetDept->id) {
+            $sourceStock->update(['stock' => $newStockQty]);
+            return;
+        }
+
+        // Cek apakah barang yang sama sudah ada di departemen tujuan
+        $existingTarget = DepartmentStock::where('department_id', $targetDept->id)
+            ->where('item_id', $sourceStock->item_id)
+            ->first();
+
+        if ($existingTarget) {
+            // Gabungkan stok ke record tujuan, lalu hapus record lama
+            $existingTarget->stock += $newStockQty;
+            $existingTarget->save();
+            $sourceStock->delete();
+        } else {
+            // Pindahkan langsung ke departemen tujuan
+            $sourceStock->update([
+                'department_id' => $targetDept->id,
+                'stock'         => $newStockQty,
+            ]);
+        }
+    });
+
+    return back()->with('success', "Alokasi barang berhasil diperbarui ke {$targetDept->name}.");
+}
+
 
     /* ═══════════════════════════════════════════════════════════════
        IMPORT STEP 1 & 2

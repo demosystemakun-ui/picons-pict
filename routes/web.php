@@ -86,6 +86,10 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/inventory/stock/{id}/use', [InventoryStockController::class, 'processUseItem'])->name('inventory.stock.process-use');
 
         Route::get('/inventory/department/{id}/print-qr', [InventoryStockController::class, 'printDepartmentQr'])->name('inventory.department.print-qr');
+        Route::patch('/inventory/stock/{id}/allocation', [InventoryStockController::class, 'updateAllocation'])
+    ->name('inventory.stock.update-allocation')
+    ->middleware('role:Super Admin|Admin');
+
     });
 
     Route::middleware(['role:Super Admin'])->group(function () {
