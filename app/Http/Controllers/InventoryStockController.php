@@ -59,7 +59,7 @@ class InventoryStockController extends Controller
      * - domestic : DOM
      * - office   : OFC
      */
-    private function resolveDivisionGroups(): array
+      private function resolveDivisionGroups(): array
     {
         $departments = Department::where('is_active', true)->get();
 
@@ -89,6 +89,36 @@ class InventoryStockController extends Controller
             'domestic' => $domesticIds,
             'office'   => $officeIds,
         ];
+    }
+
+    private function resolveFilterDepartmentIds(Request $request, array $groups, ?array $usableIds = null): ?array
+    {
+        if ($request->filled('group')) {
+            $groupKey = strtolower(trim((string) $request->group));
+            if (isset($groups[$groupKey])) {
+                return $usableIds !== null
+                    ? array_values(array_intersect($groups[$groupKey], $usableIds))
+                    : $groups[$groupKey];
+            }
+        }
+
+        if ($request->filled('department_id')) {
+            $deptId = (int) $request->department_id;
+            $code   = strtoupper(trim((string) (Department::where('id', $deptId)->value('code') ?? '')));
+
+            $mapped = match ($code) {
+                'EXP'   => $groups['exim'],
+                'DOM'   => $groups['domestic'],
+                'OFC'   => $groups['office'],
+                default => [$deptId],
+            };
+
+            return $usableIds !== null
+                ? array_values(array_intersect($mapped, $usableIds))
+                : $mapped;
+        }
+
+        return null;
     }
 
     /**
@@ -136,10 +166,11 @@ class InventoryStockController extends Controller
     /* ═══════════════════════════════════════════════════════════════
        INDEX
     ═══════════════════════════════════════════════════════════════ */
-    public function index(Request $request)
+   public function index(Request $request)
     {
         $isPrivileged = $this->isPrivileged();
         $usableIds    = $this->usableDepartmentIds();
+        $groups       = $this->resolveDivisionGroups();
 
         $periodType = $request->get('period_type', 'daily');
         if (!in_array($periodType, ['daily', 'monthly', 'yearly'], true)) {
@@ -161,33 +192,30 @@ class InventoryStockController extends Controller
                     : (preg_match('/^\d{4}-\d{2}$/', $rawValue) ? $rawValue . '-01' : now()->format('Y-m-d'));
         }
 
-        $query = DepartmentStock::with(['department', 'item']);
+        $query     = DepartmentStock::with(['department', 'item']);
+        $statsBase = DepartmentStock::query();
+
+        $filteredIds = $this->resolveFilterDepartmentIds($request, $groups, $isPrivileged ? null : $usableIds);
 
         if (! $isPrivileged) {
-            // User/Admin divisi bisa melihat stok divisinya sendiri + stok Office
             $query->whereIn('department_id', $usableIds);
+            $statsBase->whereIn('department_id', $usableIds);
 
-            if ($request->filled('department_id') && in_array((int) $request->department_id, $usableIds, true)) {
-                $query->where('department_id', (int) $request->department_id);
-            }
-
-            $departments = Department::whereIn('id', $usableIds)
+            $departments = Department::where('is_active', true)
+                ->whereIn('id', $usableIds)
+                ->whereIn('code', ['EXP', 'DOM', 'OFC'])
                 ->orderBy('name')
                 ->get();
         } else {
-            if ($request->filled('group')) {
-                $groups   = $this->resolveDivisionGroups();
-                $groupKey = strtolower(trim((string) $request->group));
-                if (isset($groups[$groupKey])) {
-                    $query->whereIn('department_id', $groups[$groupKey]);
-                }
-            } elseif ($request->filled('department_id')) {
-                $query->where('department_id', (int) $request->department_id);
-            }
-
-            $departments = Department::where('type', '!=', 'parent')
+            $departments = Department::where('is_active', true)
+                ->whereIn('code', ['EXP', 'DOM', 'OFC'])
                 ->orderBy('name')
                 ->get();
+        }
+
+        if ($filteredIds !== null) {
+            $query->whereIn('department_id', $filteredIds);
+            $statsBase->whereIn('department_id', $filteredIds);
         }
 
         if ($request->filled('search')) {
@@ -257,22 +285,6 @@ class InventoryStockController extends Controller
         }
 
         $stocks = $query->paginate(15)->appends($request->all());
-
-        $statsBase = DepartmentStock::query();
-        if (! $isPrivileged) {
-            $statsBase->whereIn('department_id', $usableIds);
-            if ($request->filled('department_id') && in_array((int) $request->department_id, $usableIds, true)) {
-                $statsBase->where('department_id', (int) $request->department_id);
-            }
-        } elseif ($request->filled('group')) {
-            $groups   = $this->resolveDivisionGroups();
-            $groupKey = strtolower(trim((string) $request->group));
-            if (isset($groups[$groupKey])) {
-                $statsBase->whereIn('department_id', $groups[$groupKey]);
-            }
-        } elseif ($request->filled('department_id')) {
-            $statsBase->where('department_id', (int) $request->department_id);
-        }
 
         $stats = [
             'all'       => (clone $statsBase)->count(),
