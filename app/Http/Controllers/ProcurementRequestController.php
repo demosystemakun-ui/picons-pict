@@ -127,32 +127,40 @@ class ProcurementRequestController extends Controller
      * Build data daily recap untuk tipe tertentu.
      * ⚠️ Sesuaikan query dengan tabel daily inventory Anda.
      */
-    private function buildDailyRecap(ProcurementRequest $procurementRequest, string $type): array
-    {
-        $type = in_array($type, array_keys($this->dailyTypeMap()), true) ? $type : 'office';
-        $label = $this->dailyTypeMap()[$type] ?? 'Office';
+private function buildDailyRecap(ProcurementRequest $procurementRequest, string $type): array
+{
+    $type  = in_array($type, array_keys($this->dailyTypeMap()), true) ? $type : 'office';
+    $label = $this->dailyTypeMap()[$type] ?? 'Office';
 
-        // ⚠️ GANTI dengan model/query daily Anda. Contoh:
-        // $rows = \App\Models\DailyInventory::where('type', $type)
-        //     ->whereDate('date', now()->toDateString())
-        //     ->orderBy('item_name')
-        //     ->get()
-        //     ->map(fn ($r) => [
-        //         'name'  => $r->item_name,
-        //         'qty'   => $r->qty,
-        //         'unit'  => $r->unit,
-        //         'stock' => $r->stock,
-        //     ])->all();
+    // 1. Cari ID departemen sesuai tipe yang dipilih admin (exim / domestic / office)
+    $deptIds = \App\Models\Department::where(function ($q) use ($type) {
+        $q->whereRaw('LOWER(report_group) = ?', [$type])
+          ->orWhereRaw('LOWER(name) = ?', [$type]);
+    })->pluck('id');
 
-        $rows = [];
+    // 2. Ambil data stok & barang dari department_stocks
+    $rows = \App\Models\DepartmentStock::with(['item.unit'])
+        ->whereIn('department_id', $deptIds)
+        ->get()
+        ->filter(fn ($ds) => $ds->item !== null)
+        ->sortBy(fn ($ds) => strtolower($ds->item->item_name))
+        ->values()
+        ->map(fn ($ds) => [
+            'name'  => $ds->item->item_name,
+            'qty'   => 0, // bisa diganti sum stock_usages hari ini jika ada
+            'unit'  => $ds->item->unit->name ?? ($ds->item->unit->code ?? 'Pcs'),
+            'stock' => (int) $ds->stock,
+        ])
+        ->all();
 
-        return [
-            'type'  => $type,
-            'label' => $label,
-            'date'  => now()->format('d F Y'),
-            'items' => $rows,
-        ];
-    }
+    return [
+        'type'  => $type,
+        'label' => $label,
+        'date'  => now()->format('d F Y'),
+        'items' => $rows,
+    ];
+}
+
 
     /**
      * Endpoint AJAX untuk preview daily recap saat admin ganti dropdown di form Final PR.
