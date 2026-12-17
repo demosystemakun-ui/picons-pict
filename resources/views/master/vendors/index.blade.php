@@ -198,8 +198,8 @@
                                 <label class="block text-xs font-medium text-gray-600 mb-1">Keterangan Pajak</label>
                                 <select :name="`vendors[${idx}][tax_note]`" x-model="v.tax_note"
                                         class="w-full rounded-lg border-gray-300 text-sm focus:border-teal-500 focus:ring-teal-500">
-                                    <option value="Include Tax">Include Tax</option>
-                                    <option value="Exclude Tax">Exclude Tax</option>
+                                    <option value="Include Delivery & Admin Fee">Include Delivery & Admin Fee</option>
+                                    <option value="Exclude Tax">Include Delivery & PPN</option>
                                 </select>
                             </div>
                         </div>
