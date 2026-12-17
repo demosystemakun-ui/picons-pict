@@ -918,6 +918,11 @@
         return 'Bukti';
     };
 
+    $manualOrder = $allAttachments
+        ->map(fn ($a) => (int) (is_array($a) ? ($a['sort_order'] ?? 0) : ($a->sort_order ?? 0)))
+        ->unique()
+        ->count() > 1;
+
     $evidenceSlots      = [];
     $groupedAttachments = $sorted->groupBy(fn ($a) => $detectAttachmentVendorGroup($a));
 
@@ -929,7 +934,9 @@
         $invoices = $grpItems->filter(fn ($a) => in_array($getAttType($a), ['invoice', 'checkout', 'nota', 'receipt'], true))->values();
         $untyped  = $grpItems->filter(fn ($a) => !in_array($getAttType($a), ['product', 'invoice', 'checkout', 'nota', 'receipt'], true))->values();
 
-        if ($products->isNotEmpty() && $invoices->isNotEmpty()) {
+        // Kalau urutan sudah diatur lewat drag & drop (sort_order tidak seragam), ikuti urutan itu.
+        // Pairing Produk/Nota otomatis hanya untuk default yang belum pernah diatur.
+        if (!$manualOrder && $products->isNotEmpty() && $invoices->isNotEmpty()) {
             $ordered = collect();
             $maxPair = max($products->count(), $invoices->count());
             for ($i = 0; $i < $maxPair; $i++) {

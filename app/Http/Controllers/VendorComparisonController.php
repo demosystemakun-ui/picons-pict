@@ -166,6 +166,26 @@ class VendorComparisonController extends Controller
         return view('procurement.comparison.global-index', compact('procurements'));
     }
 
+    public function reorderEvidence(Request $request, ProcurementRequest $procurement)
+{
+    // pakai pengecekan izin yang sama seperti action printEvidence
+    $data = $request->validate([
+        'order'   => ['required', 'array', 'min:1'],
+        'order.*' => ['integer'],
+    ]);
+
+    $validIds = $procurement->attachments()->pluck('id')->all();
+    $ids = array_values(array_intersect($data['order'], $validIds));
+
+    DB::transaction(function () use ($procurement, $ids) {
+        foreach ($ids as $i => $id) {
+            $procurement->attachments()->where('id', $id)->update(['sort_order' => $i + 1]);
+        }
+    });
+
+    return response()->json(['ok' => true]);
+}
+
     public function createFinalPr(ProcurementRequest $procurement)
     {
         $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');

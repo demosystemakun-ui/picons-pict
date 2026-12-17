@@ -2,6 +2,7 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Price Evidence Images - {{ $procurement->no }}</title>
     <style>
         *, *::before, *::after { box-sizing: border-box; }
@@ -54,6 +55,25 @@
             cursor: pointer;
         }
         .btn-print:hover { background: #0f766e; }
+
+        .reorder-hint {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 12px;
+            padding: 7px 10px;
+            border: 1px dashed #93c5fd;
+            background: #eff6ff;
+            border-radius: 6px;
+            font-size: 11.5px;
+            color: #1e3a8a;
+        }
+        .save-status { font-weight: 700; white-space: nowrap; }
+        .save-status.saving { color: #b45309; }
+        .save-status.saved  { color: #047857; }
+        .save-status.error  { color: #b91c1c; }
+
         .doc-header {
             display: flex;
             justify-content: space-between;
@@ -74,20 +94,14 @@
             color: #374151;
             line-height: 1.35;
         }
-        .pair-rows {
-            display: flex;
-            flex-direction: column;
-            gap: 16px;
-        }
-        .pair-row {
+
+        /* Grid datar 2 kolom: urutan baca kiri→kanan, atas→bawah = urutan print */
+        .evidence-grid {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 20px;
+            gap: 16px 20px;
             align-items: stretch;
-            page-break-inside: avoid;
-            break-inside: avoid;
         }
-        .pair-row.is-hidden-row { display: none; }
         .evidence-box {
             border: 1px solid #e5e7eb;
             border-radius: 6px;
@@ -96,12 +110,17 @@
             display: flex;
             flex-direction: column;
             justify-content: space-between;
+            page-break-inside: avoid;
+            break-inside: avoid;
         }
         .evidence-box.is-winner-evidence {
             border: 1.5px solid #059669;
             background: #f0fdf4;
         }
         .evidence-box.is-hidden-by-filter { display: none; }
+        .evidence-box.drag-ghost { opacity: .35; outline: 2px dashed #2563eb; }
+        .evidence-box.sortable-chosen { box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+
         .evidence-caption {
             font-size: 10px;
             font-weight: 600;
@@ -111,12 +130,29 @@
             justify-content: space-between;
             align-items: center;
             gap: 8px;
+            cursor: grab;
+            user-select: none;
         }
+        .evidence-caption:active { cursor: grabbing; }
         .caption-left {
             display: inline-flex;
             align-items: center;
             gap: 6px;
             flex-wrap: wrap;
+        }
+        .grip { font-size: 14px; line-height: 1; color: #6b7280; letter-spacing: -2px; }
+        .pos-chip {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 22px;
+            height: 18px;
+            padding: 0 6px;
+            border-radius: 9999px;
+            background: #1f2937;
+            color: #fff;
+            font-size: 10px;
+            font-weight: 700;
         }
         .winner-badge {
             display: inline-flex;
@@ -154,6 +190,7 @@
             width: auto;
             height: auto;
             object-fit: contain;
+            pointer-events: none; /* supaya drag tidak menarik gambar */
         }
         .empty-state {
             padding: 24px;
@@ -165,14 +202,13 @@
         }
         @media print {
             @page { size: A4 portrait; margin: 8mm 10mm; }
-            .toolbar { display: none !important; }
+            .toolbar, .reorder-hint, .grip, .pos-chip { display: none !important; }
             body { margin: 0; }
             .doc-header { margin-bottom: 10px; padding-bottom: 5px; }
-            .pair-rows { gap: 12px; }
-            .pair-row { gap: 14px; }
-            .pair-row.is-hidden-row { display: none !important; }
+            .evidence-grid { gap: 12px 14px; }
             .evidence-box { padding: 6px; }
             .evidence-box.is-hidden-by-filter { display: none !important; }
+            .evidence-caption { cursor: default; }
             .evidence-box.is-winner-evidence,
             .winner-badge {
                 -webkit-print-color-adjust: exact;
@@ -268,52 +304,38 @@
             return trim(str_replace([' [SAW:OK]', ' [SAW:NO]', '[SAW:OK]', '[SAW:NO]'], '', $rawName));
         };
 
+        /* ── URUTAN: sort_order (hasil drag & drop) lalu id ── */
         $sorted = $allAttachments->sortBy(function ($a) {
-            return [$a->created_at?->getTimestamp() ?? 0, $a->sort_order ?? 0, $a->id ?? 0];
+            return sprintf('%08d-%010d', (int) ($a->sort_order ?? 0), (int) ($a->id ?? 0));
         })->values();
+
+        // Urutan dianggap "sudah diatur" kalau sort_order tidak seragam (hasil drag & drop / upload berurutan)
+        $manualOrder = $sorted->map(fn ($a) => (int) ($a->sort_order ?? 0))->unique()->count() > 1;
 
         $products = $sorted->filter(fn ($a) => ($a->attachment_type ?? null) === 'product')->values();
         $invoices = $sorted->filter(fn ($a) => ($a->attachment_type ?? null) === 'invoice')->values();
         $untyped  = $sorted->filter(fn ($a) => !in_array($a->attachment_type ?? null, ['product', 'invoice'], true))->values();
 
-        $rows = collect();
-
-        if ($products->isNotEmpty() && $invoices->isNotEmpty()) {
+        if (!$manualOrder && $products->isNotEmpty() && $invoices->isNotEmpty()) {
+            // Default (belum pernah diatur): Product kiri, Invoice kanan
+            $ordered = collect();
             $maxPair = max($products->count(), $invoices->count());
             for ($i = 0; $i < $maxPair; $i++) {
-                $rows->push([
-                    'left'  => $products->get($i) ? ['item' => $products->get($i), 'label' => 'Product #' . ($i + 1)] : null,
-                    'right' => $invoices->get($i) ? ['item' => $invoices->get($i), 'label' => 'Invoice #' . ($i + 1)] : null,
-                ]);
+                if ($products->get($i)) $ordered->push($products->get($i));
+                if ($invoices->get($i)) $ordered->push($invoices->get($i));
             }
+            foreach ($untyped as $u) $ordered->push($u);
         } else {
-            for ($i = 0; $i < $sorted->count(); $i += 2) {
-                $leftItem  = $sorted->get($i);
-                $rightItem = $sorted->get($i + 1);
-
-                $rows->push([
-                    'left'  => $leftItem ? [
-                        'item'  => $leftItem,
-                        'label' => (($leftItem->attachment_type ?? '') === 'product' ? 'Product' : (($leftItem->attachment_type ?? '') === 'invoice' ? 'Invoice' : 'Evidence')) . ' #' . ($i + 1),
-                    ] : null,
-                    'right' => $rightItem ? [
-                        'item'  => $rightItem,
-                        'label' => (($rightItem->attachment_type ?? '') === 'product' ? 'Product' : (($rightItem->attachment_type ?? '') === 'invoice' ? 'Invoice' : 'Evidence')) . ' #' . ($i + 2),
-                    ] : null,
-                ]);
-            }
+            $ordered = $sorted;
         }
 
-        if ($products->isNotEmpty() && $invoices->isNotEmpty() && $untyped->isNotEmpty()) {
-            for ($i = 0; $i < $untyped->count(); $i += 2) {
-                $leftItem  = $untyped->get($i);
-                $rightItem = $untyped->get($i + 1);
-                $rows->push([
-                    'left'  => $leftItem ? ['item' => $leftItem, 'label' => 'Evidence #' . ($i + 1)] : null,
-                    'right' => $rightItem ? ['item' => $rightItem, 'label' => 'Evidence #' . ($i + 2)] : null,
-                ]);
-            }
-        }
+        $typeCounters = [];
+        $cards = $ordered->values()->map(function ($att) use (&$typeCounters) {
+            $type  = (string) ($att->attachment_type ?? '');
+            $base  = $type === 'product' ? 'Product' : ($type === 'invoice' ? 'Invoice' : 'Evidence');
+            $typeCounters[$base] = ($typeCounters[$base] ?? 0) + 1;
+            return ['item' => $att, 'label' => $base . ' #' . $typeCounters[$base]];
+        });
 
         $initialVisibleCount = $hasStrictWinnerMatches ? $winnerAttachments->count() : $allAttachments->count();
     @endphp
@@ -345,6 +367,13 @@
         </div>
     </div>
 
+    @if($cards->isNotEmpty())
+        <div class="reorder-hint">
+            <span>&#8645; Tarik kotak lewat bagian judulnya untuk mengubah urutan. Urutan tersimpan otomatis dan dipakai saat print (di halaman ini maupun di Final PR).</span>
+            <span id="saveStatus" class="save-status"></span>
+        </div>
+    @endif
+
     <div class="doc-header">
         <div>
             <h1 class="doc-title">VENDOR PRICE SCREENSHOT EVIDENCE</h1>
@@ -367,37 +396,32 @@
         </div>
     </div>
 
-    @if($rows->isNotEmpty())
-        <div class="pair-rows">
-            @foreach($rows as $row)
+    @if($cards->isNotEmpty())
+        <div class="evidence-grid" id="evidenceGrid">
+            @foreach($cards as $card)
                 @php
-                    $leftIsWinner  = ($row['left'] ?? null) ? $matchesWinner($row['left']['item']) : false;
-                    $rightIsWinner = ($row['right'] ?? null) ? $matchesWinner($row['right']['item']) : false;
+                    $isWin = $matchesWinner($card['item']);
+                    $attVendorLabel = data_get($card['item'], 'vendor.vendor_name') ?: data_get($card['item'], 'vendor.marketplace');
                 @endphp
-                <div class="pair-row" data-pair-row>
-                    @foreach(['left' => $leftIsWinner, 'right' => $rightIsWinner] as $side => $isWin)
-                        @php $cell = $row[$side] ?? null; @endphp
-                        @if($cell)
-                            @php $attVendorLabel = data_get($cell['item'], 'vendor.vendor_name') ?: data_get($cell['item'], 'vendor.marketplace'); @endphp
-                            <div class="evidence-box {{ $isWin ? 'is-winner-evidence' : '' }}"
-                                 data-is-winner="{{ $isWin ? '1' : '0' }}">
-                                <div class="evidence-caption">
-                                    <span class="caption-left">
-                                        <span>{{ $cell['label'] }}</span>
-                                        @if($isWin && $winner)
-                                            <span class="winner-badge">&#10003; {{ $winner->vendor_name }}</span>
-                                        @elseif($attVendorLabel)
-                                            <span class="other-badge">{{ $attVendorLabel }}</span>
-                                        @endif
-                                    </span>
-                                    <span>{{ \Illuminate\Support\Str::limit($cleanAttachmentName($cell['item']), 32) }}</span>
-                                </div>
-                                <div class="shot-cell">
-                                    <img src="{{ $resolveEvidenceUrl($cell['item']) }}" alt="{{ $cell['label'] }}">
-                                </div>
-                            </div>
-                        @endif
-                    @endforeach
+                <div class="evidence-box {{ $isWin ? 'is-winner-evidence' : '' }}"
+                     data-id="{{ $card['item']->id }}"
+                     data-is-winner="{{ $isWin ? '1' : '0' }}">
+                    <div class="evidence-caption">
+                        <span class="caption-left">
+                            <span class="grip" title="Tarik untuk pindah urutan">&#8942;&#8942;</span>
+                            <span class="pos-chip">-</span>
+                            <span>{{ $card['label'] }}</span>
+                            @if($isWin && $winner)
+                                <span class="winner-badge">&#10003; {{ $winner->vendor_name }}</span>
+                            @elseif($attVendorLabel)
+                                <span class="other-badge">{{ $attVendorLabel }}</span>
+                            @endif
+                        </span>
+                        <span>{{ \Illuminate\Support\Str::limit($cleanAttachmentName($card['item']), 32) }}</span>
+                    </div>
+                    <div class="shot-cell">
+                        <img src="{{ $resolveEvidenceUrl($card['item']) }}" alt="{{ $card['label'] }}">
+                    </div>
                 </div>
             @endforeach
         </div>
@@ -407,28 +431,41 @@
         </div>
     @endif
 
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
     <script>
         (function () {
             let winnerOnlyMode = {{ $hasStrictWinnerMatches ? 'true' : 'false' }};
+            const grid       = document.getElementById('evidenceGrid');
+            const statusEl   = document.getElementById('saveStatus');
+            const reorderUrl = @json(url('/procurement/' . $procurement->id . '/comparisons/evidence-order'));
+            const csrf       = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+            let saveTimer    = null;
+
+            function setStatus(text, cls) {
+                if (!statusEl) return;
+                statusEl.textContent = text;
+                statusEl.className = 'save-status ' + (cls || '');
+            }
+
+            function renumber() {
+                if (!grid) return;
+                let n = 0;
+                grid.querySelectorAll('.evidence-box').forEach((box) => {
+                    if (box.classList.contains('is-hidden-by-filter')) return;
+                    n++;
+                    const chip = box.querySelector('.pos-chip');
+                    if (chip) chip.textContent = String(n);
+                });
+            }
 
             function applyFilter() {
                 let visibleCount = 0;
 
-                document.querySelectorAll('[data-pair-row]').forEach((row) => {
-                    const boxes = Array.from(row.querySelectorAll('.evidence-box'));
-                    let rowVisibleBoxes = 0;
-
-                    boxes.forEach((box) => {
-                        const isWinner = box.getAttribute('data-is-winner') === '1';
-                        const show = !winnerOnlyMode || isWinner;
-                        box.classList.toggle('is-hidden-by-filter', !show);
-                        if (show) {
-                            rowVisibleBoxes++;
-                            visibleCount++;
-                        }
-                    });
-
-                    row.classList.toggle('is-hidden-row', rowVisibleBoxes === 0);
+                document.querySelectorAll('.evidence-box').forEach((box) => {
+                    const isWinner = box.getAttribute('data-is-winner') === '1';
+                    const show = !winnerOnlyMode || isWinner;
+                    box.classList.toggle('is-hidden-by-filter', !show);
+                    if (show) visibleCount++;
                 });
 
                 const countEl = document.getElementById('visibleCountLabel');
@@ -438,6 +475,31 @@
                 const btnAll = document.getElementById('btnShowAll');
                 if (btnWinner) btnWinner.classList.toggle('active', winnerOnlyMode);
                 if (btnAll) btnAll.classList.toggle('active', !winnerOnlyMode);
+
+                renumber();
+            }
+
+            function saveOrder() {
+                // Kirim urutan SEMUA kotak (termasuk yang disembunyikan filter) supaya posisi tidak hilang
+                const ids = Array.from(grid.querySelectorAll('.evidence-box')).map((el) => Number(el.dataset.id));
+                setStatus('Menyimpan urutan…', 'saving');
+
+                fetch(reorderUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': csrf,
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: JSON.stringify({ order: ids })
+                })
+                .then((res) => {
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    return res.json();
+                })
+                .then(() => setStatus('✓ Urutan tersimpan', 'saved'))
+                .catch(() => setStatus('✗ Gagal menyimpan, coba tarik lagi / refresh', 'error'));
             }
 
             window.setWinnerOnly = function (onlyWinner) {
@@ -445,7 +507,23 @@
                 applyFilter();
             };
 
-            document.addEventListener('DOMContentLoaded', applyFilter);
+            if (grid && window.Sortable) {
+                Sortable.create(grid, {
+                    animation: 150,
+                    draggable: '.evidence-box',
+                    handle: '.evidence-caption',
+                    ghostClass: 'drag-ghost',
+                    forceFallback: false,
+                    onEnd: function () {
+                        renumber();
+                        clearTimeout(saveTimer);
+                        saveTimer = setTimeout(saveOrder, 250);
+                    }
+                });
+            } else if (grid) {
+                setStatus('Drag & drop tidak aktif (library gagal dimuat)', 'error');
+            }
+
             applyFilter();
         })();
     </script>
