@@ -112,7 +112,7 @@
             </div>
 
             @if(auth()->user()->hasRole('Super Admin'))
-                {{-- Filter grup: Exim / International, Domestic, Office (angka = jumlah baris stok di grup itu) --}}
+                {{-- Filter grup: Exim / International, Domestic, Office --}}
                 <div class="relative w-full sm:w-auto">
                     <select name="group" onchange="this.form.submit()"
                             class="w-full sm:w-auto appearance-none rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 pl-3 pr-8 py-1.5 text-sm cursor-pointer focus:border-slate-500 focus:ring-slate-500">
@@ -205,6 +205,18 @@
                             </td>
                             <td class="px-4 py-3 text-right">
                                 <div class="flex items-center justify-end gap-1">
+                                    @if(auth()->user()->hasAnyRole(['Super Admin', 'Admin']))
+                                        <button type="button"
+                                                onclick="openEditAllocationModal({{ $stock->id }}, '{{ addslashes($stock->item->item_name ?? '-') }}', {{ $stock->department_id }}, {{ $currentStock }})"
+                                                class="inline-flex items-center gap-1 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 transition"
+                                                title="Edit Alokasi & Stok">
+                                            <svg class="h-3.5 w-3.5 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                            </svg>
+                                            Edit
+                                        </button>
+                                    @endif
+
                                     @if(!$isOut && $canUse)
                                         <a href="{{ route('inventory.stock.use.item', $stock->id) }}" class="inline-flex items-center gap-1 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 transition" title="Kurangi Stok">
                                             <svg class="h-3.5 w-3.5 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4" /></svg>
@@ -240,6 +252,51 @@
 {{-- MODAL IMPORT — hanya Super Admin --}}
 @if(auth()->user()->hasRole('Super Admin'))
     @include('inventory.stock._import-modal')
+@endif
+
+{{-- MODAL EDIT ALOKASI — hanya Super Admin & Admin --}}
+@if(auth()->user()->hasAnyRole(['Super Admin', 'Admin']))
+<div id="editAllocationModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
+    <div class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeEditAllocationModal()"></div>
+    <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+        <div class="bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-6 shadow-xl border border-gray-200 dark:border-gray-700">
+            <h3 class="text-base font-semibold text-gray-900 dark:text-white mb-1">Edit Alokasi Barang</h3>
+            <p id="editAllocItemName" class="text-xs text-gray-500 dark:text-gray-400 mb-4">-</p>
+
+            <form id="editAllocationForm" method="POST" class="space-y-4">
+                @csrf
+                @method('PATCH')
+
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Tujuan Alokasi Inventory</label>
+                    <select name="department_id" id="editAllocDeptId" required
+                            class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm focus:border-slate-500 focus:ring-slate-500">
+                        @foreach($allocationDepartments ?? $departments as $dept)
+                            <option value="{{ $dept->id }}">{{ $dept->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Jumlah Stok</label>
+                    <input type="number" name="stock" id="editAllocStock" min="0" required
+                           class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm focus:border-slate-500 focus:ring-slate-500">
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeEditAllocationModal()"
+                            class="px-4 py-2 text-sm font-medium rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                        Batal
+                    </button>
+                    <button type="submit"
+                            class="px-4 py-2 text-sm font-medium rounded-md bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-gray-100 transition">
+                        Simpan Perubahan
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 @endif
 
 {{-- MODAL EXPORT --}}
@@ -299,7 +356,24 @@
         document.getElementById('exportModal').classList.add('hidden');
         document.body.style.overflow = '';
     }
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeExportModal(); });
+    function openEditAllocationModal(stockId, itemName, deptId, stockQty) {
+        document.getElementById('editAllocationForm').action = `/inventory/stock/${stockId}/allocation`;
+        document.getElementById('editAllocItemName').textContent = itemName;
+        document.getElementById('editAllocDeptId').value = deptId;
+        document.getElementById('editAllocStock').value = stockQty;
+        document.getElementById('editAllocationModal').classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+    }
+    function closeEditAllocationModal() {
+        document.getElementById('editAllocationModal').classList.add('hidden');
+        document.body.style.overflow = '';
+    }
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeExportModal();
+            closeEditAllocationModal();
+        }
+    });
 </script>
 @endpush
 @endsection
