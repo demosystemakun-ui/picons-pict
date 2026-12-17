@@ -18,23 +18,23 @@ class UserController extends Controller
         return Role::where('guard_name', 'web')->orderBy('name')->get();
     }
 
-    public function index(Request $request)
-    {
-        $users = User::with(['department', 'roles'])
-            ->when($request->search, function ($q, $s) {
-                $q->where(fn ($w) => $w->where('name', 'like', "%{$s}%")
-                                       ->orWhere('email', 'like', "%{$s}%")
-                                       ->orWhere('phone_number', 'like', "%{$s}%")); // ═══ TAMBAHAN WA ═══
-            })
-            ->when($request->role, fn ($q, $r) => $q->role($r))
-            ->orderBy('name')
-            ->paginate(15)
-            ->withQueryString();
+  public function index(Request $request)
+{
+    $users = User::with(['department.parent', 'roles'])
+        ->when($request->search, function ($q, $s) {
+            $q->where(fn ($w) => $w->where('name', 'like', "%{$s}%")
+                                   ->orWhere('email', 'like', "%{$s}%")
+                                   ->orWhere('phone_number', 'like', "%{$s}%")); // ═══ TAMBAHAN WA ═══
+        })
+        ->when($request->role, fn ($q, $r) => $q->role($r))
+        ->orderBy('name')
+        ->paginate(15)
+        ->withQueryString();
 
-        $roles = $this->webRoles();
+    $roles = $this->webRoles();
 
-        return view('users.index', compact('users', 'roles'));
-    }
+    return view('users.index', compact('users', 'roles'));
+}
 
     public function create()
     {

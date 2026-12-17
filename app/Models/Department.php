@@ -29,10 +29,10 @@ class Department extends Model
     }
 
     /* HIERARCHY RELATIONS */
-    public function parent()
-    {
-        return $this->belongsTo(Department::class, 'parent_id');
-    }
+ public function parent()
+{
+    return $this->belongsTo(Department::class, 'parent_id');
+}
 
     public function children()
     {
