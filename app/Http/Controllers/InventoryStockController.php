@@ -100,70 +100,7 @@ class InventoryStockController extends Controller
     ];
 }
 
-private function usableDepartmentIds(): ?array
-{
-    if ($this->isPrivileged()) {
-        return null;
-    }
 
-    $userDeptId = (int) (auth()->user()?->department_id ?? 0);
-    $groups     = $this->resolveDivisionGroups();
-
-    // User International/Exim: boleh Office + Exim
-    if (in_array($userDeptId, $groups['exim'], true)) {
-        return array_values(array_unique(array_merge($groups['office'], $groups['exim'])));
-    }
-
-    // User Domestic: boleh Office + Domestic
-    if (in_array($userDeptId, $groups['domestic'], true)) {
-        return array_values(array_unique(array_merge($groups['office'], $groups['domestic'])));
-    }
-
-    // User FPSO, Shipping Arrangement, FEM, System, HSE, Office: HANYA boleh Office
-    return $groups['office'];
-}
-
-    /**
-     * Ubah kode departemen (mis. dari link lama ?department_id=) menjadi key grup.
-     */
-    private function groupKeyFromCode(string $code): ?string
-    {
-        $code = strtoupper(trim($code));
-
-        foreach (self::GROUP_CODES as $key => $codes) {
-            if (in_array($code, $codes, true)) {
-                return $key;
-            }
-        }
-
-        return null;
-    }
-
-    private function resolveFilterDepartmentIds(Request $request, array $groups, ?array $usableIds = null): ?array
-    {
-        if ($request->filled('group')) {
-            $groupKey = strtolower(trim((string) $request->group));
-            if (isset($groups[$groupKey])) {
-                return $usableIds !== null
-                    ? array_values(array_intersect($groups[$groupKey], $usableIds))
-                    : $groups[$groupKey];
-            }
-        }
-
-        if ($request->filled('department_id')) {
-            $deptId   = (int) $request->department_id;
-            $code     = (string) (Department::where('id', $deptId)->value('code') ?? '');
-            $groupKey = $this->groupKeyFromCode($code);
-
-            $mapped = $groupKey !== null ? $groups[$groupKey] : [$deptId];
-
-            return $usableIds !== null
-                ? array_values(array_intersect($mapped, $usableIds))
-                : $mapped;
-        }
-
-        return null;
-    }
 
     /**
      * Daftar department_id milik grup divisi user sendiri (untuk input/import stok).
