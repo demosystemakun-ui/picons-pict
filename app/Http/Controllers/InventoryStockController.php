@@ -144,6 +144,40 @@ class InventoryStockController extends Controller
         return array_values(array_unique(array_merge($ownIds, $groups['office'])));
     }
 
+
+        /**
+     * Helper untuk menyelesaikan filter departemen/grup menjadi array ID department.
+     */
+    private function resolveFilterDepartmentIds(Request $request, array $groups, ?array $usableIds = null): ?array
+    {
+        if ($request->filled('group')) {
+            $groupKey = strtolower(trim((string) $request->group));
+            if (isset($groups[$groupKey])) {
+                return $usableIds !== null
+                    ? array_values(array_intersect($groups[$groupKey], $usableIds))
+                    : $groups[$groupKey];
+            }
+        }
+
+        if ($request->filled('department_id')) {
+            $deptId = (int) $request->department_id;
+            $code   = strtoupper(trim((string) (Department::where('id', $deptId)->value('code') ?? '')));
+
+            $mapped = match ($code) {
+                'EXP'   => $groups['exim'],
+                'DOM'   => $groups['domestic'],
+                'OFC'   => $groups['office'],
+                default => [$deptId],
+            };
+
+            return $usableIds !== null
+                ? array_values(array_intersect($mapped, $usableIds))
+                : $mapped;
+        }
+
+        return null;
+    }
+
     /* ═══════════════════════════════════════════════════════════════
        INDEX
     ═══════════════════════════════════════════════════════════════ */
