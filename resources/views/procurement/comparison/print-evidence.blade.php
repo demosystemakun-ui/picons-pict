@@ -495,11 +495,24 @@
                     body: JSON.stringify({ order: ids })
                 })
                 .then((res) => {
-                    if (!res.ok) throw new Error('HTTP ' + res.status);
-                    return res.json();
+                    const ct = res.headers.get('content-type') || '';
+                    if (res.redirected || ct.indexOf('application/json') === -1) {
+                        throw new Error(res.redirected
+                            ? 'dialihkan (redirect) — sesi habis / belum login?'
+                            : 'respons bukan JSON, HTTP ' + res.status);
+                    }
+                    return res.json().then((data) => {
+                        if (!res.ok) {
+                            throw new Error('HTTP ' + res.status + (data && data.message ? ' — ' + data.message : ''));
+                        }
+                        return data;
+                    });
                 })
                 .then(() => setStatus('✓ Urutan tersimpan', 'saved'))
-                .catch(() => setStatus('✗ Gagal menyimpan, coba tarik lagi / refresh', 'error'));
+                .catch((err) => {
+                    console.error('Simpan urutan gagal:', err);
+                    setStatus('✗ Gagal menyimpan: ' + err.message, 'error');
+                });
             }
 
             window.setWinnerOnly = function (onlyWinner) {

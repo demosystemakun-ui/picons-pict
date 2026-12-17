@@ -147,8 +147,6 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/comparisons-list', [VendorComparisonController::class, 'globalIndex'])->name('comparisons.global');
         Route::get('/create', [ProcurementRequestController::class, 'create'])->name('create');
         Route::post('/', [ProcurementRequestController::class, 'store'])->name('store');
-        Route::post('/procurement/{procurement}/comparisons/evidence-order',
-    [VendorComparisonController::class, 'reorderEvidence']);
 
         Route::middleware('role:Super Admin|Admin')->group(function () {
             Route::patch('/{procurementRequest}/update-number', [ProcurementRequestController::class, 'updateNumber'])
@@ -164,6 +162,7 @@ Route::middleware(['auth'])->group(function () {
         Route::prefix('/{procurement}/comparisons')->name('comparisons.')->group(function () {
             Route::get('/',  [VendorComparisonController::class, 'index'])->name('index');
             Route::get('/print-evidence', [VendorComparisonController::class, 'printEvidence'])->name('print-evidence');
+            Route::post('/evidence-order', [VendorComparisonController::class, 'reorderEvidence'])->name('evidence-order');
             Route::post('/', [VendorComparisonController::class, 'store'])->name('store');
 
             Route::post('/scan',          [VendorComparisonController::class, 'scanImage'])->name('scan');
