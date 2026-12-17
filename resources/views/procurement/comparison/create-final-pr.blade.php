@@ -147,16 +147,30 @@
         }
     }
 
-    $candidateVendors = collect($rawCandidateVendors ?? [])->map(function ($v) {
+       // Keterangan biaya per vendor (sama dengan print-final)
+    $vendorHay = function ($v): string {
+        $g = fn ($k) => is_array($v) ? ($v[$k] ?? '') : ($v->{$k} ?? '');
+        return strtolower(trim(((string) ($g('company_name') ?: $g('vendor_name'))) . ' ' . (string) $g('marketplace')));
+    };
+    $isFeeMarketplace = fn ($v) => (bool) preg_match('/shopee|tokopedia/', $vendorHay($v));
+    $feeNoteFor = function ($v) use ($vendorHay, $isFeeMarketplace): string {
+        if ($isFeeMarketplace($v)) return 'Include Delivery & Admin Fee';
+        if (str_contains($vendorHay($v), 'monotaro')) return 'Include Delivery and PPN';
+        $g = fn ($k) => is_array($v) ? ($v[$k] ?? '') : ($v->{$k} ?? '');
+        $note = trim((string) $g('tax_note'));
+        if ($note !== '') return $note;
+        return ((float) $g('tax_ppn')) > 0 ? 'Include Delivery and PPN' : 'Exclude Tax';
+    };
+
+    $candidateVendors = collect($rawCandidateVendors ?? [])->map(function ($v) use ($feeNoteFor) {
         $name = trim((string) (
             (is_array($v) ? ($v['company_name'] ?? $v['vendor_name'] ?? '') : ($v->company_name ?? $v->vendor_name ?? ''))
         ));
         $total = (float) (is_array($v) ? ($v['total_price'] ?? 0) : ($v->total_price ?? 0));
-        $tax   = (float) (is_array($v) ? ($v['tax_ppn'] ?? 0) : ($v->tax_ppn ?? 0));
         return [
             'name'        => $name,
             'total_price' => $total,
-            'tax_label'   => $tax > 0 ? 'Including Tax' : 'Exclude Tax',
+            'tax_label'   => $feeNoteFor($v),
         ];
     })->filter(fn ($v) => $v['name'] !== '' || $v['total_price'] > 0)->values();
 
@@ -165,7 +179,7 @@
         $candidateVendors = collect([[
             'name'        => $wName,
             'total_price' => (float) ($winner->total_price ?? 0),
-            'tax_label'   => ((float) ($winner->tax_ppn ?? 0)) > 0 ? 'Including Tax' : 'Exclude Tax',
+            'tax_label'   => $feeNoteFor($winner),
         ]]);
     }
 
@@ -178,7 +192,7 @@
         ? (trim((string) (($winner->company_name ?? '') ?: ($winner->vendor_name ?? ''))) ?: '-')
         : '-';
     $winnerTotalPrice = (float) ($winner?->total_price ?? 0);
-    $winnerTaxLabel   = ((float) ($winner?->tax_ppn ?? 0)) > 0 ? 'Including Tax' : 'Exclude Tax';
+    $winnerTaxLabel   = $winner ? $feeNoteFor($winner) : '';
 
     // 1. Ambil Master Signature langsung dari Signer
     $rawMaster = $masterSignatures ?? $signers ?? $signatures ?? null;

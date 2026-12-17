@@ -463,7 +463,30 @@
         ));
         return str_contains($haystack, 'shopee');
     };
-    $taxLabel = fn ($v) => (!$isShopeeVendor($v) && ((float) ($v['tax_ppn'] ?? 0)) > 0) ? 'Including Tax' : 'Exclude Tax';
+    /*
+     * Keterangan biaya di bawah Total (dicetak dalam tanda kurung), per vendor:
+     *  - Shopee & Tokopedia : tidak ada PPN, yang ada biaya layanan => "Include Delivery & Admin Fee"
+     *  - Monotaro           : "Include Delivery and PPN"
+     *  - Vendor lain        : ikut pilihan admin (tax_note); kalau kosong => PPN bila ada nominal PPN, selain itu "Exclude Tax"
+     */
+    $taxLabel = function ($v) use ($vName): string {
+        if (!$v) return '';
+
+        $get = fn (string $k) => is_array($v) ? ($v[$k] ?? '') : ($v->{$k} ?? '');
+        $hay = strtolower(trim(($vName($v) ?: '') . ' ' . (string) $get('marketplace')));
+
+        if (str_contains($hay, 'shopee') || str_contains($hay, 'tokopedia')) {
+            return 'Include Delivery & Admin Fee';
+        }
+        if (str_contains($hay, 'monotaro')) {
+            return 'Include Delivery and PPN';
+        }
+
+        $note = trim((string) $get('tax_note'));
+        if ($note !== '') return $note;
+
+        return ((float) $get('tax_ppn')) > 0 ? 'Include Delivery and PPN' : 'Exclude Tax';
+    };
 
     $vendorRowsCol = $vendors->chunk(3);
     if ($vendorRowsCol->isEmpty()) {
@@ -1248,7 +1271,7 @@
                     <td colspan="4" class="center cand-total">
                         @if($v)
                             <strong>Total : {{ $money($v['total_price'] ?? 0) }}</strong><br>
-                            <strong>{{ $taxLabel($v) }}</strong>
+                            <strong>({{ $taxLabel($v) }})</strong>
                         @endif
                     </td>
                 @endfor
@@ -1278,7 +1301,7 @@
                             <div>
                                 @if($winner)
                                     <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
-                                    <strong>{{ $taxLabel($winner) }}</strong>
+                                    <strong>({{ $taxLabel($winner) }})</strong>
                                 @else - @endif
                             </div>
                         </div>
@@ -1319,7 +1342,7 @@
                 <td class="center dec-row">
                     @if($winner)
                         <strong>Total : {{ $money($winner['total_price'] ?? 0) }}</strong><br>
-                        <strong>{{ $taxLabel($winner) }}</strong>
+                        <strong>({{ $taxLabel($winner) }})</strong>
                     @else - @endif
                 </td>
             </tr>
