@@ -367,7 +367,7 @@
 @php
     $p = $procurement;
 
-    /* ── Tentukan bulan acuan dari tanggal PR yang dibuat (jika tidak dipilih manual di dropdown) ── */
+    /* ── Tentukan bulan acuan dari tanggal PR yang dibuat ── */
     $prDateRef = null;
     if (!empty($p['date'])) {
         try {
@@ -389,8 +389,8 @@
         now()->subMonths(2)->format('Y-m'),
     ])->filter(fn ($m) => preg_match('/^\d{4}-\d{2}$/', (string) $m))->unique()->sortDesc()->values();
 
-    /* ── Resolve Departemen pembuat PR (dari department_id atau nama division) ── */
-    $resolvedDeptId = $p['department_id'] ?? null;
+    /* ── Resolve Departemen pembuat PR ── */
+    $resolvedDeptId   = $p['department_id'] ?? null;
     $resolvedDeptName = trim((string) ($p['division'] ?? ''));
     if (class_exists(\App\Models\Department::class)) {
         if (!$resolvedDeptId && $resolvedDeptName !== '') {
@@ -405,6 +405,75 @@
             }
         }
     }
+
+    /* 🆕 ═══════════════════════════════════════════════════════════════════
+     *  DEPARTEMEN ACUAN DAILY CONSUMABLE INVENTORY (bisa di-override admin)
+     *  Prioritas sumber:
+     *    1) Query string ?daily_dept=ID atau ?daily_dept=Nama   (override per-print)
+     *    2) Field di record PR: daily_inventory_department_id / daily_department_id
+     *                            / inventory_department_id (+ *_name)
+     *    3) Field PR utama: department_id / division
+     *    4) Fallback: "Office"  (hanya fallback terakhir)
+     * ═══════════════════════════════════════════════════════════════════════ */
+    $dailyInvDeptId   = $p['daily_inventory_department_id']
+                        ?? $p['daily_department_id']
+                        ?? $p['inventory_department_id']
+                        ?? null;
+    $dailyInvDeptName = trim((string) (
+                        $p['daily_inventory_department_name']
+                        ?? $p['daily_department_name']
+                        ?? $p['inventory_department_name']
+                        ?? ''
+                    ));
+
+    // 1) Override via query string
+    if (request()->filled('daily_dept')) {
+        $reqDept = trim((string) request('daily_dept'));
+        if (ctype_digit($reqDept)) {
+            $dailyInvDeptId   = (int) $reqDept;
+            $dailyInvDeptName = '';
+        } else {
+            $dailyInvDeptName = $reqDept;
+            $dailyInvDeptId   = null;
+        }
+    }
+
+    // Resolve name ↔ id
+    if (class_exists(\App\Models\Department::class)) {
+        if ($dailyInvDeptId && $dailyInvDeptName === '') {
+            $dm = \App\Models\Department::find($dailyInvDeptId);
+            if ($dm) $dailyInvDeptName = $dm->name;
+        }
+        if (!$dailyInvDeptId && $dailyInvDeptName !== '') {
+            $dm = \App\Models\Department::whereRaw('LOWER(TRIM(name)) = ?', [strtolower($dailyInvDeptName)])->first();
+            if ($dm) $dailyInvDeptId = $dm->id;
+        }
+    }
+
+    // 3) Fallback ke dept PR
+    if (!$dailyInvDeptId && $dailyInvDeptName === '') {
+        $dailyInvDeptId   = $resolvedDeptId;
+        $dailyInvDeptName = $resolvedDeptName;
+    }
+    if ($dailyInvDeptName === '' && $dailyInvDeptId) {
+        $dailyInvDeptName = $resolvedDeptName;
+    }
+    if ($dailyInvDeptName === '') {
+        $dailyInvDeptName = 'Office';
+    }
+
+    // Flag: apakah admin melakukan override eksplisit (perlu recompute dari DB)
+    $dailyInvExplicitOverride = request()->filled('daily_dept')
+        || !empty($p['daily_inventory_department_id'])
+        || !empty($p['daily_department_id'])
+        || !empty($p['inventory_department_id'])
+        || (!empty($p['daily_inventory_department_name'])
+            && strtolower((string) $p['daily_inventory_department_name']) !== strtolower((string) ($p['division'] ?? '')));
+
+    // Daftar departemen untuk dropdown di toolbar
+    $availableDepts = class_exists(\App\Models\Department::class)
+        ? \App\Models\Department::orderBy('name')->get(['id', 'name'])
+        : collect();
 @endphp
 
 <div class="toolbar no-print">
@@ -419,6 +488,34 @@
         @endif
     </div>
     <div class="toolbar-actions">
+
+        {{-- 🆕 DROPDOWN DEPARTEMEN DAILY INVENTORY --}}
+        @if($availableDepts->isNotEmpty())
+            <form method="GET" action="{{ url()->current() }}"
+                  style="display:inline-flex; align-items:center; gap:6px; margin-right:6px;">
+                @foreach(request()->except('daily_dept') as $k => $v)
+                    @if(is_scalar($v))
+                        <input type="hidden" name="{{ $k }}" value="{{ $v }}">
+                    @endif
+                @endforeach
+                <label for="daily_dept" style="font-size:11.5px; color:#d1d5db;">Departemen:</label>
+                <select id="daily_dept" name="daily_dept" onchange="this.form.submit()"
+                        style="border-radius:6px; padding:6px 10px; font-size:12px; color:#111827; background:#fff;">
+                    @foreach($availableDepts as $dept)
+                        <option value="{{ $dept->id }}"
+                                @selected((string) $dailyInvDeptId === (string) $dept->id)>
+                            {{ $dept->name }}
+                        </option>
+                    @endforeach
+                </select>
+                @if(request()->filled('daily_dept'))
+                    <a href="{{ url()->current() }}?{{ http_build_query(request()->except('daily_dept')) }}"
+                       title="Reset ke departemen PR"
+                       style="font-size:14px; color:#f87171; text-decoration:none; padding:2px 4px; border-radius:4px;">↺</a>
+                @endif
+            </form>
+        @endif
+
         <form method="GET" action="{{ url()->current() }}" style="display:inline-flex; align-items:center; gap:6px; margin-right:6px;">
             @foreach(request()->except('daily_period') as $k => $v)
                 @if(is_scalar($v))
@@ -732,7 +829,6 @@
     if ($isConsumablePr || $hrgaSig) {
         $topSignatures[] = [
             'role'     => trim((string) ($hrgaSig['role'] ?? $hrgaSig['position'] ?? 'HRGA')) ?: 'HRGA',
-
             'approved' => !empty($p['is_final_hrga_approved']),
         ];
     }
@@ -804,13 +900,6 @@
 
     /*
      * ── Tentukan jenis lembar lampiran (shopee / monotaro / tokopedia / other) ──
-     * Prioritas:
-     *  1) Kolom `mode` hasil tombol scan (shopee / monotaro / tokopedia). Mode 'others' tidak langsung
-     *     dianggap other, tetap dicek ke langkah berikutnya.
-     *  2) scan_source dari controller
-     *  3) Kata kunci pada nama file / path / notes
-     *  4) Marketplace vendor yang terhubung dengan lampiran
-     *  5) Fallback: other
      */
     $detectAttachmentVendorGroup = function ($att) use ($vendorTypeMap, $winner, $isManualPr): string {
         $attGet = fn (string $key) => is_array($att) ? ($att[$key] ?? '') : ($att->{$key} ?? '');
@@ -931,9 +1020,6 @@
         return sprintf('%08d-%010d', (int) $so, (int) $id);
     })->values();
 
-    /* ── Susun slot lampiran: 1 gambar besar per slot, 2 slot (atas & bawah) per lembar ──
-       Urutan vendor: Shopee -> Monotaro -> Tokopedia -> Other. Satu lembar boleh memuat 2 vendor berbeda,
-       dan setiap slot selalu menampilkan nama vendornya. */
     $typeLabel = function ($att) use ($getAttType): string {
         $t = $getAttType($att);
         if ($t === 'product') return 'Produk';
@@ -957,8 +1043,6 @@
         $invoices = $grpItems->filter(fn ($a) => in_array($getAttType($a), ['invoice', 'checkout', 'nota', 'receipt'], true))->values();
         $untyped  = $grpItems->filter(fn ($a) => !in_array($getAttType($a), ['product', 'invoice', 'checkout', 'nota', 'receipt'], true))->values();
 
-        // Kalau urutan sudah diatur lewat drag & drop (sort_order tidak seragam), ikuti urutan itu.
-        // Pairing Produk/Nota otomatis hanya untuk default yang belum pernah diatur.
         if (!$manualOrder && $products->isNotEmpty() && $invoices->isNotEmpty()) {
             $ordered = collect();
             $maxPair = max($products->count(), $invoices->count());
@@ -999,13 +1083,15 @@
     $startM      = $refDate->copy()->startOfMonth();
     $endM        = $refDate->copy()->endOfMonth();
 
-    /* ── Lampiran Inventory Stock: Ambil SEMUA barang stock dari departemen pembuat PR ── */
-    $inventoryStocks = collect($p['inventory_stocks'] ?? $p['stock_attachments'] ?? [])->values();
+    /* 🆕 ── Lampiran Inventory Stock: Ambil SEMUA barang stock dari departemen acuan ── */
+    $inventoryStocks = $dailyInvExplicitOverride
+        ? collect()
+        : collect($p['inventory_stocks'] ?? $p['stock_attachments'] ?? [])->values();
 
     if ($inventoryStocks->isEmpty() && $isConsumablePr) {
         if (class_exists(\App\Models\DepartmentStock::class) && class_exists(\App\Models\Item::class)) {
             $deptStocks = \App\Models\DepartmentStock::with(['item.unit'])
-                ->when($resolvedDeptId, fn ($q) => $q->where('department_id', $resolvedDeptId))
+                ->when($dailyInvDeptId, fn ($q) => $q->where('department_id', $dailyInvDeptId))
                 ->get()
                 ->filter(fn ($ds) => $ds->item !== null)
                 ->groupBy('item_id');
@@ -1051,7 +1137,7 @@
         }
 
         if ($inventoryStocks->isEmpty() && $prItemsCol->isNotEmpty()) {
-            $inventoryStocks = $prItemsCol->map(function ($it) use ($resolvedDeptId) {
+            $inventoryStocks = $prItemsCol->map(function ($it) use ($dailyInvDeptId) {
                 $itemName  = (string) (is_array($it) ? ($it['item_name'] ?? $it['name'] ?? '-') : ($it->item_name ?? $it->name ?? '-'));
                 $unit      = (string) (is_array($it) ? ($it['unit_name'] ?? $it['unit'] ?? 'pcs') : ($it->unit->name ?? $it->unit ?? 'pcs'));
                 $minStock  = is_array($it) ? ($it['min_stock'] ?? null) : ($it->min_stock ?? null);
@@ -1076,7 +1162,7 @@
                         if ($lastStock === null) {
                             if (class_exists(\App\Models\DepartmentStock::class)) {
                                 $stockQuery = \App\Models\DepartmentStock::where('item_id', $stockItem->id);
-                                if ($resolvedDeptId) $stockQuery->where('department_id', $resolvedDeptId);
+                                if ($dailyInvDeptId) $stockQuery->where('department_id', $dailyInvDeptId);
                                 $lastStock = (float) $stockQuery->sum('stock');
                             } else {
                                 $lastStock = (float) ($stockItem->current_stock ?? 0);
@@ -1107,8 +1193,10 @@
         return $key !== '' ? [$key => (float) ($inv['min_stock'] ?? 0)] : [];
     });
 
-    /* ── Lampiran Daily Inventory (U | I | Stock PER HARI) ── */
-    $dailyInventory = collect($p['daily_inventory'] ?? [])->values();
+    /* 🆕 ── Lampiran Daily Inventory (U | I | Stock PER HARI) ── */
+    $dailyInventory = $dailyInvExplicitOverride
+        ? collect()
+        : collect($p['daily_inventory'] ?? [])->values();
 
     if ($dailyInventory->isEmpty() && $isConsumablePr && $inventoryStocks->isNotEmpty()) {
         $usageByDs = \Illuminate\Support\Facades\DB::table('stock_usages')
@@ -1125,7 +1213,7 @@
             ->get()
             ->groupBy('department_stock_id');
 
-        $dailyInventory = $inventoryStocks->map(function ($inv) use ($daysInMonth, $resolvedDeptId, $usageByDs, $inByDs) {
+        $dailyInventory = $inventoryStocks->map(function ($inv) use ($daysInMonth, $dailyInvDeptId, $usageByDs, $inByDs) {
             $name = (string) ($inv['item_name'] ?? '-');
             $rawDays = [];
             for ($d = 1; $d <= $daysInMonth; $d++) {
@@ -1135,7 +1223,7 @@
             $dsIds = collect($inv['ds_ids'] ?? []);
             if ($dsIds->isEmpty() && class_exists(\App\Models\DepartmentStock::class)) {
                 $dsQuery = \App\Models\DepartmentStock::query()
-                    ->when($resolvedDeptId, fn ($q) => $q->where('department_id', $resolvedDeptId));
+                    ->when($dailyInvDeptId, fn ($q) => $q->where('department_id', $dailyInvDeptId));
 
                 if (!empty($inv['item_id'])) {
                     $dsQuery->where('item_id', $inv['item_id']);
@@ -1542,7 +1630,9 @@
     <div class="sheet daily-inventory-section">
         @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
 
-        <h2 class="csum-title">DAILY CONSUMABLE INVENTORY — {{ strtoupper($dailyMonth) }}</h2>
+      <h2 class="csum-title">
+    DAILY CONSUMABLE INVENTORY — {{ strtoupper($dailyInventoryDeptName) }} — {{ strtoupper($dailyMonth) }}
+</h2>
         <div class="csum-subtitle">
             Departemen: {{ $resolvedDeptName !== '' ? $resolvedDeptName : '-' }}
         </div>
