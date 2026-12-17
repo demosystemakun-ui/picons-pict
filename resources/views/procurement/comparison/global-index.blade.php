@@ -31,6 +31,43 @@
     $highlightedProcurement = $highlightId
         ? $procurements->firstWhere('id', $highlightId)
         : null;
+
+    // ===== FILTER STATE =====
+    $filterSearch   = trim((string) request('search', ''));
+    $filterStatus   = (string) request('status', '');
+    $filterDivision = trim((string) request('division', ''));
+    $filterWinner   = (string) request('winner', '');
+
+    $hasActiveFilters = $filterSearch !== ''
+        || $filterStatus !== ''
+        || $filterDivision !== ''
+        || $filterWinner !== '';
+
+    $statusOptions = [
+        'draft'                => 'Draft',
+        'approved'             => 'PR Awal Approved',
+        'ready_to_print'       => 'Ready for Vendor',
+        'ready_for_vendor'     => 'Ready for Vendor',
+        'processed'            => 'PR Awal Validated',
+        'pending_review_final' => 'Pending Review Final',
+        'pending_final_sign'   => 'Pending Final Sign',
+        'final_approved'       => 'Final Approved',
+        'po_created'           => 'PO / Belanja',
+        'received'             => 'Received',
+        'completed'            => 'Completed',
+        'revision'             => 'Needs Revision',
+        'rejected'             => 'Rejected',
+    ];
+
+    $quickChips = [
+        'all'                  => ['label' => 'Semua',            'params' => []],
+        'draft'                => ['label' => 'Draft',            'params' => ['status' => 'draft']],
+        'pending_review_final' => ['label' => 'Pending Review',   'params' => ['status' => 'pending_review_final']],
+        'final_approved'       => ['label' => 'Final Approved',   'params' => ['status' => 'final_approved']],
+        'po_created'           => ['label' => 'PO / Belanja',     'params' => ['status' => 'po_created']],
+        'completed'            => ['label' => 'Completed',        'params' => ['status' => 'completed']],
+        'has_winner'           => ['label' => 'Ada Winner',       'params' => ['winner' => 'has']],
+    ];
 @endphp
 
 <div class="max-w-7xl mx-auto space-y-6 pb-12">
@@ -68,11 +105,141 @@
         </div>
     </div>
 
+    {{-- ================= FILTER BAR ================= --}}
+    <form method="GET" action="{{ url()->current() }}"
+          class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm p-4 sm:p-5 space-y-4"
+          id="prFilterForm">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {{-- SEARCH --}}
+            <div class="lg:col-span-2">
+                <label for="filterSearch" class="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
+                    Search
+                </label>
+                <div class="relative">
+                    <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none"
+                         fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                    <input type="text"
+                           id="filterSearch"
+                           name="search"
+                           value="{{ $filterSearch }}"
+                           placeholder="PR no, deskripsi, divisi, vendor..."
+                           autocomplete="off"
+                           class="w-full pl-9 pr-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm focus:border-teal-500 focus:ring-teal-500 placeholder-gray-400">
+                </div>
+            </div>
+
+            {{-- STATUS --}}
+            <div>
+                <label for="filterStatus" class="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
+                    Status
+                </label>
+                <select id="filterStatus"
+                        name="status"
+                        class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
+                    <option value="">Semua Status</option>
+                    @foreach($statusOptions as $k => $v)
+                        <option value="{{ $k }}" @selected($filterStatus === $k)>{{ $v }}</option>
+                    @endforeach
+                </select>
+            </div>
+
+            {{-- DIVISION --}}
+            <div>
+                <label for="filterDivision" class="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
+                    Divisi
+                </label>
+                <input type="text"
+                       id="filterDivision"
+                       name="division"
+                       value="{{ $filterDivision }}"
+                       placeholder="Cari divisi..."
+                       autocomplete="off"
+                       class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500 placeholder-gray-400">
+            </div>
+
+            {{-- WINNER / TYPE --}}
+            <div>
+                <label for="filterWinner" class="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
+                    Winner
+                </label>
+                <select id="filterWinner"
+                        name="winner"
+                        class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
+                    <option value="">Semua</option>
+                    <option value="has"        @selected($filterWinner === 'has')>Sudah ada winner</option>
+                    <option value="none"       @selected($filterWinner === 'none')>Belum ada winner</option>
+                    <option value="saw"        @selected($filterWinner === 'saw')>Metode SAW</option>
+                    <option value="consumable" @selected($filterWinner === 'consumable')>Consumable / Checkout</option>
+                </select>
+            </div>
+        </div>
+
+        {{-- QUICK CHIPS + COUNTER --}}
+        <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[10px] uppercase font-semibold text-gray-400 tracking-wider mr-1">Quick:</span>
+            @foreach($quickChips as $key => $chip)
+                @php
+                    if ($key === 'all') {
+                        $isActive = !$hasActiveFilters;
+                        $chipUrl = url()->current();
+                    } else {
+                        $isActive = collect($chip['params'])->every(fn($v, $k) => request($k) === $v);
+                        $chipUrl = url()->current() . '?' . http_build_query(array_merge(
+                            request()->only(['search', 'division']),
+                            $chip['params']
+                        ));
+                    }
+                @endphp
+                <a href="{{ $chipUrl }}"
+                   class="inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold transition {{ $isActive
+                       ? 'bg-teal-600 text-white shadow-sm'
+                       : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600' }}">
+                    {{ $chip['label'] }}
+                </a>
+            @endforeach
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-gray-100 dark:border-gray-700">
+            <div class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                <span>
+                    <span id="filterResultCount" class="font-semibold text-gray-700 dark:text-gray-200">{{ $procurements->count() }}</span>
+                    <span id="filterResultTotal">dari {{ $procurements->total() }}</span>
+                    ditampilkan
+                </span>
+                <span id="filterFallbackBadge" class="hidden rounded-full bg-amber-100 dark:bg-amber-900/40 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                    filter halaman ini
+                </span>
+                @if($hasActiveFilters)
+                    <a href="{{ url()->current() }}"
+                       class="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline">
+                        ✕ Clear filters
+                    </a>
+                @endif
+            </div>
+            <div class="flex items-center gap-2">
+                <button type="submit"
+                        class="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-sm transition">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                    </svg>
+                    Apply Filter
+                </button>
+            </div>
+        </div>
+    </form>
+
     {{-- TABLE --}}
     <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-visible">
         <header class="px-6 py-4 rounded-t-2xl border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/30">
             <h2 class="text-sm font-semibold text-gray-900 dark:text-white">Procurement Requests with Vendors</h2>
-            <p class="text-xs text-gray-500 dark:text-gray-400">{{ $procurements->total() }} procurement requests found</p>
+            <p class="text-xs text-gray-500 dark:text-gray-400">
+                {{ $procurements->total() }} procurement requests found
+                @if($hasActiveFilters)
+                    <span class="ml-1 text-teal-600 dark:text-teal-400 font-semibold">· filtered</span>
+                @endif
+            </p>
         </header>
 
         <div class="overflow-x-auto">
@@ -88,7 +255,7 @@
                         <th class="px-5 py-3 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 text-right">Actions</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-700" id="prTableBody">
                     @forelse($procurements as $procurement)
                         @php
                             $finalNo = $procurement->finalComparison?->final_number;
@@ -126,8 +293,24 @@
                             $menuId = 'pr-menu-' . $procurement->id;
                             $isHighlighted = (string) $highlightId === (string) $procurement->id;
                             $winnerName = $procurement->winnerVendor?->vendor_name ?? '-';
+
+                            // ===== DATA UNTUK CLIENT-SIDE FILTER =====
+                            $searchText = strtolower(implode(' ', array_filter([
+                                (string) $procurement->no,
+                                (string) ($finalNo ?? ''),
+                                (string) $procurement->division,
+                                (string) $procurement->description,
+                                (string) $winnerName,
+                                $procurement->vendors->pluck('vendor_name')->implode(' '),
+                            ])));
                         @endphp
-                        <tr class="transition-colors {{ $isHighlighted ? 'bg-emerald-50 dark:bg-emerald-900/20 ring-2 ring-inset ring-emerald-300 dark:ring-emerald-700' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50' }}">
+                        <tr data-pr-row
+                            data-search-text="{{ $searchText }}"
+                            data-status="{{ $currentStatus }}"
+                            data-division="{{ strtolower((string) $procurement->division) }}"
+                            data-winner="{{ $procurement->winnerVendor ? '1' : '0' }}"
+                            data-type="{{ $isConsumablePr ? 'consumable' : 'saw' }}"
+                            class="transition-colors {{ $isHighlighted ? 'bg-emerald-50 dark:bg-emerald-900/20 ring-2 ring-inset ring-emerald-300 dark:ring-emerald-700' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50' }}">
                             <td class="px-5 py-4 relative" data-pr-menu-root>
                                 <div class="flex flex-col gap-1">
                                     {{-- PR 1 (klik untuk menu Detail / Edit / Hapus) --}}
@@ -349,7 +532,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr>
+                        <tr id="prEmptyRow">
                             <td colspan="7" class="px-6 py-16 text-center text-gray-500 dark:text-gray-400">
                                 <div class="flex flex-col items-center justify-center">
                                     <p class="text-sm font-medium">No vendor comparisons yet</p>
@@ -358,13 +541,24 @@
                             </td>
                         </tr>
                     @endforelse
+
+                    {{-- Row untuk "no match" saat client-side filter tidak menemukan hasil --}}
+                    <tr id="prFilterNoResults" style="display:none;">
+                        <td colspan="7" class="px-6 py-14 text-center text-gray-500 dark:text-gray-400">
+                            <div class="flex flex-col items-center justify-center">
+                                <p class="text-sm font-medium">Tidak ada data yang cocok di halaman ini</p>
+                                <p class="mt-1 text-xs">Coba ubah kata kunci atau reset filter.</p>
+                            </div>
+                        </td>
+                    </tr>
                 </tbody>
             </table>
         </div>
 
         @if($procurements->hasPages())
             <div class="px-4 py-3 border-t border-gray-100 dark:border-gray-700">
-                {{ $procurements->links() }}
+                {{-- appends() agar query string filter terbawa saat pindah halaman --}}
+                {{ $procurements->appends(request()->query())->links() }}
             </div>
         @endif
     </section>
@@ -494,6 +688,7 @@
 <script>
     const FIX_PR_OLD_VALUES = {{ \Illuminate\Support\Js::from($fixPrOldValues) }};
 
+    /* ============ PR MENU ============ */
     function closeAllPrMenus() {
         document.querySelectorAll('.pr-action-menu').forEach(el => el.classList.add('hidden'));
     }
@@ -513,6 +708,7 @@
         }
     });
 
+    /* ============ MODAL PO ============ */
     function openProcessPoModal(actionUrl, prNo, finalNo, vendorName) {
         const form = document.getElementById('processPoForm');
         if (!form) return;
@@ -533,6 +729,7 @@
         document.body.style.overflow = '';
     }
 
+    /* ============ MODAL FIX PR ============ */
     function openFixPrNumberModal(actionUrl, draftPr1, draftPr2, prefillPr1, prefillPr2, printUrl) {
         const form = document.getElementById('fixPrNumberForm');
         if (!form) return;
@@ -574,5 +771,105 @@
             );
         });
     @endif
+
+    /* ============ CLIENT-SIDE FILTER FALLBACK ============ */
+    (function () {
+        function applyClientFilters() {
+            const params = new URLSearchParams(window.location.search);
+            const search   = (params.get('search') || '').toLowerCase().trim();
+            const status   = params.get('status') || '';
+            const division = (params.get('division') || '').toLowerCase().trim();
+            const winner   = params.get('winner') || '';
+
+            const rows = document.querySelectorAll('tr[data-pr-row]');
+            const emptyRow = document.getElementById('prFilterNoResults');
+            const badge = document.getElementById('filterFallbackBadge');
+            const counter = document.getElementById('filterResultCount');
+            const totalEl = document.getElementById('filterResultTotal');
+
+            // Kalau tidak ada filter, jangan lakukan apa-apa
+            const hasAny = search || status || division || winner;
+            if (!hasAny) {
+                rows.forEach(r => r.style.display = '');
+                if (emptyRow) emptyRow.style.display = 'none';
+                if (badge) badge.classList.add('hidden');
+                if (counter) counter.textContent = rows.length;
+                if (totalEl) totalEl.textContent = '';
+                return;
+            }
+
+            // Kalau ada data di server-side sudah terfilter (total < all),
+            // kita tetap lakukan filter client-side sebagai safety net.
+            let visible = 0;
+            rows.forEach(row => {
+                const text = (row.dataset.searchText || '').toLowerCase();
+                const rowStatus = row.dataset.status || '';
+                const rowDivision = (row.dataset.division || '').toLowerCase();
+                const rowWinner = row.dataset.winner || '';
+                const rowType = row.dataset.type || '';
+
+                let ok = true;
+                if (search && !text.includes(search)) ok = false;
+                if (status && rowStatus !== status) ok = false;
+                if (division && !rowDivision.includes(division)) ok = false;
+                if (winner === 'has' && rowWinner !== '1') ok = false;
+                if (winner === 'none' && rowWinner !== '0') ok = false;
+                if (winner === 'saw' && rowType !== 'saw') ok = false;
+                if (winner === 'consumable' && rowType !== 'consumable') ok = false;
+
+                row.style.display = ok ? '' : 'none';
+                if (ok) visible++;
+            });
+
+            if (counter) counter.textContent = visible;
+
+            if (emptyRow) {
+                emptyRow.style.display = (visible === 0 && rows.length > 0) ? '' : 'none';
+            }
+
+            // Badge: tampil jika client-side filter menyembunyikan baris
+            // (indikasi controller belum support query param secara penuh)
+            if (badge) {
+                if (visible > 0 && visible < rows.length && !document.querySelector('a[aria-current="page"]')) {
+                    badge.classList.remove('hidden');
+                } else if (visible === 0 && rows.length > 0) {
+                    badge.classList.remove('hidden');
+                } else {
+                    badge.classList.add('hidden');
+                }
+            }
+        }
+
+        // Apply saat halaman selesai load
+        document.addEventListener('DOMContentLoaded', applyClientFilters);
+
+        // Optional: submit form saat Enter di input search (default behavior OK)
+        // Debounced live filter (client-side) saat user mengetik di search/division
+        let debounceTimer;
+        function setupLiveFilter() {
+            const searchInput = document.getElementById('filterSearch');
+            const divisionInput = document.getElementById('filterDivision');
+
+            [searchInput, divisionInput].forEach(inp => {
+                if (!inp) return;
+                inp.addEventListener('input', () => {
+                    clearTimeout(debounceTimer);
+                    debounceTimer = setTimeout(() => {
+                        // Update URL query tanpa reload untuk client-side filter
+                        const url = new URL(window.location.href);
+                        if (searchInput?.value.trim()) url.searchParams.set('search', searchInput.value.trim());
+                        else url.searchParams.delete('search');
+                        if (divisionInput?.value.trim()) url.searchParams.set('division', divisionInput.value.trim());
+                        else url.searchParams.delete('division');
+
+                        window.history.replaceState({}, '', url);
+                        applyClientFilters();
+                    }, 200);
+                });
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', setupLiveFilter);
+    })();
 </script>
 @endpush
