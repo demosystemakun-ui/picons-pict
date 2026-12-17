@@ -406,7 +406,7 @@
         }
     }
 
-    /* 🆕 ═══════════════════════════════════════════════════════════════════
+    /* ═══════════════════════════════════════════════════════════════════════
      *  DEPARTEMEN ACUAN DAILY CONSUMABLE INVENTORY (bisa di-override admin)
      *  Prioritas sumber:
      *    1) Query string ?daily_dept=ID atau ?daily_dept=Nama   (override per-print)
@@ -489,7 +489,7 @@
     </div>
     <div class="toolbar-actions">
 
-        {{-- 🆕 DROPDOWN DEPARTEMEN DAILY INVENTORY --}}
+        {{-- DROPDOWN DEPARTEMEN DAILY INVENTORY --}}
         @if($availableDepts->isNotEmpty())
             <form method="GET" action="{{ url()->current() }}"
                   style="display:inline-flex; align-items:center; gap:6px; margin-right:6px;">
@@ -1083,7 +1083,7 @@
     $startM      = $refDate->copy()->startOfMonth();
     $endM        = $refDate->copy()->endOfMonth();
 
-    /* 🆕 ── Lampiran Inventory Stock: Ambil SEMUA barang stock dari departemen acuan ── */
+    /* ── Lampiran Inventory Stock: Ambil SEMUA barang stock dari departemen acuan ── */
     $inventoryStocks = $dailyInvExplicitOverride
         ? collect()
         : collect($p['inventory_stocks'] ?? $p['stock_attachments'] ?? [])->values();
@@ -1193,7 +1193,7 @@
         return $key !== '' ? [$key => (float) ($inv['min_stock'] ?? 0)] : [];
     });
 
-    /* 🆕 ── Lampiran Daily Inventory (U | I | Stock PER HARI) ── */
+    /* ── Lampiran Daily Inventory (U | I | Stock PER HARI) ── */
     $dailyInventory = $dailyInvExplicitOverride
         ? collect()
         : collect($p['daily_inventory'] ?? [])->values();
@@ -1580,14 +1580,17 @@
     @endforeach
 @endif
 
-{{-- ═══ LAMPIRAN INVENTORY STOCK (SEMUA BARANG DEPARTEMEN PEMBUAT PR) ═══ --}}
+{{-- ═══ LAMPIRAN INVENTORY STOCK (SEMUA BARANG DEPARTEMEN ACUAN) ═══ --}}
 @if($isConsumablePr && $inventoryStocks->isNotEmpty())
     <div class="sheet inventory-stock-section">
         @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
 
         <h2 class="csum-title">INVENTORY STOCK ATTACHMENT</h2>
         <div class="csum-subtitle">
-            Department: {{ $resolvedDeptName !== '' ? $resolvedDeptName : '-' }} &nbsp;|&nbsp; Period: {{ $dailyMonth }}
+            Department: {{ $dailyInvDeptName !== '' ? $dailyInvDeptName : '-' }} &nbsp;|&nbsp; Period: {{ $dailyMonth }}
+            @if($dailyInvExplicitOverride)
+                <span style="margin-left:6px; background:#fef3c7; color:#92400e; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:700;">CUSTOM DEPT</span>
+            @endif
         </div>
 
         <table class="inv-table">
@@ -1630,11 +1633,14 @@
     <div class="sheet daily-inventory-section">
         @if(!empty($isDraft2))<div class="watermark">DRAFT</div>@endif
 
-      <h2 class="csum-title">
-    DAILY CONSUMABLE INVENTORY — {{ strtoupper($dailyInventoryDeptName) }} — {{ strtoupper($dailyMonth) }}
-</h2>
+        <h2 class="csum-title">
+            DAILY CONSUMABLE INVENTORY — {{ strtoupper($dailyInvDeptName) }} — {{ strtoupper($dailyMonth) }}
+        </h2>
         <div class="csum-subtitle">
-            Departemen: {{ $resolvedDeptName !== '' ? $resolvedDeptName : '-' }}
+            Departemen: {{ $dailyInvDeptName !== '' ? $dailyInvDeptName : '-' }}
+            @if($dailyInvExplicitOverride)
+                <span style="margin-left:6px; background:#fef3c7; color:#92400e; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:700;">CUSTOM</span>
+            @endif
         </div>
 
         @foreach($dayRanges as $range)
