@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Department;
 use App\Models\DepartmentStock;
 use App\Models\ProcurementRequest;
 use App\Models\Purchase;
@@ -39,6 +40,49 @@ class PurchaseController extends Controller
             ->first();
     }
 
+    /**
+     * Ambil daftar 3 kelompok tujuan alokasi inventory yang diizinkan:
+     * Office (OFC), International/Exim (EXP), dan Domestic (DOM).
+     */
+    private function getAllowedAllocationDepartments()
+    {
+        return Department::where('is_active', true)
+            ->where(function ($q) {
+                $q->whereIn(DB::raw('UPPER(TRIM(code))'), ['OFC', 'EXP', 'DOM'])
+                  ->orWhereIn(DB::raw('UPPER(TRIM(report_group))'), ['OFFICE', 'EXIM', 'DOMESTIC']);
+            })
+            ->orderBy('name')
+            ->get();
+    }
+
+    /**
+     * Petakan sebuah Department ke target_inventory_type ('office', 'exim', 'domestic').
+     * Mengembalikan null jika bukan salah satu dari 3 kelompok yang diizinkan.
+     */
+    private function mapDepartmentToInventoryType(?Department $department): ?string
+    {
+        if (!$department) {
+            return null;
+        }
+
+        $code  = strtoupper(trim((string) $department->code));
+        $group = strtoupper(trim((string) $department->report_group));
+
+        if ($code === 'OFC' || $group === 'OFFICE') {
+            return 'office';
+        }
+
+        if ($code === 'EXP' || $group === 'EXIM') {
+            return 'exim';
+        }
+
+        if ($code === 'DOM' || $group === 'DOMESTIC') {
+            return 'domestic';
+        }
+
+        return null;
+    }
+
     private function validateProcurementForPo(ProcurementRequest $procurement): ?string
     {
         $finalComparison = $this->resolveFinalComparison($procurement);
@@ -61,7 +105,7 @@ class PurchaseController extends Controller
 
     public function index(Request $request)
     {
-        $user = auth()->user();
+        $user  = auth()->user();
         $query = Purchase::with(['vendor', 'procurementRequest.department'])->latest();
 
         if (!$user->hasAnyRole(['Super Admin', 'Admin'])) {
@@ -215,8 +259,17 @@ class PurchaseController extends Controller
             }
         }
 
-        $purchase->load('items', 'procurementRequest.items.department', 'procurementRequest.finalComparison', 'vendor');
-        return view('procurement.purchase.show', compact('purchase'));
+        $purchase->load(
+            'items',
+            'procurementRequest.items.department',
+            'procurementRequest.finalComparison',
+            'vendor'
+        );
+
+        // Hanya 3 tujuan alokasi yang diizinkan: Office, Exim, Domestic
+        $allocationDepartments = $this->getAllowedAllocationDepartments();
+
+        return view('procurement.purchase.show', compact('purchase', 'allocationDepartments'));
     }
 
     public function receive(Request $request, Purchase $purchase)
@@ -235,16 +288,21 @@ class PurchaseController extends Controller
         }
 
         $validated = $request->validate([
-            'received_date' => 'nullable|date',
-            'items' => 'required|array',
-            'items.*.id' => 'required|exists:purchase_items,id',
-            'items.*.qty_received' => 'required|integer|min:0',
-            'items.*.qty_damaged' => 'required|integer|min:0|lte:items.*.qty_received',
-            'items.*.stock_item_id' => 'nullable|exists:items,id',
-            'items.*.breakdowns' => 'nullable|array',
-            'items.*.breakdowns.*.department_id' => 'required_with:items.*.breakdowns|exists:departments,id',
-            'items.*.breakdowns.*.qty_received' => 'required_with:items.*.breakdowns|integer|min:0',
+            'received_date'                         => 'nullable|date',
+            'items'                                 => 'required|array',
+            'items.*.id'                            => 'required|exists:purchase_items,id',
+            'items.*.qty_received'                  => 'required|integer|min:0',
+            'items.*.qty_damaged'                   => 'required|integer|min:0|lte:items.*.qty_received',
+            'items.*.stock_item_id'                 => 'nullable|exists:items,id',
+            'items.*.breakdowns'                    => 'nullable|array',
+            'items.*.breakdowns.*.department_id'    => 'required_with:items.*.breakdowns|exists:departments,id',
+            'items.*.breakdowns.*.qty_received'     => 'required_with:items.*.breakdowns|integer|min:0',
+            'items.*.breakdowns.*.notes'            => 'nullable|string|max:500',
         ]);
+
+        // Pre-load 3 departemen alokasi yang sah
+        $allowedDepartments = $this->getAllowedAllocationDepartments()->keyBy('id');
+        $hasAllocationTable = Schema::hasTable('inventory_allocations');
 
         DB::beginTransaction();
         try {
@@ -267,13 +325,17 @@ class PurchaseController extends Controller
                 if (!empty($data['breakdowns'])) {
                     $totalAlokasi = (int) collect($data['breakdowns'])->sum('qty_received');
 
+                    if ($totalAlokasi > $qtyReceived) {
+                        throw new \Exception("Total alokasi ({$totalAlokasi}) melebihi Qty Datang ({$qtyReceived}) untuk item {$item->product_name}.");
+                    }
+
                     if ($totalAlokasi !== $qtyReceived) {
-                        throw new \Exception("Total alokasi departemen ({$totalAlokasi}) tidak sama dengan Qty Datang ({$qtyReceived}) untuk item {$item->product_name}.");
+                        throw new \Exception("Total alokasi ({$totalAlokasi}) tidak sama dengan Qty Datang ({$qtyReceived}) untuk item {$item->product_name}.");
                     }
 
                     $stockItemId = $data['stock_item_id'] ?? null;
                     if (!$stockItemId) {
-                        throw new \Exception("Pilih barang stok untuk item {$item->product_name} sebelum mengalokasikan ke departemen.");
+                        throw new \Exception("Pilih barang stok untuk item {$item->product_name} sebelum mengalokasikan ke inventory.");
                     }
 
                     foreach ($data['breakdowns'] as $bd) {
@@ -282,9 +344,19 @@ class PurchaseController extends Controller
                             continue;
                         }
 
+                        $targetDeptId = (int) $bd['department_id'];
+                        $targetDept   = $allowedDepartments->get($targetDeptId);
+                        $invType      = $this->mapDepartmentToInventoryType($targetDept);
+
+                        // Tolak jika bukan Office, International/Exim, atau Domestic
+                        if (!$targetDept || !$invType) {
+                            $invalidName = Department::where('id', $targetDeptId)->value('name') ?? "ID {$targetDeptId}";
+                            throw new \Exception("Tujuan alokasi '{$invalidName}' tidak diizinkan. Alokasi inventory hanya boleh ke: Office, International/Exim, atau Domestic.");
+                        }
+
                         $departmentStock = DepartmentStock::firstOrCreate(
                             [
-                                'department_id' => $bd['department_id'],
+                                'department_id' => $targetDept->id,
                                 'item_id'       => $stockItemId,
                             ],
                             ['stock' => 0]
@@ -297,8 +369,23 @@ class PurchaseController extends Controller
                             'department_stock_id' => $departmentStock->id,
                             'user_id'             => auth()->id(),
                             'quantity_in'         => $qty,
-                            'note'                => 'Penerimaan PO ' . $purchase->po_number,
+                            'note'                => 'Penerimaan PO ' . $purchase->po_number . ' → ' . strtoupper($invType),
                         ]);
+
+                        // Catat ke tabel inventory_allocations jika tabel sudah dimigrasi
+                        if ($hasAllocationTable) {
+                            DB::table('inventory_allocations')->insert([
+                                'goods_receipt_item_id' => $item->id,
+                                'target_inventory_type' => $invType,
+                                'target_division_id'    => $invType === 'office' ? null : $targetDept->id,
+                                'quantity_allocated'    => $qty,
+                                'allocated_by'          => auth()->id(),
+                                'allocated_at'          => now(),
+                                'notes'                 => $bd['notes'] ?? ('Alokasi PO ' . $purchase->po_number),
+                                'created_at'            => now(),
+                                'updated_at'            => now(),
+                            ]);
+                        }
                     }
                 }
             }
@@ -316,7 +403,7 @@ class PurchaseController extends Controller
             $purchase->update($purchaseUpdate);
 
             $procurementRequest = $purchase->procurementRequest;
-            $finalComparison = $procurementRequest ? $this->resolveFinalComparison($procurementRequest) : null;
+            $finalComparison    = $procurementRequest ? $this->resolveFinalComparison($procurementRequest) : null;
             if (
                 $allReceived
                 && $finalComparison
@@ -326,7 +413,7 @@ class PurchaseController extends Controller
             }
 
             DB::commit();
-            return back()->with('success', 'Data penerimaan barang berhasil disimpan dan didistribusikan ke departemen.');
+            return back()->with('success', 'Data penerimaan barang berhasil disimpan dan dialokasikan ke kelompok inventory (Office / Exim / Domestic).');
         } catch (\Throwable $e) {
             DB::rollBack();
             return back()->with('error', 'Gagal memproses penerimaan: ' . $e->getMessage())->withInput();

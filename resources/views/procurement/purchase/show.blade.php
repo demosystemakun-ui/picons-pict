@@ -10,7 +10,15 @@
     $finalComp   = $pr?->finalComparison;
     $vendor      = $purchase->vendor;
     $items       = $purchase->items;
-    $departments = \App\Models\Department::orderBy('name')->get(['id', 'name']);
+$departments = isset($allocationDepartments)
+    ? $allocationDepartments->map(fn ($d) => ['id' => $d->id, 'name' => $d->name])->values()
+    : \App\Models\Department::where('is_active', true)
+        ->where(function ($q) {
+            $q->whereIn(\Illuminate\Support\Facades\DB::raw('UPPER(TRIM(code))'), ['OFC', 'EXP', 'DOM'])
+              ->orWhereIn(\Illuminate\Support\Facades\DB::raw('UPPER(TRIM(report_group))'), ['OFFICE', 'EXIM', 'DOMESTIC']);
+        })
+        ->orderBy('name')
+        ->get(['id', 'name']);
     $stockItems  = \App\Models\Item::orderBy('item_name')->get(['id', 'item_code', 'item_name']);
 
     // Ambil data kategori & unit untuk form tambah barang baru
@@ -434,11 +442,12 @@
     @endif
     @endif
 
-    function deptOptions() {
-        return '<option value="">Pilih departemen</option>' +
-            DEPARTMENTS.map(d => `<option value="${d.id}">${String(d.name).replace(/</g, '&lt;')}</option>`).join('');
-    }
+  function deptOptions() {
+    return '<option value="">Pilih tujuan alokasi (Office / Exim / Domestic)</option>' +
+        DEPARTMENTS.map(d => `<option value="${d.id}">${String(d.name).replace(/</g, '&lt;')}</option>`).join('');
+}
 
+// jdbjdjadhaj
     function updateSum(itemIndex) {
         const wrap   = document.getElementById('breakdowns-' + itemIndex);
         const sumEl  = document.getElementById('breakdown-sum-' + itemIndex);

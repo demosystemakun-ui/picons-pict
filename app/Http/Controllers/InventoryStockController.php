@@ -74,33 +74,54 @@ class InventoryStockController extends Controller
      *              karena stok yang tercatat atas nama "Operations" adalah stok operasional Exim/International
      *              (EXP/INT, HSE, FEM, PFSO, SHP, IT, dll.).
      */
-    private function resolveDivisionGroups(): array
-    {
-        $departments = Department::where('is_active', true)->get();
+   private function resolveDivisionGroups(): array
+{
+    $departments = Department::where('is_active', true)->get();
 
-        $domesticIds = $departments->filter(function ($d) {
-            return strtoupper(trim((string) $d->code)) === 'DOM'
-                || strtoupper(trim((string) $d->report_group)) === 'DOMESTIC';
-        })->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+    $domesticIds = $departments->filter(fn ($d) =>
+        strtoupper(trim((string) $d->code)) === 'DOM'
+        || strtoupper(trim((string) $d->report_group)) === 'DOMESTIC'
+    )->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
 
-        $officeIds = $departments->filter(function ($d) {
-            return strtoupper(trim((string) $d->code)) === 'OFC'
-                || strtoupper(trim((string) $d->report_group)) === 'OFFICE'
-                || $d->type === 'admin'
-                || (bool) $d->is_admin_only;
-        })->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+    $officeIds = $departments->filter(fn ($d) =>
+        strtoupper(trim((string) $d->code)) === 'OFC'
+        || strtoupper(trim((string) $d->report_group)) === 'OFFICE'
+    )->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
 
-        $eximIds = $departments->filter(function ($d) use ($domesticIds, $officeIds) {
-            return ! in_array((int) $d->id, $domesticIds, true)
-                && ! in_array((int) $d->id, $officeIds, true);
-        })->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+    $eximIds = $departments->filter(fn ($d) =>
+        strtoupper(trim((string) $d->code)) === 'EXP'
+        || strtoupper(trim((string) $d->report_group)) === 'EXIM'
+    )->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
 
-        return [
-            'exim'     => $eximIds,
-            'domestic' => $domesticIds,
-            'office'   => $officeIds,
-        ];
+    return [
+        'exim'     => $eximIds,
+        'domestic' => $domesticIds,
+        'office'   => $officeIds,
+    ];
+}
+
+private function usableDepartmentIds(): ?array
+{
+    if ($this->isPrivileged()) {
+        return null;
     }
+
+    $userDeptId = (int) (auth()->user()?->department_id ?? 0);
+    $groups     = $this->resolveDivisionGroups();
+
+    // User International/Exim: boleh Office + Exim
+    if (in_array($userDeptId, $groups['exim'], true)) {
+        return array_values(array_unique(array_merge($groups['office'], $groups['exim'])));
+    }
+
+    // User Domestic: boleh Office + Domestic
+    if (in_array($userDeptId, $groups['domestic'], true)) {
+        return array_values(array_unique(array_merge($groups['office'], $groups['domestic'])));
+    }
+
+    // User FPSO, Shipping Arrangement, FEM, System, HSE, Office: HANYA boleh Office
+    return $groups['office'];
+}
 
     /**
      * Ubah kode departemen (mis. dari link lama ?department_id=) menjadi key grup.
