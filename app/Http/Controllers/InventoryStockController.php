@@ -367,6 +367,20 @@ class InventoryStockController extends Controller
         ));
     }
 
+    public function destroy($id)
+{
+    if (!$this->isPrivileged()) {
+        abort(403, 'Hanya Admin dan Super Admin yang dapat menghapus data stok.');
+    }
+
+    $stock = DepartmentStock::findOrFail($id);
+    $itemName = $stock->item->item_name ?? 'item';
+    $stock->delete();
+
+    return back()->with('success', "Data stok '{$itemName}' berhasil dihapus.");
+}
+                
+
     /* ═══════════════════════════════════════════════════════════════
        GET ITEMS BY DEPARTMENT (AJAX)
     ═══════════════════════════════════════════════════════════════ */

@@ -90,6 +90,11 @@ Route::middleware(['auth'])->group(function () {
     ->name('inventory.stock.update-allocation')
     ->middleware('role:Super Admin|Admin');
 
+    Route::delete('/inventory/stock/{id}', [InventoryStockController::class, 'destroy'])
+    ->name('inventory.stock.destroy')
+    ->middleware('role:Super Admin|Admin');
+
+
     });
 
     Route::middleware(['role:Super Admin'])->group(function () {
