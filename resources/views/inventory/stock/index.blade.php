@@ -230,7 +230,6 @@
         Hapus
     </button>
 </form>
-
                                     @endif
 
                                     @if(!$isOut && $canUse)

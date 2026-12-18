@@ -100,6 +100,32 @@ class InventoryStockController extends Controller
     ];
 }
 
+public function quickStoreItem(Request $request)
+{
+    $validated = $request->validate([
+        'department_id' => 'required|exists:departments,id',
+        'item_code'     => 'required|string|max:50|unique:items,item_code',
+        'item_name'     => 'required|string|max:255',
+    ], [
+        'item_code.unique' => 'Kode barang sudah digunakan.',
+        'item_code.required' => 'Kode barang wajib diisi.',
+        'item_name.required' => 'Nama barang wajib diisi.',
+    ]);
+
+    // Simpan ke tabel master barang
+    $item = Item::create([
+        'department_id' => $validated['department_id'], // Hapus baris ini jika tabel items tidak punya department_id
+        'item_code'     => $validated['item_code'],
+        'item_name'     => $validated['item_name'],
+    ]);
+
+    return response()->json([
+        'success' => true,
+        'message' => 'Barang baru berhasil ditambahkan.',
+        'item'    => $item,
+    ]);
+}
+
 
 
     /**
