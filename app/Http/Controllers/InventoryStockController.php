@@ -1013,15 +1013,18 @@ public function quickStoreItem(Request $request)
        CREATE, STORE, USE
     ═══════════════════════════════════════════════════════════════ */
     public function create()
-    {
-        $manageableIds = $this->ownGroupDepartmentIds();
+{
+    $manageableIds = $this->ownGroupDepartmentIds();
 
-        $departments = $manageableIds === null
-            ? Department::whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])->orderBy('name')->get()
-            : Department::whereIn('id', $manageableIds)->whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])->orderBy('name')->get();
+    $departments = $manageableIds === null
+        ? Department::whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])->orderBy('name')->get()
+        : Department::whereIn('id', $manageableIds)->whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])->orderBy('name')->get();
 
-        return view('inventory.stock.create', compact('departments'));
-    }
+    $categories = Category::orderBy('name')->get();
+    $units      = Unit::orderBy('name')->get();
+
+    return view('inventory.stock.create', compact('departments', 'categories', 'units'));
+}
 
     public function store(Request $request)
     {
