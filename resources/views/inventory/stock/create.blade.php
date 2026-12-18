@@ -95,11 +95,20 @@
 
             {{-- Item --}}
             <div>
-                <label for="item_id" class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                    Pilih Barang / Item <span class="text-red-500">*</span>
-                </label>
+                <div class="flex items-center justify-between mb-2">
+                    <label for="item_id" class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                        Pilih Barang / Item <span class="text-red-500">*</span>
+                    </label>
+                    <button type="button" id="btnOpenNewItemModal"
+                            class="inline-flex items-center gap-1 rounded-md bg-primary-50 dark:bg-primary-900/30 px-2.5 py-1 text-xs font-semibold text-primary-600 hover:bg-primary-100 dark:text-primary-400 dark:hover:bg-primary-900/50 transition">
+                        <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                        </svg>
+                        Tambah Barang Baru
+                    </button>
+                </div>
                 <div class="relative">
-                    <select name="item_id" id="item_id" required
+                    <select name="item_id" id="item_id" required disabled
                             class="appearance-none w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 pl-3 pr-9 py-2.5 text-sm text-gray-900 dark:text-white shadow-sm focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
                         <option value="">— Pilih Departemen Terlebih Dahulu —</option>
                     </select>
@@ -122,7 +131,7 @@
                            value="{{ old('stock', 0) }}" required
                            placeholder="0"
                            class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 pl-3 pr-16 py-2.5 text-sm text-gray-900 dark:text-white shadow-sm placeholder:text-gray-400 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition">
-                    <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-gray-400 dark:text-gray-500">
+                    <span id="unitLabel" class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-gray-400 dark:text-gray-500">
                         Unit
                     </span>
                 </div>
@@ -151,6 +160,79 @@
         </footer>
     </form>
 </div>
+
+{{-- MODAL TAMBAH BARANG BARU --}}
+<div id="newItemModal" class="fixed inset-0 z-50 hidden overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+    <div class="flex min-h-screen items-center justify-center p-4 text-center sm:p-0">
+        {{-- Backdrop --}}
+        <div id="newItemModalBackdrop" class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity"></div>
+
+        {{-- Modal Panel --}}
+        <div class="relative w-full max-w-md transform overflow-hidden rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-left shadow-xl transition-all">
+            <form id="newItemForm">
+                <div class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
+                    <h3 class="text-base font-semibold text-gray-900 dark:text-white" id="modal-title">
+                        Tambah Barang Baru
+                    </h3>
+                    <button type="button" id="btnCloseNewItemModal" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">
+                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="p-6 space-y-4">
+                    <div id="newItemError" class="hidden rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/60 p-3 text-xs text-red-700 dark:text-red-300"></div>
+
+                    <div>
+                        <label for="new_item_code" class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
+                            Kode Barang <span class="text-red-500">*</span>
+                        </label>
+                        <input type="text" id="new_item_code" name="item_code" required placeholder="Contoh: ITM-001"
+                               class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20">
+                    </div>
+
+                    <div>
+                        <label for="new_item_name" class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
+                            Nama Barang <span class="text-red-500">*</span>
+                        </label>
+                        <input type="text" id="new_item_name" name="item_name" required placeholder="Contoh: Kertas A4 80gsm"
+                               class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20">
+                    </div>
+
+                    <div>
+                        <label for="new_item_unit" class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
+                            Satuan <span class="text-red-500">*</span>
+                        </label>
+                        <select id="new_item_unit" name="unit" required
+                                class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20">
+                            <option value="Pcs">Pcs</option>
+                            <option value="Pak">Pak</option>
+                            <option value="Rim">Rim</option>
+                            <option value="Bottle">Bottle</option>
+                            <option value="Dus">Dus</option>
+                            <option value="Litter">Litter</option>
+                            <option value="Roll">Roll</option>
+                            <option value="Kg">Kg</option>
+                            <option value="Box">Box</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="px-6 py-4 border-t border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 flex justify-end gap-2">
+                    <button type="button" id="btnCancelNewItemModal"
+                            class="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
+                        Batal
+                    </button>
+                    <button type="submit" id="btnSubmitNewItem"
+                            class="rounded-lg bg-primary-600 px-4 py-2 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
+                        Simpan Barang
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 @endsection
 
 @push('scripts')
@@ -158,12 +240,31 @@
 document.addEventListener('DOMContentLoaded', function () {
     const departmentSelect = document.getElementById('department_id');
     const itemSelect = document.getElementById('item_id');
+    const unitLabel = document.getElementById('unitLabel');
     const itemsUrl = "{{ route('inventory.stock.items-by-department') }}";
+    const storeItemUrl = "{{ route('inventory.stock.items.store') }}";
     const oldItemId = "{{ old('item_id') }}";
+
+    // Modal elements
+    const modal = document.getElementById('newItemModal');
+    const btnOpen = document.getElementById('btnOpenNewItemModal');
+    const btnClose = document.getElementById('btnCloseNewItemModal');
+    const btnCancel = document.getElementById('btnCancelNewItemModal');
+    const backdrop = document.getElementById('newItemModalBackdrop');
+    const newItemForm = document.getElementById('newItemForm');
+    const newItemError = document.getElementById('newItemError');
+    const btnSubmit = document.getElementById('btnSubmitNewItem');
+
+    function updateUnitLabel() {
+        const selectedOption = itemSelect.options[itemSelect.selectedIndex];
+        const unit = selectedOption ? selectedOption.getAttribute('data-unit') : null;
+        unitLabel.textContent = unit || 'Unit';
+    }
 
     function loadItems(departmentId, selectedItemId = null) {
         itemSelect.innerHTML = '<option value="">— Memuat barang... —</option>';
         itemSelect.disabled = true;
+        unitLabel.textContent = 'Unit';
 
         if (!departmentId) {
             itemSelect.innerHTML = '<option value="">— Pilih Departemen Terlebih Dahulu —</option>';
@@ -185,6 +286,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
                 if (items.length === 0) {
                     itemSelect.innerHTML = '<option value="">— Tidak ada barang tersedia —</option>';
+                    itemSelect.disabled = false;
                     return;
                 }
 
@@ -192,6 +294,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     const option = document.createElement('option');
                     option.value = item.id;
                     option.textContent = `${item.item_code} — ${item.item_name}`;
+                    if (item.unit) option.setAttribute('data-unit', item.unit);
 
                     if (selectedItemId && selectedItemId == item.id) {
                         option.selected = true;
@@ -201,6 +304,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 });
 
                 itemSelect.disabled = false;
+                updateUnitLabel();
             })
             .catch(error => {
                 console.error('Error loading items:', error);
@@ -212,12 +316,77 @@ document.addEventListener('DOMContentLoaded', function () {
         loadItems(this.value);
     });
 
-    // Load saat halaman pertama dibuka
+    itemSelect.addEventListener('change', updateUnitLabel);
+
     if (departmentSelect.value) {
         loadItems(departmentSelect.value, oldItemId);
-    } else {
-        itemSelect.innerHTML = '<option value="">— Pilih Departemen Terlebih Dahulu —</option>';
     }
+
+    function openModal() {
+        if (!departmentSelect.value) {
+            alert('Silakan pilih departemen terlebih dahulu sebelum menambahkan barang baru.');
+            departmentSelect.focus();
+            return;
+        }
+        newItemError.classList.add('hidden');
+        newItemError.textContent = '';
+        modal.classList.remove('hidden');
+        document.getElementById('new_item_code').focus();
+    }
+
+    function closeModal() {
+        modal.classList.add('hidden');
+        newItemForm.reset();
+    }
+
+    btnOpen.addEventListener('click', openModal);
+    btnClose.addEventListener('click', closeModal);
+    btnCancel.addEventListener('click', closeModal);
+    backdrop.addEventListener('click', closeModal);
+
+    newItemForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        newItemError.classList.add('hidden');
+        btnSubmit.disabled = true;
+        btnSubmit.textContent = 'Menyimpan...';
+
+        const payload = {
+            department_id: departmentSelect.value,
+            item_code: document.getElementById('new_item_code').value,
+            item_name: document.getElementById('new_item_name').value,
+            unit: document.getElementById('new_item_unit').value,
+        };
+
+        fetch(storeItemUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: JSON.stringify(payload)
+        })
+            .then(async response => {
+                const data = await response.json();
+                if (!response.ok) {
+                    throw new Error(data.message || 'Gagal menyimpan barang baru.');
+                }
+                return data;
+            })
+            .then(item => {
+                loadItems(departmentSelect.value, item.id);
+                closeModal();
+            })
+            .catch(err => {
+                newItemError.textContent = err.message;
+                newItemError.classList.remove('hidden');
+            })
+            .finally(() => {
+                btnSubmit.disabled = false;
+                btnSubmit.textContent = 'Simpan Barang';
+            });
+    });
 });
 </script>
 @endpush
