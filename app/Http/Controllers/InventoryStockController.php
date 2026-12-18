@@ -103,20 +103,25 @@ class InventoryStockController extends Controller
 public function quickStoreItem(Request $request)
 {
     $validated = $request->validate([
-        'department_id' => 'required|exists:departments,id',
-        'item_code'     => 'required|string|max:50|unique:items,item_code',
-        'item_name'     => 'required|string|max:255',
+        'item_code'   => 'required|string|max:50|unique:items,item_code',
+        'item_name'   => 'required|string|max:255',
+        'category_id' => 'required|exists:categories,id',
+        'unit_id'     => 'required|exists:units,id',
     ], [
-        'item_code.unique' => 'Kode barang sudah digunakan.',
-        'item_code.required' => 'Kode barang wajib diisi.',
-        'item_name.required' => 'Nama barang wajib diisi.',
+        'item_code.unique'     => 'Kode barang sudah digunakan.',
+        'item_code.required'   => 'Kode barang wajib diisi.',
+        'item_name.required'   => 'Nama barang wajib diisi.',
+        'category_id.required' => 'Kategori wajib dipilih.',
+        'unit_id.required'     => 'Satuan wajib dipilih.',
     ]);
 
-    // Simpan ke tabel master barang
     $item = Item::create([
-        'department_id' => $validated['department_id'], // Hapus baris ini jika tabel items tidak punya department_id
         'item_code'     => $validated['item_code'],
         'item_name'     => $validated['item_name'],
+        'category_id'   => $validated['category_id'],
+        'unit_id'       => $validated['unit_id'],
+        'minimum_stock' => 0,
+        'current_stock' => 0,
     ]);
 
     return response()->json([
@@ -125,6 +130,7 @@ public function quickStoreItem(Request $request)
         'item'    => $item,
     ]);
 }
+
 
 
 

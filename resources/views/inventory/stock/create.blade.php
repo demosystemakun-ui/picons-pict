@@ -350,12 +350,13 @@ const storeItemUrl = "{{ route('inventory.stock.quick-store-item') }}";
         btnSubmit.disabled = true;
         btnSubmit.textContent = 'Menyimpan...';
 
-        const payload = {
-            department_id: departmentSelect.value,
-            item_code: document.getElementById('new_item_code').value,
-            item_name: document.getElementById('new_item_name').value,
-            unit: document.getElementById('new_item_unit').value,
-        };
+       const payload = {
+    item_code: document.getElementById('new_item_code').value.trim(),
+    item_name: document.getElementById('new_item_name').value.trim(),
+    category_id: document.getElementById('new_category_id').value,
+    unit_id: document.getElementById('new_unit_id').value,
+};
+
 
         fetch(storeItemUrl, {
             method: 'POST',
