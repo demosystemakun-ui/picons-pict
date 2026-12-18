@@ -242,7 +242,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const itemSelect = document.getElementById('item_id');
     const unitLabel = document.getElementById('unitLabel');
     const itemsUrl = "{{ route('inventory.stock.items-by-department') }}";
-    const storeItemUrl = "{{ route('inventory.stock.items.store') }}";
+const storeItemUrl = "{{ route('inventory.stock.quick-store-item') }}";
     const oldItemId = "{{ old('item_id') }}";
 
     // Modal elements
