@@ -94,8 +94,9 @@ Route::middleware(['auth'])->group(function () {
     ->name('inventory.stock.destroy')
     ->middleware('role:Super Admin|Admin');
 
-    Route::post('/inventory/stock/quick-store-item', [StockController::class, 'quickStoreItem'])
+   Route::post('/inventory/stock/quick-store-item', [InventoryStockController::class, 'quickStoreItem'])
     ->name('inventory.stock.quick-store-item');
+
 
 
 
