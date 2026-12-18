@@ -201,20 +201,28 @@
                     </div>
 
                     <div>
-                        <label for="new_item_unit" class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
+                        <label for="new_category_id" class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
+                            Kategori <span class="text-red-500">*</span>
+                        </label>
+                        <select id="new_category_id" name="category_id" required
+                                class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20">
+                            <option value="">— Pilih Kategori —</option>
+                            @foreach($categories as $category)
+                                <option value="{{ $category->id }}">{{ $category->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div>
+                        <label for="new_unit_id" class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
                             Satuan <span class="text-red-500">*</span>
                         </label>
-                        <select id="new_item_unit" name="unit" required
+                        <select id="new_unit_id" name="unit_id" required
                                 class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20">
-                            <option value="Pcs">Pcs</option>
-                            <option value="Pak">Pak</option>
-                            <option value="Rim">Rim</option>
-                            <option value="Bottle">Bottle</option>
-                            <option value="Dus">Dus</option>
-                            <option value="Litter">Litter</option>
-                            <option value="Roll">Roll</option>
-                            <option value="Kg">Kg</option>
-                            <option value="Box">Box</option>
+                            <option value="">— Pilih Satuan —</option>
+                            @foreach($units as $unit)
+                                <option value="{{ $unit->id }}">{{ $unit->name }}</option>
+                            @endforeach
                         </select>
                     </div>
                 </div>
@@ -242,7 +250,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const itemSelect = document.getElementById('item_id');
     const unitLabel = document.getElementById('unitLabel');
     const itemsUrl = "{{ route('inventory.stock.items-by-department') }}";
-const storeItemUrl = "{{ route('inventory.stock.quick-store-item') }}";
+    const storeItemUrl = "{{ route('inventory.stock.quick-store-item') }}";
     const oldItemId = "{{ old('item_id') }}";
 
     // Modal elements
@@ -350,13 +358,13 @@ const storeItemUrl = "{{ route('inventory.stock.quick-store-item') }}";
         btnSubmit.disabled = true;
         btnSubmit.textContent = 'Menyimpan...';
 
-       const payload = {
-    item_code: document.getElementById('new_item_code').value.trim(),
-    item_name: document.getElementById('new_item_name').value.trim(),
-    category_id: document.getElementById('new_category_id').value,
-    unit_id: document.getElementById('new_unit_id').value,
-};
-
+        const payload = {
+            department_id: departmentSelect.value,
+            item_code: document.getElementById('new_item_code').value.trim(),
+            item_name: document.getElementById('new_item_name').value.trim(),
+            category_id: document.getElementById('new_category_id').value,
+            unit_id: document.getElementById('new_unit_id').value,
+        };
 
         fetch(storeItemUrl, {
             method: 'POST',
@@ -375,8 +383,9 @@ const storeItemUrl = "{{ route('inventory.stock.quick-store-item') }}";
                 }
                 return data;
             })
-            .then(item => {
-                loadItems(departmentSelect.value, item.id);
+            .then(data => {
+                const newItemId = data.item ? data.item.id : data.id;
+                loadItems(departmentSelect.value, newItemId);
                 closeModal();
             })
             .catch(err => {
