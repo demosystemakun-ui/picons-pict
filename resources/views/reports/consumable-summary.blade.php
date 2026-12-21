@@ -58,12 +58,33 @@
                 Kembali
             </a>
             <button type="button"
+                    onclick="openManualModal()"
+                    class="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-semibold text-white shadow-sm">
+                + Add Manual Data
+            </button>
+            <button type="button"
                     onclick="window.print()"
                     class="rounded-lg bg-teal-600 hover:bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-sm">
                 Print Rekap (Landscape)
             </button>
         </div>
     </div>
+
+    {{-- NOTIFIKASI --}}
+    @if(session('success'))
+        <div class="no-print rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 text-sm font-medium">
+            {{ session('success') }}
+        </div>
+    @endif
+    @if($errors->any())
+        <div class="no-print rounded-xl bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 text-sm">
+            <ul class="list-disc pl-5 space-y-0.5">
+                @foreach($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
 
     {{-- FILTER --}}
     <form method="GET"
@@ -153,6 +174,17 @@
                                 <td rowspan="{{ $rowspan }}" class="font-mono text-[10.5px] align-top">
                                     <div class="font-bold">{{ $group->pr_no }}</div>
                                     <div class="text-gray-600">{{ $group->pr_date }}</div>
+                                    @if(!empty($group->is_manual))
+                                        <div class="mt-1 flex items-center gap-2 no-print font-sans">
+                                            <span class="inline-block rounded bg-indigo-100 text-indigo-700 px-1.5 py-0.5 text-[9px] font-semibold">Manual</span>
+                                            <form method="POST" action="{{ route('reports.consumable-summary.manual.destroy', $group->manual_id) }}"
+                                                  onsubmit="return confirm('Hapus data manual ini?');">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="text-[10px] text-rose-600 hover:underline font-semibold">Hapus</button>
+                                            </form>
+                                        </div>
+                                    @endif
                                 </td>
                             @endif
 
@@ -196,4 +228,137 @@
         </table>
     </section>
 </div>
+
+{{-- MODAL INPUT DATA MANUAL --}}
+<div id="manualModal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 overflow-y-auto">
+    <div class="w-full max-w-3xl rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-xl overflow-hidden my-8">
+        <div class="flex items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-gray-700">
+            <div>
+                <h2 class="text-base font-bold text-gray-900 dark:text-white">Tambah Data Manual (Historis / Non-Sistem)</h2>
+                <p class="text-xs text-gray-500">Data akan digabung ke rekap &amp; ikut tercetak di laporan.</p>
+            </div>
+            <button type="button" onclick="closeManualModal()" class="text-gray-400 hover:text-gray-600 text-xl font-bold">&times;</button>
+        </div>
+
+        <form method="POST" action="{{ route('reports.consumable-summary.manual.store') }}" class="p-5 space-y-4">
+            @csrf
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Number PR *</label>
+                    <input type="text" name="pr_no" required placeholder="Contoh: 342/PR/OPS/PICT-..."
+                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Request Date *</label>
+                    <input type="date" name="pr_date" required value="{{ now()->format('Y-m-d') }}"
+                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Divisi *</label>
+                    <select name="division" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                        <option value="Office">Office</option>
+                        <option value="Exim">Exim</option>
+                        <option value="Domestic">Domestic</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">PIC *</label>
+                    <input type="text" name="pic" required placeholder="Nama PIC"
+                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Procurement Date *</label>
+                    <input type="date" name="procurement_date" required value="{{ now()->format('Y-m-d') }}"
+                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Date of Order *</label>
+                    <input type="date" name="order_date" required value="{{ now()->format('Y-m-d') }}"
+                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                </div>
+                <div class="sm:col-span-2">
+                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Vendor (Opsional)</label>
+                    <input type="text" name="vendor_name" placeholder="Nama vendor / toko"
+                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Delivery Date (Kosong = Pending)</label>
+                    <input type="date" name="delivery_date"
+                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                </div>
+            </div>
+
+            <div class="border-t border-gray-200 dark:border-gray-700 pt-4">
+                <div class="flex items-center justify-between mb-2">
+                    <label class="text-xs font-bold text-gray-800 dark:text-gray-200 uppercase">Daftar Item</label>
+                    <button type="button" onclick="addManualItemRow()"
+                            class="rounded-md bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 px-2.5 py-1 text-xs font-semibold text-gray-800 dark:text-gray-100">
+                        + Tambah Baris
+                    </button>
+                </div>
+
+                <div id="manualItemsWrapper" class="space-y-2">
+                    <div class="grid grid-cols-12 gap-2 items-center manual-item-row">
+                        <input type="text" name="items[0][item_name]" required placeholder="Nama item..."
+                               class="col-span-6 rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-1.5">
+                        <input type="number" step="0.01" min="0.01" name="items[0][qty]" required placeholder="Qty" value="1"
+                               class="col-span-2 rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-1.5">
+                        <input type="text" name="items[0][unit]" required placeholder="Satuan" value="Pcs"
+                               class="col-span-3 rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-1.5">
+                        <button type="button" onclick="removeManualItemRow(this)" class="col-span-1 text-rose-500 hover:text-rose-700 text-sm font-bold text-center">&times;</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-3 border-t border-gray-200 dark:border-gray-700">
+                <button type="button" onclick="closeManualModal()" class="rounded-lg border border-gray-300 px-4 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200">
+                    Batal
+                </button>
+                <button type="submit" class="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-semibold text-white">
+                    Simpan Data Manual
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    let manualItemIndex = 1;
+
+    function openManualModal() {
+        const modal = document.getElementById('manualModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    }
+
+    function closeManualModal() {
+        const modal = document.getElementById('manualModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+
+    function addManualItemRow() {
+        const wrapper = document.getElementById('manualItemsWrapper');
+        const row = document.createElement('div');
+        row.className = 'grid grid-cols-12 gap-2 items-center manual-item-row';
+        row.innerHTML = `
+            <input type="text" name="items[${manualItemIndex}][item_name]" required placeholder="Nama item..."
+                   class="col-span-6 rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-1.5">
+            <input type="number" step="0.01" min="0.01" name="items[${manualItemIndex}][qty]" required placeholder="Qty" value="1"
+                   class="col-span-2 rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-1.5">
+            <input type="text" name="items[${manualItemIndex}][unit]" required placeholder="Satuan" value="Pcs"
+                   class="col-span-3 rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-1.5">
+            <button type="button" onclick="removeManualItemRow(this)" class="col-span-1 text-rose-500 hover:text-rose-700 text-sm font-bold text-center">&times;</button>
+        `;
+        wrapper.appendChild(row);
+        manualItemIndex++;
+    }
+
+    function removeManualItemRow(btn) {
+        const rows = document.querySelectorAll('.manual-item-row');
+        if (rows.length > 1) {
+            btn.closest('.manual-item-row').remove();
+        }
+    }
+</script>
 @endsection

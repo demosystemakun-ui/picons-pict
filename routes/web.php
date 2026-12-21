@@ -236,6 +236,12 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/reports/inventory-stock', [ReportController::class, 'inventoryStock'])
         ->name('reports.inventory-stock')
         ->middleware('role:Super Admin|Admin');
+        Route::post('/reports/consumable-summary/manual', [ReportController::class, 'storeManualConsumableSummary'])
+    ->name('reports.consumable-summary.manual.store');
+
+Route::delete('/reports/consumable-summary/manual/{manual}', [ReportController::class, 'destroyManualConsumableSummary'])
+    ->name('reports.consumable-summary.manual.destroy');
+
 });
 
 /* ═══════════════════════════════════════════════════════════════════

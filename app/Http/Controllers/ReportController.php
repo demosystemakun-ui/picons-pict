@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use App\Models\ManualConsumableSummary;
+
 
 class ReportController extends Controller
 {
@@ -76,7 +78,7 @@ class ReportController extends Controller
             });
     }
 
-    public function consumableSummary(Request $request)
+     public function consumableSummary(Request $request)
     {
         $division  = trim((string) $request->query('division', ''));
         $pic       = trim((string) $request->query('pic', ''));
@@ -110,7 +112,7 @@ class ReportController extends Controller
         $hasReceivedAt   = Schema::hasColumn($purchaseTable, 'received_at');
         $hasDeliveryDate = Schema::hasColumn($purchaseTable, 'delivery_date');
 
-        $groups = $procurements->map(function ($pr) use ($hasReceivedDate, $hasReceivedAt, $hasDeliveryDate) {
+        $systemGroups = $procurements->map(function ($pr) use ($hasReceivedDate, $hasReceivedAt, $hasDeliveryDate) {
             $purchase = $pr->purchase
                 ?? (isset($pr->purchases) ? $pr->purchases->sortByDesc('id')->first() : null);
 
@@ -155,6 +157,9 @@ class ReportController extends Controller
             }
 
             return (object) [
+                'is_manual'        => false,
+                'manual_id'        => null,
+                'sort_date'        => optional($pr->created_at)->timestamp ?? 0,
                 'pr_no'            => $pr->finalComparison?->final_number ?: $pr->no,
                 'pr_awal_no'       => $pr->no,
                 'pr_date'          => optional($pr->created_at)->format('d-M-y') ?? '-',
@@ -170,18 +175,71 @@ class ReportController extends Controller
             ];
         });
 
+        // Ambil & gabungkan data input manual
+        $manualGroups = collect();
+        if (Schema::hasTable('manual_consumable_summaries')) {
+            $manuals = ManualConsumableSummary::with('items')
+                ->when($division !== '', fn (Builder $q) => $q->where('division', $division))
+                ->when($pic !== '', fn (Builder $q) => $q->where('pic', 'like', "%{$pic}%"))
+                ->when($startDate !== '', fn (Builder $q) => $q->whereDate('pr_date', '>=', $startDate))
+                ->when($endDate !== '', fn (Builder $q) => $q->whereDate('pr_date', '<=', $endDate))
+                ->orderByDesc('pr_date')
+                ->get();
+
+            $manualGroups = $manuals->map(function ($m) {
+                $isDelivered = !is_null($m->delivery_date);
+                $days = ($m->order_date && $m->delivery_date)
+                    ? $m->order_date->startOfDay()->diffInDays($m->delivery_date->startOfDay())
+                    : null;
+
+                $items = $m->items->map(fn ($item) => (object) [
+                    'item_name' => $item->item_name,
+                    'qty'       => number_format((float) $item->qty, 2, '.', ''),
+                    'unit'      => $item->unit,
+                ]);
+
+                return (object) [
+                    'is_manual'        => true,
+                    'manual_id'        => $m->id,
+                    'sort_date'        => optional($m->pr_date)->timestamp ?? 0,
+                    'pr_no'            => $m->pr_no,
+                    'pr_awal_no'       => $m->pr_no,
+                    'pr_date'          => optional($m->pr_date)->format('d-M-y') ?? '-',
+                    'division'         => $m->division,
+                    'pic'              => $m->pic,
+                    'vendor_name'      => $m->vendor_name ?: '-',
+                    'procurement_date' => optional($m->procurement_date)->format('d-M-y') ?? '-',
+                    'order_date'       => optional($m->order_date)->format('d-M-y') ?? '-',
+                    'delivery_date'    => $isDelivered ? $m->delivery_date->format('d-M-y') : 'Pending',
+                    'lead_time_days'   => $days,
+                    'is_delivered'     => $isDelivered,
+                    'items'            => $items,
+                ];
+            });
+        }
+
+        // Gabung dan urutkan dari yang terbaru
+        $groups = $systemGroups->concat($manualGroups)
+            ->sortByDesc('sort_date')
+            ->values();
+
         if ($status === 'delivered') {
             $groups = $groups->where('is_delivered', true)->values();
         } elseif ($status === 'pending') {
             $groups = $groups->where('is_delivered', false)->values();
         }
 
-        $divisions = $this->consumableProcurementBaseQuery()
+        $systemDivisions = $this->consumableProcurementBaseQuery()
             ->whereNotNull('division')
             ->where('division', '!=', '')
             ->distinct()
-            ->orderBy('division')
             ->pluck('division');
+
+        $manualDivisions = Schema::hasTable('manual_consumable_summaries')
+            ? ManualConsumableSummary::whereNotNull('division')->where('division', '!=', '')->distinct()->pluck('division')
+            : collect();
+
+        $divisions = $systemDivisions->concat($manualDivisions)->unique()->sort()->values();
 
         $deliveredGroups = $groups->where('is_delivered', true);
         $avgLeadTime = $deliveredGroups->count() > 0
@@ -203,6 +261,56 @@ class ReportController extends Controller
         ]);
     }
 
+    public function storeManualConsumableSummary(Request $request)
+    {
+        $validated = $request->validate([
+            'pr_no'            => 'required|string|max:120',
+            'pr_date'          => 'required|date',
+            'division'         => 'required|string|max:80',
+            'pic'              => 'required|string|max:120',
+            'vendor_name'      => 'nullable|string|max:150',
+            'procurement_date' => 'required|date',
+            'order_date'       => 'required|date',
+            'delivery_date'    => 'nullable|date',
+            'items'            => 'required|array|min:1',
+            'items.*.item_name'=> 'required|string|max:255',
+            'items.*.qty'      => 'required|numeric|min:0.01',
+            'items.*.unit'     => 'required|string|max:50',
+        ]);
+
+        DB::transaction(function () use ($validated) {
+            $summary = ManualConsumableSummary::create([
+                'pr_no'            => $validated['pr_no'],
+                'pr_date'          => $validated['pr_date'],
+                'division'         => $validated['division'],
+                'pic'              => $validated['pic'],
+                'vendor_name'      => $validated['vendor_name'] ?? null,
+                'procurement_date' => $validated['procurement_date'],
+                'order_date'       => $validated['order_date'],
+                'delivery_date'    => $validated['delivery_date'] ?? null,
+                'created_by'       => auth()->id(),
+            ]);
+
+            foreach ($validated['items'] as $item) {
+                $summary->items()->create([
+                    'item_name' => $item['item_name'],
+                    'qty'       => $item['qty'],
+                    'unit'      => $item['unit'],
+                ]);
+            }
+        });
+
+        return redirect()->route('reports.consumable-summary')
+            ->with('success', 'Data manual berhasil ditambahkan ke rekap.');
+    }
+
+    public function destroyManualConsumableSummary(ManualConsumableSummary $manual)
+    {
+        $manual->delete();
+
+        return redirect()->route('reports.consumable-summary')
+            ->with('success', 'Data manual berhasil dihapus.');
+    }
     /**
      * Pengelompokan divisi menjadi 3 grup utama: EXIM, DOMESTIC, dan OFFICE.
      */
