@@ -142,7 +142,7 @@ class ReportController extends Controller
             $items = $pr->items->map(function ($item) {
                 return (object) [
                     'item_name' => $item->item_name ?? '-',
-                    'qty'       => $item->quantity ?? 0,
+                    'qty'       => (int) round((float) ($item->quantity ?? 0)),
                     'unit'      => $item->unit ?? '',
                 ];
             });
@@ -196,7 +196,7 @@ class ReportController extends Controller
                 $items = $m->items->map(fn ($item) => (object) [
                     'id'        => $item->id,
                     'item_name' => $item->item_name,
-                    'qty'       => number_format((float) $item->qty, 2, '.', ''),
+                    'qty'       => (int) round((float) $item->qty),
                     'unit'      => $item->unit,
                 ]);
 
@@ -304,7 +304,7 @@ class ReportController extends Controller
             foreach ($validated['items'] as $item) {
                 $summary->items()->create([
                     'item_name' => $item['item_name'],
-                    'qty'       => $item['qty'],
+                    'qty'       => (int) round((float) $item['qty']),
                     'unit'      => $item['unit'],
                 ]);
             }
@@ -349,7 +349,7 @@ class ReportController extends Controller
             foreach ($validated['items'] as $item) {
                 $manual->items()->create([
                     'item_name' => $item['item_name'],
-                    'qty'       => $item['qty'],
+                    'qty'       => (int) round((float) $item['qty']),
                     'unit'      => $item['unit'],
                 ]);
             }
