@@ -86,23 +86,20 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/inventory/stock/{id}/use', [InventoryStockController::class, 'processUseItem'])->name('inventory.stock.process-use');
 
         Route::get('/inventory/department/{id}/print-qr', [InventoryStockController::class, 'printDepartmentQr'])->name('inventory.department.print-qr');
+
         Route::patch('/inventory/stock/{id}/allocation', [InventoryStockController::class, 'updateAllocation'])
-    ->name('inventory.stock.update-allocation')
-    ->middleware('role:Super Admin|Admin');
+            ->name('inventory.stock.update-allocation')
+            ->middleware('role:Super Admin|Admin');
 
-    Route::delete('/inventory/stock/{id}', [InventoryStockController::class, 'destroy'])
-    ->name('inventory.stock.destroy')
-    ->middleware('role:Super Admin|Admin');
+        Route::delete('/inventory/stock/{id}', [InventoryStockController::class, 'destroy'])
+            ->name('inventory.stock.destroy')
+            ->middleware('role:Super Admin|Admin');
 
-   Route::post('/inventory/stock/quick-store-item', [InventoryStockController::class, 'quickStoreItem'])
-    ->name('inventory.stock.quick-store-item');
-
-
-
-
+        Route::post('/inventory/stock/quick-store-item', [InventoryStockController::class, 'quickStoreItem'])
+            ->name('inventory.stock.quick-store-item');
     });
 
-    Route::middleware(['role:Super Admin, Admin'])->group(function () {
+    Route::middleware(['role:Super Admin|Admin'])->group(function () {
         Route::get('/inventory/stock/create', [InventoryStockController::class, 'create'])->name('inventory.stock.create');
         Route::post('/inventory/stock', [InventoryStockController::class, 'store'])->name('inventory.stock.store');
         Route::post('/inventory/stock/import-analyze', [InventoryStockController::class, 'importAnalyze'])->name('inventory.stock.import-analyze');
@@ -236,15 +233,12 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/reports/inventory-stock', [ReportController::class, 'inventoryStock'])
         ->name('reports.inventory-stock')
         ->middleware('role:Super Admin|Admin');
-        Route::post('/reports/consumable-summary/manual', [ReportController::class, 'storeManualConsumableSummary'])
-    ->name('reports.consumable-summary.manual.store');
-
-Route::delete('/reports/consumable-summary/manual/{manual}', [ReportController::class, 'destroyManualConsumableSummary'])
-    ->name('reports.consumable-summary.manual.destroy');
+    Route::post('/reports/consumable-summary/manual', [ReportController::class, 'storeManualConsumableSummary'])
+        ->name('reports.consumable-summary.manual.store');
     Route::put('/reports/consumable-summary/manual/{manual}', [ReportController::class, 'updateManualConsumableSummary'])
-    ->name('reports.consumable-summary.manual.update');
-
-
+        ->name('reports.consumable-summary.manual.update');
+    Route::delete('/reports/consumable-summary/manual/{manual}', [ReportController::class, 'destroyManualConsumableSummary'])
+        ->name('reports.consumable-summary.manual.destroy');
 });
 
 /* ═══════════════════════════════════════════════════════════════════
