@@ -1,320 +1,356 @@
 @extends('layouts.app')
 
 @section('title', 'Summary Purchase Consumable Operation')
-@section('page-title', 'Summary Purchase Consumable Operation')
 
-@section('content')
+@push('styles')
 <style>
-    .summary-table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 11.5px;
-        color: #000;
-        background: #fff;
-    }
-    .summary-table th,
-    .summary-table td {
-        border: 1px solid #111827;
-        padding: 5px 7px;
-        vertical-align: middle;
-    }
-    .summary-table thead th {
-        background: #f3f4f6;
-        font-weight: 700;
-        text-align: center;
-    }
-
-    @page {
-        size: A4 landscape;
-        margin: 8mm;
-    }
-
     @media print {
         .no-print { display: none !important; }
-        body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
-        .summary-card { border: none !important; box-shadow: none !important; padding: 0 !important; overflow: visible !important; }
-        .summary-table { font-size: 10px; }
-        .summary-table th, .summary-table td { padding: 4px 6px; }
-        .summary-group { break-inside: avoid; page-break-inside: avoid; }
+        body { background: #fff !important; }
+        .print-container { box-shadow: none !important; border: none !important; padding: 0 !important; margin: 0 !important; }
+        table { font-size: 11px !important; }
+        th, td { border: 1px solid #000 !important; padding: 4px 6px !important; }
     }
 </style>
+@endpush
 
-<div class="max-w-7xl mx-auto space-y-5 pb-12">
+@section('content')
+<div class="mx-auto max-w-full px-4 py-6 sm:px-6 lg:px-8 print-container">
 
-    {{-- HEADER & ACTIONS --}}
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 no-print">
+    {{-- Header & Action Buttons --}}
+    <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between no-print">
         <div>
-            <h1 class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
-                Summary Purchase Consumable Operation
-            </h1>
-            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                Rekap barang lolos vendor comparison &amp; PO, lengkap dengan PIC, tanggal checkout, tanggal diterima, dan durasi lead time.
-            </p>
+            <nav class="mb-1 text-xs text-slate-500">
+                <a href="{{ url('/') }}" class="hover:text-indigo-600">Home</a>
+                <span class="mx-1">/</span>
+                <a href="{{ route('reports.index') }}" class="hover:text-indigo-600">Reports</a>
+                <span class="mx-1">/</span>
+                <span class="text-slate-700 font-medium">Summary Purchase Consumable</span>
+            </nav>
+            <h1 class="text-xl font-bold text-slate-900">Summary Purchase Consumable Operation</h1>
         </div>
 
-        <div class="flex items-center gap-2">
-            <a href="{{ route('reports.index') }}"
-               class="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3.5 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50">
-                Kembali
-            </a>
-            <button type="button"
-                    onclick="openManualModal()"
-                    class="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-semibold text-white shadow-sm">
+        <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="openAddManualModal()"
+                    class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700">
                 + Add Manual Data
             </button>
-            <button type="button"
-                    onclick="window.print()"
-                    class="rounded-lg bg-teal-600 hover:bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-sm">
-                Print Rekap (Landscape)
+            <button type="button" onclick="window.print()"
+                    class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
+                Cetak Laporan
             </button>
         </div>
     </div>
 
-    {{-- NOTIFIKASI --}}
-    @if(session('success'))
-        <div class="no-print rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 text-sm font-medium">
+    {{-- Flash Messages --}}
+    @if (session('success'))
+        <div class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 no-print">
             {{ session('success') }}
         </div>
     @endif
-    @if($errors->any())
-        <div class="no-print rounded-xl bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 text-sm">
+
+    @if ($errors->any())
+        <div class="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 no-print">
+            <p class="font-semibold mb-1">Terjadi kesalahan input:</p>
             <ul class="list-disc pl-5 space-y-0.5">
-                @foreach($errors->all() as $error)
+                @foreach ($errors->all() as $error)
                     <li>{{ $error }}</li>
                 @endforeach
             </ul>
         </div>
     @endif
 
-    {{-- FILTER --}}
-    <form method="GET"
-          action="{{ route('reports.consumable-summary') }}"
-          class="no-print bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-        <div>
-            <label class="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">Divisi</label>
-            <select name="division" class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
-                <option value="">Semua Divisi</option>
-                @foreach($divisions as $div)
-                    <option value="{{ $div }}" {{ $division === $div ? 'selected' : '' }}>{{ $div }}</option>
-                @endforeach
-            </select>
-        </div>
+    {{-- Filter Form --}}
+    <form method="GET" action="{{ route('reports.consumable-summary') }}"
+          class="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm no-print">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-6">
+            <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-600">Divisi</label>
+                <select name="division"
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
+                    <option value="">Semua Divisi</option>
+                    @foreach ($divisions as $div)
+                        <option value="{{ $div }}" {{ $division === $div ? 'selected' : '' }}>{{ $div }}</option>
+                    @endforeach
+                </select>
+            </div>
 
-        <div>
-            <label class="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">PIC</label>
-            <input type="text" name="pic" value="{{ $pic }}" placeholder="Cari nama PIC..."
-                   class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
-        </div>
+            <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-600">PIC</label>
+                <input type="text" name="pic" value="{{ $pic }}" placeholder="Cari nama PIC..."
+                       class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
+            </div>
 
-        <div>
-            <label class="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">Status Pengiriman</label>
-            <select name="status" class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
-                <option value="">Semua</option>
-                <option value="delivered" {{ $status === 'delivered' ? 'selected' : '' }}>Sudah Diterima</option>
-                <option value="pending" {{ $status === 'pending' ? 'selected' : '' }}>Menunggu Barang Sampai</option>
-            </select>
-        </div>
+            <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-600">Status</label>
+                <select name="status"
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
+                    <option value="">Semua Status</option>
+                    <option value="delivered" {{ $status === 'delivered' ? 'selected' : '' }}>Delivered</option>
+                    <option value="pending" {{ $status === 'pending' ? 'selected' : '' }}>Pending</option>
+                </select>
+            </div>
 
-        <div class="flex items-center gap-2">
-            <button type="submit" class="flex-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-semibold text-white">
-                Terapkan
-            </button>
-            <a href="{{ route('reports.consumable-summary') }}" class="rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200">
-                Reset
-            </a>
+            <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-600">Dari Tanggal PR</label>
+                <input type="date" name="start_date" value="{{ $startDate }}"
+                       class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
+            </div>
+
+            <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-600">Sampai Tanggal PR</label>
+                <input type="date" name="end_date" value="{{ $endDate }}"
+                       class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
+            </div>
+
+            <div class="flex items-end gap-2">
+                <button type="submit"
+                        class="flex-1 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
+                    Terapkan
+                </button>
+                <a href="{{ route('reports.consumable-summary') }}"
+                   class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                    Reset
+                </a>
+            </div>
         </div>
     </form>
 
-    {{-- KPI RINGKAS --}}
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 no-print">
-        <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
-            <div class="text-xs text-gray-500">Total PR / Batch</div>
-            <div class="text-xl font-bold text-gray-900 dark:text-white mt-0.5">{{ $totalGroups }}</div>
+    {{-- KPI Cards --}}
+    <div class="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4 no-print">
+        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p class="text-xs font-medium text-slate-500">Total PR</p>
+            <p class="mt-1 text-2xl font-bold text-slate-900">{{ $totalGroups }}</p>
         </div>
-        <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
-            <div class="text-xs text-gray-500">Total Baris Item</div>
-            <div class="text-xl font-bold text-teal-600 mt-0.5">{{ $totalItems }}</div>
+        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p class="text-xs font-medium text-slate-500">Total Item</p>
+            <p class="mt-1 text-2xl font-bold text-slate-900">{{ $totalItems }}</p>
         </div>
-        <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
-            <div class="text-xs text-gray-500">Pending Delivery</div>
-            <div class="text-xl font-bold text-amber-600 mt-0.5">{{ $pendingCount }}</div>
+        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p class="text-xs font-medium text-slate-500">Pending Delivery</p>
+            <p class="mt-1 text-2xl font-bold text-amber-600">{{ $pendingCount }}</p>
         </div>
-        <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
-            <div class="text-xs text-gray-500">Rata-rata Lead Time</div>
-            <div class="text-xl font-bold text-indigo-600 mt-0.5">{{ $avgLeadTime !== null ? $avgLeadTime . ' hari' : '-' }}</div>
+        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p class="text-xs font-medium text-slate-500">Rata-rata Lead Time</p>
+            <p class="mt-1 text-2xl font-bold text-indigo-600">
+                {{ !is_null($avgLeadTime) ? $avgLeadTime . ' hari' : '-' }}
+            </p>
         </div>
     </div>
 
-    {{-- TABEL REKAP --}}
-    <section class="summary-card bg-white rounded-2xl border border-gray-200 shadow-sm p-5 overflow-x-auto">
-        <div class="text-center font-bold text-sm uppercase tracking-wide text-gray-900 mb-3">
-            Summary Purchase Consumable Operation
-        </div>
+    {{-- Print Header --}}
+    <div class="mb-4 hidden print:block text-center">
+        <h2 class="text-lg font-bold uppercase tracking-wide">Summary Purchase Consumable Operation</h2>
+        @if($startDate || $endDate)
+            <p class="text-xs text-slate-600">Periode: {{ $startDate ?: '-' }} s/d {{ $endDate ?: '-' }}</p>
+        @endif
+    </div>
 
-        <table class="summary-table">
+    {{-- Main Table --}}
+    <div class="overflow-x-auto rounded-xl border border-slate-300 bg-white shadow-sm">
+        <table class="min-w-full border-collapse text-sm">
             <thead>
-                <tr>
-                    <th style="width: 11%;">Number PR / Request Date</th>
-                    <th style="width: 28%;">Item</th>
-                    <th style="width: 10%;">Divisi</th>
-                    <th style="width: 8%;">Qty</th>
-                    <th style="width: 11%;">PIC</th>
-                    <th style="width: 8%;">Procurement Date</th>
-                    <th style="width: 8%;">Date of Order</th>
-                    <th style="width: 8%;">Delivery Date</th>
-                    <th style="width: 7%;">Order to Delivery (Days)</th>
+                <tr class="bg-slate-100 text-center text-xs font-bold uppercase tracking-wider text-slate-700">
+                    <th class="border border-slate-300 px-3 py-2.5">Number PR</th>
+                    <th class="border border-slate-300 px-3 py-2.5">Item</th>
+                    <th class="border border-slate-300 px-3 py-2.5">Divisi</th>
+                    <th class="border border-slate-300 px-3 py-2.5">Qty</th>
+                    <th class="border border-slate-300 px-3 py-2.5">PIC</th>
+                    <th class="border border-slate-300 px-3 py-2.5">Vendor</th>
+                    <th class="border border-slate-300 px-3 py-2.5">Procurement Date</th>
+                    <th class="border border-slate-300 px-3 py-2.5">Date of Order</th>
+                    <th class="border border-slate-300 px-3 py-2.5">Delivery Date</th>
+                    <th class="border border-slate-300 px-3 py-2.5">Lead Time (Days)</th>
                 </tr>
             </thead>
-            @forelse($groups as $group)
-                @php $rowspan = $group->items->count(); @endphp
-                <tbody class="summary-group">
-                    @foreach($group->items as $i => $item)
-                        <tr>
-                            @if($i === 0)
-                                <td rowspan="{{ $rowspan }}" class="font-mono text-[10.5px] align-top">
-                                    <div class="font-bold">{{ $group->pr_no }}</div>
-                                    <div class="text-gray-600">{{ $group->pr_date }}</div>
-                                    @if(!empty($group->is_manual))
-                                        <div class="mt-1 flex items-center gap-2 no-print font-sans">
-                                            <span class="inline-block rounded bg-indigo-100 text-indigo-700 px-1.5 py-0.5 text-[9px] font-semibold">Manual</span>
-                                            <form method="POST" action="{{ route('reports.consumable-summary.manual.destroy', $group->manual_id) }}"
-                                                  onsubmit="return confirm('Hapus data manual ini?');">
+            <tbody>
+                @forelse ($groups as $group)
+                    @php $rowspan = max(1, $group->items->count()); @endphp
+                    @foreach ($group->items as $index => $item)
+                        <tr class="hover:bg-slate-50/70">
+                            @if ($index === 0)
+                                <td rowspan="{{ $rowspan }}" class="border border-slate-300 px-3 py-2 text-center align-middle">
+                                    <div class="font-bold text-slate-900">{{ $group->pr_no }}</div>
+                                    <div class="text-xs text-slate-500">{{ $group->pr_date }}</div>
+
+                                    @if ($group->is_manual)
+                                        <span class="mt-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 no-print">
+                                            Manual
+                                        </span>
+                                        <div class="mt-1.5 flex items-center justify-center gap-2 no-print">
+                                            <button type="button"
+                                                    onclick='openEditManualModal(@json($group))'
+                                                    class="text-xs font-medium text-indigo-600 hover:text-indigo-800 hover:underline">
+                                                Edit
+                                            </button>
+                                            <form action="{{ route('reports.consumable-summary.manual.destroy', $group->manual_id) }}"
+                                                  method="POST"
+                                                  onsubmit="return confirm('Hapus data manual ini?')">
                                                 @csrf
                                                 @method('DELETE')
-                                                <button type="submit" class="text-[10px] text-rose-600 hover:underline font-semibold">Hapus</button>
+                                                <button type="submit"
+                                                        class="text-xs font-medium text-rose-600 hover:text-rose-800 hover:underline">
+                                                    Hapus
+                                                </button>
                                             </form>
                                         </div>
                                     @endif
                                 </td>
                             @endif
 
-                            <td>{{ $item->item_name }}</td>
+                            <td class="border border-slate-300 px-3 py-1.5 text-slate-800">
+                                {{ $item->item_name }}
+                            </td>
 
-                            @if($i === 0)
-                                <td rowspan="{{ $rowspan }}" class="text-center font-medium">{{ $group->division }}</td>
+                            @if ($index === 0)
+                                <td rowspan="{{ $rowspan }}" class="border border-slate-300 px-3 py-2 text-center align-middle font-semibold text-slate-800">
+                                    {{ $group->division }}
+                                </td>
                             @endif
 
-                            <td class="text-center whitespace-nowrap">
+                            <td class="border border-slate-300 px-3 py-1.5 text-center whitespace-nowrap text-slate-800">
                                 {{ $item->qty }} {{ $item->unit }}
                             </td>
 
-                            @if($i === 0)
-                                <td rowspan="{{ $rowspan }}" class="text-center">{{ $group->pic }}</td>
-                                <td rowspan="{{ $rowspan }}" class="text-center whitespace-nowrap">{{ $group->procurement_date }}</td>
-                                <td rowspan="{{ $rowspan }}" class="text-center whitespace-nowrap">{{ $group->order_date }}</td>
-                                <td rowspan="{{ $rowspan }}" class="text-center whitespace-nowrap">
-                                    @if($group->is_delivered)
-                                        {{ $group->delivery_date }}
+                            @if ($index === 0)
+                                <td rowspan="{{ $rowspan }}" class="border border-slate-300 px-3 py-2 text-center align-middle text-slate-800">
+                                    {{ $group->pic }}
+                                </td>
+                                <td rowspan="{{ $rowspan }}" class="border border-slate-300 px-3 py-2 text-center align-middle text-slate-700">
+                                    {{ $group->vendor_name }}
+                                </td>
+                                <td rowspan="{{ $rowspan }}" class="border border-slate-300 px-3 py-2 text-center align-middle whitespace-nowrap text-slate-800">
+                                    {{ $group->procurement_date }}
+                                </td>
+                                <td rowspan="{{ $rowspan }}" class="border border-slate-300 px-3 py-2 text-center align-middle whitespace-nowrap text-slate-800">
+                                    {{ $group->order_date }}
+                                </td>
+                                <td rowspan="{{ $rowspan }}" class="border border-slate-300 px-3 py-2 text-center align-middle whitespace-nowrap">
+                                    @if ($group->is_delivered)
+                                        <span class="text-slate-800">{{ $group->delivery_date }}</span>
                                     @else
-                                        <span class="text-amber-700 font-semibold">Pending</span>
+                                        <span class="inline-block rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                                            Pending
+                                        </span>
                                     @endif
                                 </td>
-                                <td rowspan="{{ $rowspan }}" class="text-center font-bold whitespace-nowrap">
-                                    {{ $group->lead_time_days !== null ? $group->lead_time_days : '-' }}
+                                <td rowspan="{{ $rowspan }}" class="border border-slate-300 px-3 py-2 text-center align-middle font-bold text-slate-900">
+                                    {{ !is_null($group->lead_time_days) ? $group->lead_time_days : '-' }}
                                 </td>
                             @endif
                         </tr>
                     @endforeach
-                </tbody>
-            @empty
-                <tbody>
+                @empty
                     <tr>
-                        <td colspan="9" class="text-center py-8 text-gray-500">
-                            Belum ada data procurement yang lolos vendor comparison.
+                        <td colspan="10" class="border border-slate-300 px-4 py-8 text-center text-sm text-slate-500">
+                            Belum ada data transaksi consumable pada filter ini.
                         </td>
                     </tr>
-                </tbody>
-            @endforelse
+                @endforelse
+            </tbody>
         </table>
-    </section>
+    </div>
 </div>
 
-{{-- MODAL INPUT DATA MANUAL --}}
-<div id="manualModal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 overflow-y-auto">
-    <div class="w-full max-w-3xl rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-xl overflow-hidden my-8">
-        <div class="flex items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-gray-700">
+{{-- Modal Tambah Data Manual --}}
+<div id="addManualModal"
+     class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4 no-print">
+    <div class="w-full max-w-3xl rounded-2xl bg-white shadow-xl">
+        <div class="flex items-start justify-between border-b border-slate-100 px-6 py-4">
             <div>
-                <h2 class="text-base font-bold text-gray-900 dark:text-white">Tambah Data Manual (Historis / Non-Sistem)</h2>
-                <p class="text-xs text-gray-500">Data akan digabung ke rekap &amp; ikut tercetak di laporan.</p>
+                <h3 class="text-base font-bold text-slate-900">Tambah Data Manual (Historis / Non-Sistem)</h3>
+                <p class="text-xs text-slate-500">Data akan digabung ke rekap &amp; ikut tercetak di laporan.</p>
             </div>
-            <button type="button" onclick="closeManualModal()" class="text-gray-400 hover:text-gray-600 text-xl font-bold">&times;</button>
+            <button type="button" onclick="closeAddManualModal()"
+                    class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+                ✕
+            </button>
         </div>
 
-        <form method="POST" action="{{ route('reports.consumable-summary.manual.store') }}" class="p-5 space-y-4">
+        <form method="POST" action="{{ route('reports.consumable-summary.manual.store') }}" class="p-6 space-y-4">
             @csrf
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <div>
-                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Number PR *</label>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Number PR *</label>
                     <input type="text" name="pr_no" required placeholder="Contoh: 342/PR/OPS/PICT-..."
-                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Request Date *</label>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Request Date *</label>
                     <input type="date" name="pr_date" required value="{{ now()->format('Y-m-d') }}"
-                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Divisi *</label>
-                    <select name="division" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Divisi *</label>
+                    <select name="division" required
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
                         <option value="Office">Office</option>
                         <option value="Exim">Exim</option>
                         <option value="Domestic">Domestic</option>
                     </select>
                 </div>
+
                 <div>
-                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">PIC *</label>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">PIC *</label>
                     <input type="text" name="pic" required placeholder="Nama PIC"
-                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Procurement Date *</label>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Procurement Date *</label>
                     <input type="date" name="procurement_date" required value="{{ now()->format('Y-m-d') }}"
-                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Date of Order *</label>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Date of Order *</label>
                     <input type="date" name="order_date" required value="{{ now()->format('Y-m-d') }}"
-                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
                 </div>
-                <div class="sm:col-span-2">
-                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Vendor (Opsional)</label>
+
+                <div class="md:col-span-2">
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Vendor (Opsional)</label>
                     <input type="text" name="vendor_name" placeholder="Nama vendor / toko"
-                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Delivery Date (Kosong = Pending)</label>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Delivery Date (Kosong = Pending)</label>
                     <input type="date" name="delivery_date"
-                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-2">
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
                 </div>
             </div>
 
-            <div class="border-t border-gray-200 dark:border-gray-700 pt-4">
-                <div class="flex items-center justify-between mb-2">
-                    <label class="text-xs font-bold text-gray-800 dark:text-gray-200 uppercase">Daftar Item</label>
+            <div class="pt-2">
+                <div class="mb-2 flex items-center justify-between">
+                    <span class="text-xs font-bold uppercase tracking-wide text-slate-700">Daftar Item</span>
                     <button type="button" onclick="addManualItemRow()"
-                            class="rounded-md bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 px-2.5 py-1 text-xs font-semibold text-gray-800 dark:text-gray-100">
+                            class="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
                         + Tambah Baris
                     </button>
                 </div>
 
-                <div id="manualItemsWrapper" class="space-y-2">
-                    <div class="grid grid-cols-12 gap-2 items-center manual-item-row">
-                        <input type="text" name="items[0][item_name]" required placeholder="Nama item..."
-                               class="col-span-6 rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-1.5">
-                        <input type="number" step="0.01" min="0.01" name="items[0][qty]" required placeholder="Qty" value="1"
-                               class="col-span-2 rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-1.5">
-                        <input type="text" name="items[0][unit]" required placeholder="Satuan" value="Pcs"
-                               class="col-span-3 rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-1.5">
-                        <button type="button" onclick="removeManualItemRow(this)" class="col-span-1 text-rose-500 hover:text-rose-700 text-sm font-bold text-center">&times;</button>
+                <div id="addItemsContainer" class="max-h-60 space-y-2 overflow-y-auto pr-1">
+                    <div class="flex items-center gap-2">
+                        <input type="text" name="items[0][item_name]" placeholder="Nama item..." required
+                               class="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none">
+                        <input type="number" step="0.01" min="0.01" name="items[0][qty]" value="1" required
+                               class="w-24 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none">
+                        <input type="text" name="items[0][unit]" value="Pcs" placeholder="Pcs" required
+                               class="w-24 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none">
+                        <button type="button" onclick="this.parentElement.remove()"
+                                class="rounded-lg px-2 py-1 text-rose-500 hover:bg-rose-50">
+                            ✕
+                        </button>
                     </div>
                 </div>
             </div>
 
-            <div class="flex items-center justify-end gap-2 pt-3 border-t border-gray-200 dark:border-gray-700">
-                <button type="button" onclick="closeManualModal()" class="rounded-lg border border-gray-300 px-4 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200">
+            <div class="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                <button type="button" onclick="closeAddManualModal()"
+                        class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
                     Batal
                 </button>
-                <button type="submit" class="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-semibold text-white">
+                <button type="submit"
+                        class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
                     Simpan Data Manual
                 </button>
             </div>
@@ -322,43 +358,200 @@
     </div>
 </div>
 
-<script>
-    let manualItemIndex = 1;
+{{-- Modal Edit Data Manual --}}
+<div id="editManualModal"
+     class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4 no-print">
+    <div class="w-full max-w-3xl rounded-2xl bg-white shadow-xl">
+        <div class="flex items-start justify-between border-b border-slate-100 px-6 py-4">
+            <div>
+                <h3 class="text-base font-bold text-slate-900">Edit Data Manual (Historis / Non-Sistem)</h3>
+                <p class="text-xs text-slate-500">Perubahan akan langsung memperbarui rekap &amp; laporan cetak.</p>
+            </div>
+            <button type="button" onclick="closeEditManualModal()"
+                    class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+                ✕
+            </button>
+        </div>
 
-    function openManualModal() {
-        const modal = document.getElementById('manualModal');
+        <form id="editManualForm" method="POST" action="" class="p-6 space-y-4">
+            @csrf
+            @method('PUT')
+
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+                <div>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Number PR *</label>
+                    <input type="text" name="pr_no" id="edit_pr_no" required
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Request Date *</label>
+                    <input type="date" name="pr_date" id="edit_pr_date" required
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Divisi *</label>
+                    <select name="division" id="edit_division" required
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
+                        <option value="Office">Office</option>
+                        <option value="Exim">Exim</option>
+                        <option value="Domestic">Domestic</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">PIC *</label>
+                    <input type="text" name="pic" id="edit_pic" required
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Procurement Date *</label>
+                    <input type="date" name="procurement_date" id="edit_procurement_date" required
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Date of Order *</label>
+                    <input type="date" name="order_date" id="edit_order_date" required
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
+                </div>
+
+                <div class="md:col-span-2">
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Vendor (Opsional)</label>
+                    <input type="text" name="vendor_name" id="edit_vendor_name"
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Delivery Date (Kosong = Pending)</label>
+                    <input type="date" name="delivery_date" id="edit_delivery_date"
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none">
+                </div>
+            </div>
+
+            <div class="pt-2">
+                <div class="mb-2 flex items-center justify-between">
+                    <span class="text-xs font-bold uppercase tracking-wide text-slate-700">Daftar Item</span>
+                    <button type="button" onclick="addEditItemRow()"
+                            class="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                        + Tambah Baris
+                    </button>
+                </div>
+
+                <div id="editItemsContainer" class="max-h-60 space-y-2 overflow-y-auto pr-1"></div>
+            </div>
+
+            <div class="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                <button type="button" onclick="closeEditManualModal()"
+                        class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                    Batal
+                </button>
+                <button type="submit"
+                        class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
+                    Simpan Perubahan
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    let addItemIndex = 1;
+    let editItemIndex = 0;
+
+    function openAddManualModal() {
+        const modal = document.getElementById('addManualModal');
         modal.classList.remove('hidden');
         modal.classList.add('flex');
     }
 
-    function closeManualModal() {
-        const modal = document.getElementById('manualModal');
+    function closeAddManualModal() {
+        const modal = document.getElementById('addManualModal');
         modal.classList.add('hidden');
         modal.classList.remove('flex');
     }
 
     function addManualItemRow() {
-        const wrapper = document.getElementById('manualItemsWrapper');
+        const container = document.getElementById('addItemsContainer');
+        const idx = addItemIndex++;
+
         const row = document.createElement('div');
-        row.className = 'grid grid-cols-12 gap-2 items-center manual-item-row';
+        row.className = 'flex items-center gap-2';
         row.innerHTML = `
-            <input type="text" name="items[${manualItemIndex}][item_name]" required placeholder="Nama item..."
-                   class="col-span-6 rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-1.5">
-            <input type="number" step="0.01" min="0.01" name="items[${manualItemIndex}][qty]" required placeholder="Qty" value="1"
-                   class="col-span-2 rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-1.5">
-            <input type="text" name="items[${manualItemIndex}][unit]" required placeholder="Satuan" value="Pcs"
-                   class="col-span-3 rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 py-1.5">
-            <button type="button" onclick="removeManualItemRow(this)" class="col-span-1 text-rose-500 hover:text-rose-700 text-sm font-bold text-center">&times;</button>
+            <input type="text" name="items[${idx}][item_name]" placeholder="Nama item..." required
+                   class="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none">
+            <input type="number" step="0.01" min="0.01" name="items[${idx}][qty]" value="1" required
+                   class="w-24 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none">
+            <input type="text" name="items[${idx}][unit]" value="Pcs" placeholder="Pcs" required
+                   class="w-24 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none">
+            <button type="button" onclick="this.parentElement.remove()"
+                    class="rounded-lg px-2 py-1 text-rose-500 hover:bg-rose-50">
+                ✕
+            </button>
         `;
-        wrapper.appendChild(row);
-        manualItemIndex++;
+        container.appendChild(row);
     }
 
-    function removeManualItemRow(btn) {
-        const rows = document.querySelectorAll('.manual-item-row');
-        if (rows.length > 1) {
-            btn.closest('.manual-item-row').remove();
+    function openEditManualModal(group) {
+        const modal = document.getElementById('editManualModal');
+        const form = document.getElementById('editManualForm');
+
+        form.action = `{{ url('/reports/consumable-summary/manual') }}/${group.manual_id}`;
+
+        document.getElementById('edit_pr_no').value = group.pr_no ?? '';
+        document.getElementById('edit_pr_date').value = group.pr_date_raw ?? '';
+        document.getElementById('edit_division').value = group.division ?? 'Office';
+        document.getElementById('edit_pic').value = group.pic ?? '';
+        document.getElementById('edit_vendor_name').value = group.vendor_name_raw ?? '';
+        document.getElementById('edit_procurement_date').value = group.procurement_date_raw ?? '';
+        document.getElementById('edit_order_date').value = group.order_date_raw ?? '';
+        document.getElementById('edit_delivery_date').value = group.delivery_date_raw ?? '';
+
+        const container = document.getElementById('editItemsContainer');
+        container.innerHTML = '';
+        editItemIndex = 0;
+
+        if (Array.isArray(group.items) && group.items.length > 0) {
+            group.items.forEach(item => addEditItemRow(item.item_name, item.qty, item.unit));
+        } else {
+            addEditItemRow();
         }
+
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    }
+
+    function closeEditManualModal() {
+        const modal = document.getElementById('editManualModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+
+    function addEditItemRow(name = '', qty = '1', unit = 'Pcs') {
+        const container = document.getElementById('editItemsContainer');
+        const idx = editItemIndex++;
+
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-2';
+        row.innerHTML = `
+            <input type="text" name="items[${idx}][item_name]" value="${escapeHtml(name)}" placeholder="Nama item..." required
+                   class="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none">
+            <input type="number" step="0.01" min="0.01" name="items[${idx}][qty]" value="${qty}" required
+                   class="w-24 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none">
+            <input type="text" name="items[${idx}][unit]" value="${escapeHtml(unit)}" placeholder="Pcs" required
+                   class="w-24 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none">
+            <button type="button" onclick="this.parentElement.remove()"
+                    class="rounded-lg px-2 py-1 text-rose-500 hover:bg-rose-50">
+                ✕
+            </button>
+        `;
+        container.appendChild(row);
+    }
+
+    function escapeHtml(text) {
+        return String(text ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
     }
 </script>
 @endsection

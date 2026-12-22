@@ -241,6 +241,9 @@ Route::middleware(['auth'])->group(function () {
 
 Route::delete('/reports/consumable-summary/manual/{manual}', [ReportController::class, 'destroyManualConsumableSummary'])
     ->name('reports.consumable-summary.manual.destroy');
+    Route::put('/reports/consumable-summary/manual/{manual}', [ReportController::class, 'updateManualConsumableSummary'])
+    ->name('reports.consumable-summary.manual.update');
+
 
 });
 

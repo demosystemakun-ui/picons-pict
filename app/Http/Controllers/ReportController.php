@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Department;
 use App\Models\DepartmentStock;
+use App\Models\ManualConsumableSummary;
 use App\Models\ProcurementRequest;
 use App\Models\Purchase;
 use App\Models\PurchaseItem;
@@ -13,8 +14,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use App\Models\ManualConsumableSummary;
-
 
 class ReportController extends Controller
 {
@@ -78,7 +77,7 @@ class ReportController extends Controller
             });
     }
 
-     public function consumableSummary(Request $request)
+    public function consumableSummary(Request $request)
     {
         $division  = trim((string) $request->query('division', ''));
         $pic       = trim((string) $request->query('pic', ''));
@@ -160,6 +159,7 @@ class ReportController extends Controller
                 'is_manual'        => false,
                 'manual_id'        => null,
                 'sort_date'        => optional($pr->created_at)->timestamp ?? 0,
+                'sort_created'     => optional($pr->created_at)->timestamp ?? 0,
                 'pr_no'            => $pr->finalComparison?->final_number ?: $pr->no,
                 'pr_awal_no'       => $pr->no,
                 'pr_date'          => optional($pr->created_at)->format('d-M-y') ?? '-',
@@ -184,6 +184,7 @@ class ReportController extends Controller
                 ->when($startDate !== '', fn (Builder $q) => $q->whereDate('pr_date', '>=', $startDate))
                 ->when($endDate !== '', fn (Builder $q) => $q->whereDate('pr_date', '<=', $endDate))
                 ->orderByDesc('pr_date')
+                ->orderByDesc('created_at')
                 ->get();
 
             $manualGroups = $manuals->map(function ($m) {
@@ -193,34 +194,43 @@ class ReportController extends Controller
                     : null;
 
                 $items = $m->items->map(fn ($item) => (object) [
+                    'id'        => $item->id,
                     'item_name' => $item->item_name,
                     'qty'       => number_format((float) $item->qty, 2, '.', ''),
                     'unit'      => $item->unit,
                 ]);
 
                 return (object) [
-                    'is_manual'        => true,
-                    'manual_id'        => $m->id,
-                    'sort_date'        => optional($m->pr_date)->timestamp ?? 0,
-                    'pr_no'            => $m->pr_no,
-                    'pr_awal_no'       => $m->pr_no,
-                    'pr_date'          => optional($m->pr_date)->format('d-M-y') ?? '-',
-                    'division'         => $m->division,
-                    'pic'              => $m->pic,
-                    'vendor_name'      => $m->vendor_name ?: '-',
-                    'procurement_date' => optional($m->procurement_date)->format('d-M-y') ?? '-',
-                    'order_date'       => optional($m->order_date)->format('d-M-y') ?? '-',
-                    'delivery_date'    => $isDelivered ? $m->delivery_date->format('d-M-y') : 'Pending',
-                    'lead_time_days'   => $days,
-                    'is_delivered'     => $isDelivered,
-                    'items'            => $items,
+                    'is_manual'            => true,
+                    'manual_id'            => $m->id,
+                    'sort_date'            => optional($m->pr_date)->timestamp ?? 0,
+                    'sort_created'         => optional($m->created_at)->timestamp ?? 0,
+                    'pr_no'                => $m->pr_no,
+                    'pr_awal_no'           => $m->pr_no,
+                    'pr_date'              => optional($m->pr_date)->format('d-M-y') ?? '-',
+                    'pr_date_raw'          => optional($m->pr_date)->format('Y-m-d') ?? '',
+                    'division'             => $m->division,
+                    'pic'                  => $m->pic,
+                    'vendor_name'          => $m->vendor_name ?: '-',
+                    'vendor_name_raw'      => $m->vendor_name ?: '',
+                    'procurement_date'     => optional($m->procurement_date)->format('d-M-y') ?? '-',
+                    'procurement_date_raw' => optional($m->procurement_date)->format('Y-m-d') ?? '',
+                    'order_date'           => optional($m->order_date)->format('d-M-y') ?? '-',
+                    'order_date_raw'       => optional($m->order_date)->format('Y-m-d') ?? '',
+                    'delivery_date'        => $isDelivered ? $m->delivery_date->format('d-M-y') : 'Pending',
+                    'delivery_date_raw'    => $isDelivered ? $m->delivery_date->format('Y-m-d') : '',
+                    'lead_time_days'       => $days,
+                    'is_delivered'         => $isDelivered,
+                    'items'                => $items,
                 ];
             });
         }
 
-        // Gabung dan urutkan dari yang terbaru
+        // Gabung dan urutkan: tanggal terbaru di atas, lalu waktu input terbaru di atas
         $groups = $systemGroups->concat($manualGroups)
-            ->sortByDesc('sort_date')
+            ->sort(function ($a, $b) {
+                return [$b->sort_date, $b->sort_created] <=> [$a->sort_date, $a->sort_created];
+            })
             ->values();
 
         if ($status === 'delivered') {
@@ -264,18 +274,18 @@ class ReportController extends Controller
     public function storeManualConsumableSummary(Request $request)
     {
         $validated = $request->validate([
-            'pr_no'            => 'required|string|max:120',
-            'pr_date'          => 'required|date',
-            'division'         => 'required|string|max:80',
-            'pic'              => 'required|string|max:120',
-            'vendor_name'      => 'nullable|string|max:150',
-            'procurement_date' => 'required|date',
-            'order_date'       => 'required|date',
-            'delivery_date'    => 'nullable|date',
-            'items'            => 'required|array|min:1',
-            'items.*.item_name'=> 'required|string|max:255',
-            'items.*.qty'      => 'required|numeric|min:0.01',
-            'items.*.unit'     => 'required|string|max:50',
+            'pr_no'             => 'required|string|max:120',
+            'pr_date'           => 'required|date',
+            'division'          => 'required|string|max:80',
+            'pic'               => 'required|string|max:120',
+            'vendor_name'       => 'nullable|string|max:150',
+            'procurement_date'  => 'required|date',
+            'order_date'        => 'required|date',
+            'delivery_date'     => 'nullable|date',
+            'items'             => 'required|array|min:1',
+            'items.*.item_name' => 'required|string|max:255',
+            'items.*.qty'       => 'required|numeric|min:0.01',
+            'items.*.unit'      => 'required|string|max:50',
         ]);
 
         DB::transaction(function () use ($validated) {
@@ -304,6 +314,51 @@ class ReportController extends Controller
             ->with('success', 'Data manual berhasil ditambahkan ke rekap.');
     }
 
+    public function updateManualConsumableSummary(Request $request, ManualConsumableSummary $manual)
+    {
+        $validated = $request->validate([
+            'pr_no'             => 'required|string|max:120',
+            'pr_date'           => 'required|date',
+            'division'          => 'required|string|max:80',
+            'pic'               => 'required|string|max:120',
+            'vendor_name'       => 'nullable|string|max:150',
+            'procurement_date'  => 'required|date',
+            'order_date'        => 'required|date',
+            'delivery_date'     => 'nullable|date',
+            'items'             => 'required|array|min:1',
+            'items.*.item_name' => 'required|string|max:255',
+            'items.*.qty'       => 'required|numeric|min:0.01',
+            'items.*.unit'      => 'required|string|max:50',
+        ]);
+
+        DB::transaction(function () use ($validated, $manual) {
+            $manual->update([
+                'pr_no'            => $validated['pr_no'],
+                'pr_date'          => $validated['pr_date'],
+                'division'         => $validated['division'],
+                'pic'              => $validated['pic'],
+                'vendor_name'      => $validated['vendor_name'] ?? null,
+                'procurement_date' => $validated['procurement_date'],
+                'order_date'       => $validated['order_date'],
+                'delivery_date'    => $validated['delivery_date'] ?? null,
+            ]);
+
+            // Replace items dengan daftar terbaru dari form edit
+            $manual->items()->delete();
+
+            foreach ($validated['items'] as $item) {
+                $manual->items()->create([
+                    'item_name' => $item['item_name'],
+                    'qty'       => $item['qty'],
+                    'unit'      => $item['unit'],
+                ]);
+            }
+        });
+
+        return redirect()->route('reports.consumable-summary')
+            ->with('success', 'Data manual berhasil diperbarui.');
+    }
+
     public function destroyManualConsumableSummary(ManualConsumableSummary $manual)
     {
         $manual->delete();
@@ -311,6 +366,7 @@ class ReportController extends Controller
         return redirect()->route('reports.consumable-summary')
             ->with('success', 'Data manual berhasil dihapus.');
     }
+
     /**
      * Pengelompokan divisi menjadi 3 grup utama: EXIM, DOMESTIC, dan OFFICE.
      */
