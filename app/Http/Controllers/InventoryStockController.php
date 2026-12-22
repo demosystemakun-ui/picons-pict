@@ -10,11 +10,13 @@ use App\Models\Item;
 use App\Models\StockIn;
 use App\Models\StockUsage;
 use App\Models\Unit;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\URL;
 use Maatwebsite\Excel\Facades\Excel;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -56,9 +58,11 @@ class InventoryStockController extends Controller
         ],
     ];
 
-    /**
-     * Super Admin & Admin (Rangga) dapat mengakses seluruh divisi.
-     */
+    /* ═══════════════════════════════════════════════════════════════
+       HAK AKSES & GRUP DIVISI
+    ═══════════════════════════════════════════════════════════════ */
+
+    /** Super Admin & Admin dapat mengakses seluruh divisi. */
     private function isPrivileged(): bool
     {
         $user = auth()->user();
@@ -66,86 +70,42 @@ class InventoryStockController extends Controller
         return $user && $user->hasAnyRole(['Super Admin', 'Admin']);
     }
 
-    /**
-     * Pengelompokan seluruh divisi aktif ke dalam 3 grup utama:
-     * - domestic : DOM
-     * - office   : OFC (atau divisi bertipe admin / admin-only)
-     * - exim     : SEMUA sisanya di bawah Operations, TERMASUK departemen Operations (OPS) itu sendiri,
-     *              karena stok yang tercatat atas nama "Operations" adalah stok operasional Exim/International
-     *              (EXP/INT, HSE, FEM, PFSO, SHP, IT, dll.).
-     */
-   private function resolveDivisionGroups(): array
-{
-    $departments = Department::where('is_active', true)->get();
+    /** Pengelompokan divisi aktif ke grup Exim, Domestic, dan Office. */
+    private function resolveDivisionGroups(): array
+    {
+        $departments = Department::where('is_active', true)->get();
 
-    $domesticIds = $departments->filter(fn ($d) =>
-        strtoupper(trim((string) $d->code)) === 'DOM'
-        || strtoupper(trim((string) $d->report_group)) === 'DOMESTIC'
-    )->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+        $idsFor = fn (string $code, string $group) => $departments
+            ->filter(fn ($d) => strtoupper(trim((string) $d->code)) === $code
+                || strtoupper(trim((string) $d->report_group)) === $group)
+            ->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
 
-    $officeIds = $departments->filter(fn ($d) =>
-        strtoupper(trim((string) $d->code)) === 'OFC'
-        || strtoupper(trim((string) $d->report_group)) === 'OFFICE'
-    )->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+        return [
+            'exim'     => $idsFor('EXP', 'EXIM'),
+            'domestic' => $idsFor('DOM', 'DOMESTIC'),
+            'office'   => $idsFor('OFC', 'OFFICE'),
+        ];
+    }
 
-    $eximIds = $departments->filter(fn ($d) =>
-        strtoupper(trim((string) $d->code)) === 'EXP'
-        || strtoupper(trim((string) $d->report_group)) === 'EXIM'
-    )->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+    private function groupKeyFromCode(string $code): ?string
+    {
+        foreach (self::GROUP_CODES as $key => $codes) {
+            if (in_array(strtoupper(trim($code)), $codes, true)) {
+                return $key;
+            }
+        }
 
-    return [
-        'exim'     => $eximIds,
-        'domestic' => $domesticIds,
-        'office'   => $officeIds,
-    ];
-}
+        return null;
+    }
 
-public function quickStoreItem(Request $request)
-{
-    $validated = $request->validate([
-        'item_code'   => 'required|string|max:50|unique:items,item_code',
-        'item_name'   => 'required|string|max:255',
-        'category_id' => 'required|exists:categories,id',
-        'unit_id'     => 'required|exists:units,id',
-    ], [
-        'item_code.unique'     => 'Kode barang sudah digunakan.',
-        'item_code.required'   => 'Kode barang wajib diisi.',
-        'item_name.required'   => 'Nama barang wajib diisi.',
-        'category_id.required' => 'Kategori wajib dipilih.',
-        'unit_id.required'     => 'Satuan wajib dipilih.',
-    ]);
-
-    $item = Item::create([
-        'item_code'     => $validated['item_code'],
-        'item_name'     => $validated['item_name'],
-        'category_id'   => $validated['category_id'],
-        'unit_id'       => $validated['unit_id'],
-        'minimum_stock' => 0,
-        'current_stock' => 0,
-    ]);
-
-    return response()->json([
-        'success' => true,
-        'message' => 'Barang baru berhasil ditambahkan.',
-        'item'    => $item,
-    ]);
-}
-
-
-
-
-    /**
-     * Daftar department_id milik grup divisi user sendiri (untuk input/import stok).
-     * Mengembalikan null jika Super Admin / Admin.
-     */
+    /** Department milik grup user sendiri (input/import). Null = Super Admin / Admin. */
     private function ownGroupDepartmentIds(): ?array
     {
         if ($this->isPrivileged()) {
             return null;
         }
 
-        $user       = auth()->user();
-        $userDeptId = (int) ($user?->department_id ?? 0);
+        $userDeptId = (int) (auth()->user()?->department_id ?? 0);
         $groups     = $this->resolveDivisionGroups();
 
         if (in_array($userDeptId, $groups['domestic'], true)) {
@@ -159,11 +119,7 @@ public function quickStoreItem(Request $request)
         return $groups['exim'];
     }
 
-    /**
-     * Daftar department_id yang boleh dilihat & dipakai (Use Item / Scan QR):
-     * Grup divisi sendiri + Office (OFC).
-     * Mengembalikan null jika Super Admin / Admin.
-     */
+    /** Department yang boleh dilihat & dipakai: grup sendiri + Office. Null = semua. */
     private function usableDepartmentIds(): ?array
     {
         if ($this->isPrivileged()) {
@@ -176,10 +132,15 @@ public function quickStoreItem(Request $request)
         return array_values(array_unique(array_merge($ownIds, $groups['office'])));
     }
 
+    private function authorizeDepartment(DepartmentStock $stock): void
+    {
+        $usableIds = $this->usableDepartmentIds();
 
-        /**
-     * Helper untuk menyelesaikan filter departemen/grup menjadi array ID department.
-     */
+        if ($usableIds !== null && ! in_array((int) $stock->department_id, $usableIds, true)) {
+            abort(403, 'Unauthorized action.');
+        }
+    }
+
     private function resolveFilterDepartmentIds(Request $request, array $groups, ?array $usableIds = null): ?array
     {
         if ($request->filled('group')) {
@@ -220,7 +181,7 @@ public function quickStoreItem(Request $request)
         $groups       = $this->resolveDivisionGroups();
 
         $periodType = $request->get('period_type', 'daily');
-        if (!in_array($periodType, ['daily', 'monthly', 'yearly'], true)) {
+        if (! in_array($periodType, ['daily', 'monthly', 'yearly'], true)) {
             $periodType = 'daily';
         }
 
@@ -244,20 +205,15 @@ public function quickStoreItem(Request $request)
 
         $filteredIds = $this->resolveFilterDepartmentIds($request, $groups, $isPrivileged ? null : $usableIds);
 
+        $departments = Department::where('is_active', true)
+            ->whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])
+            ->when(! $isPrivileged, fn ($q) => $q->whereIn('id', $usableIds))
+            ->orderBy('name')
+            ->get();
+
         if (! $isPrivileged) {
             $query->whereIn('department_id', $usableIds);
             $statsBase->whereIn('department_id', $usableIds);
-
-            $departments = Department::where('is_active', true)
-                ->whereIn('id', $usableIds)
-                ->whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])
-                ->orderBy('name')
-                ->get();
-        } else {
-            $departments = Department::where('is_active', true)
-                ->whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])
-                ->orderBy('name')
-                ->get();
         }
 
         if ($filteredIds !== null) {
@@ -265,7 +221,6 @@ public function quickStoreItem(Request $request)
             $statsBase->whereIn('department_id', $filteredIds);
         }
 
-        /* ── Pilihan filter grup (Exim / Domestic / Office) + jumlah baris stok masing-masing ── */
         $groupOptions = [];
         foreach (self::GROUP_LABELS as $key => $label) {
             $ids = $groups[$key] ?? [];
@@ -290,7 +245,7 @@ public function quickStoreItem(Request $request)
             ) ?? '');
         }
 
-        /* ── Departemen untuk tombol "Cetak QR Lemari" ── */
+        /* Departemen untuk tombol "Cetak QR Lemari" */
         $qrDepartmentId = null;
         if ($selectedGroup !== '') {
             $codes = self::GROUP_CODES[$selectedGroup] ?? [];
@@ -321,7 +276,7 @@ public function quickStoreItem(Request $request)
             ->whereColumn('stock_usages.department_stock_id', 'department_stocks.id');
 
         if ($periodType === 'monthly') {
-            $d = Carbon::createFromFormat('Y-m', $periodValue);
+            $d = Carbon::createFromFormat('!Y-m', $periodValue);
             $usedSub->whereYear('stock_usages.created_at', $d->year)
                     ->whereMonth('stock_usages.created_at', $d->month);
         } elseif ($periodType === 'yearly') {
@@ -333,21 +288,19 @@ public function quickStoreItem(Request $request)
         $query->select('department_stocks.*')
               ->addSelect(['used_stock' => $usedSub]);
 
-        if ($request->filled('stock_status')) {
-            switch ($request->stock_status) {
-                case 'out':
-                    $query->where('department_stocks.stock', '<=', 0);
-                    break;
-                case 'critical':
-                    $query->whereBetween('department_stocks.stock', [1, 2]);
-                    break;
-                case 'low':
-                    $query->whereBetween('department_stocks.stock', [1, 5]);
-                    break;
-                case 'available':
-                    $query->where('department_stocks.stock', '>', 5);
-                    break;
-            }
+        switch ($request->stock_status) {
+            case 'out':
+                $query->where('department_stocks.stock', '<=', 0);
+                break;
+            case 'critical':
+                $query->whereBetween('department_stocks.stock', [1, 2]);
+                break;
+            case 'low':
+                $query->whereBetween('department_stocks.stock', [1, 5]);
+                break;
+            case 'available':
+                $query->where('department_stocks.stock', '>', 5);
+                break;
         }
 
         $sort = $request->get('sort', 'updated_at');
@@ -362,9 +315,7 @@ public function quickStoreItem(Request $request)
                 break;
             case 'item_name':
                 $query->join('items', 'items.id', '=', 'department_stocks.item_id')
-                      ->orderBy('items.item_name', $dir)
-                      ->select('department_stocks.*')
-                      ->addSelect(['used_stock' => $usedSub]);
+                      ->orderBy('items.item_name', $dir);
                 break;
             default:
                 $query->orderBy('department_stocks.updated_at', $dir);
@@ -380,58 +331,141 @@ public function quickStoreItem(Request $request)
             'available' => (clone $statsBase)->where('stock', '>', 5)->count(),
         ];
 
-        
-        $categories = Category::all();
-        $units      = Unit::all();
-
+        $categories = Category::orderBy('name')->get();
+        $units      = Unit::orderBy('name')->get();
 
         $allocationDepartments = Department::where('is_active', true)
-    ->where(function ($q) {
-        $q->whereIn(DB::raw('UPPER(TRIM(code))'), ['OFC', 'EXP', 'DOM'])
-          ->orWhereIn(DB::raw('UPPER(TRIM(report_group))'), ['OFFICE', 'EXIM', 'DOMESTIC']);
-    })
-    ->orderBy('name')
-    ->get();
+            ->where(function ($q) {
+                $q->whereIn(DB::raw('UPPER(TRIM(code))'), ['OFC', 'EXP', 'DOM'])
+                  ->orWhereIn(DB::raw('UPPER(TRIM(report_group))'), ['OFFICE', 'EXIM', 'DOMESTIC']);
+            })
+            ->orderBy('name')
+            ->get();
 
         return view('inventory.stock.index', compact(
-            'stocks', 'departments', 'categories', 'units',
-            'isPrivileged', 'stats', 'groupOptions', 'selectedGroup', 'qrDepartmentId'
+            'stocks', 'departments', 'categories', 'units', 'isPrivileged',
+            'stats', 'groupOptions', 'selectedGroup', 'qrDepartmentId', 'allocationDepartments'
         ));
     }
 
-    public function destroy($id)
-{
-    if (!$this->isPrivileged()) {
-        abort(403, 'Hanya Admin dan Super Admin yang dapat menghapus data stok.');
+    /* ═══════════════════════════════════════════════════════════════
+       ITEM, EDIT, HAPUS
+    ═══════════════════════════════════════════════════════════════ */
+    public function quickStoreItem(Request $request)
+    {
+        $validated = $request->validate([
+            'item_code'   => 'required|string|max:50|unique:items,item_code',
+            'item_name'   => 'required|string|max:255',
+            'category_id' => 'required|exists:categories,id',
+            'unit_id'     => 'required|exists:units,id',
+        ], [
+            'item_code.unique'     => 'Kode barang sudah digunakan.',
+            'item_code.required'   => 'Kode barang wajib diisi.',
+            'item_name.required'   => 'Nama barang wajib diisi.',
+            'category_id.required' => 'Kategori wajib dipilih.',
+            'unit_id.required'     => 'Satuan wajib dipilih.',
+        ]);
+
+        $item = Item::create($validated + ['minimum_stock' => 0, 'current_stock' => 0]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Barang baru berhasil ditambahkan.',
+            'item'    => $item,
+        ]);
     }
 
-    $stock = DepartmentStock::findOrFail($id);
-    $itemName = $stock->item->item_name ?? 'item';
-    $stock->delete();
+    public function updateAllocation(Request $request, $id)
+    {
+        if (! $this->isPrivileged()) {
+            abort(403, 'Hanya Admin dan Super Admin yang dapat mengubah data stok.');
+        }
 
-    return back()->with('success', "Data stok '{$itemName}' berhasil dihapus.");
-}
-                
+        $source = DepartmentStock::with('item')->findOrFail($id);
 
-    /* ═══════════════════════════════════════════════════════════════
-       GET ITEMS BY DEPARTMENT (AJAX)
-    ═══════════════════════════════════════════════════════════════ */
+        $data = $request->validate([
+            'item_name'     => 'required|string|max:255',
+            'item_code'     => 'required|string|max:50|unique:items,item_code,' . $source->item_id,
+            'category_id'   => 'required|exists:categories,id',
+            'unit_id'       => 'required|exists:units,id',
+            'department_id' => 'required|exists:departments,id',
+            'stock'         => 'required|integer|min:0',
+        ], [
+            'item_code.unique' => 'Kode barang sudah digunakan.',
+        ]);
+
+        $target = Department::findOrFail((int) $data['department_id']);
+        $moved  = (int) $source->department_id !== (int) $target->id;
+
+        $allowed = in_array(strtoupper(trim((string) $target->code)), ['OFC', 'EXP', 'DOM'], true)
+            || in_array(strtoupper(trim((string) $target->report_group)), ['OFFICE', 'EXIM', 'DOMESTIC'], true);
+
+        if ($moved && ! $allowed) {
+            return back()->with('error', 'Tujuan alokasi hanya boleh ke Office, Exim / International, atau Domestic.');
+        }
+
+        DB::transaction(function () use ($source, $target, $moved, $data) {
+            $source->item->forceFill([
+                'item_name'   => $data['item_name'],
+                'item_code'   => $data['item_code'],
+                'category_id' => $data['category_id'],
+                'unit_id'     => $data['unit_id'],
+            ])->save();
+
+            $qty      = (int) $data['stock'];
+            $existing = $moved
+                ? DepartmentStock::where('department_id', $target->id)
+                    ->where('item_id', $source->item_id)
+                    ->lockForUpdate()
+                    ->first()
+                : null;
+
+            if ($existing) {
+                // Riwayat dipindah dulu sebelum baris lama dihapus
+                $existing->stock += $qty;
+                $existing->save();
+                StockUsage::where('department_stock_id', $source->id)->update(['department_stock_id' => $existing->id]);
+                StockIn::where('department_stock_id', $source->id)->update(['department_stock_id' => $existing->id]);
+                $source->delete();
+                return;
+            }
+
+            $source->department_id = $target->id;
+            $source->stock         = $qty;
+            $source->save();
+        });
+
+        return back()->with('success', "Data '{$data['item_name']}' berhasil diperbarui.");
+    }
+
+    public function destroy($id)
+    {
+        if (! $this->isPrivileged()) {
+            abort(403, 'Hanya Admin dan Super Admin yang dapat menghapus data stok.');
+        }
+
+        $stock = DepartmentStock::with('item')->findOrFail($id);
+
+        if (StockUsage::where('department_stock_id', $stock->id)->exists()) {
+            return back()->with('error', 'Stok ini punya riwayat pemakaian, jadi tidak bisa dihapus. Ubah jumlahnya jadi 0 saja.');
+        }
+
+        $itemName = $stock->item->item_name ?? 'item';
+        $stock->delete();
+
+        return back()->with('success', "Data stok '{$itemName}' berhasil dihapus.");
+    }
+
     public function getItemsByDepartment(Request $request)
     {
         $departmentId = (int) $request->get('department_id');
+        $usableIds    = $this->usableDepartmentIds();
 
-        if (! $departmentId) {
+        if (! $departmentId || ($usableIds !== null && ! in_array($departmentId, $usableIds, true))) {
             return response()->json([]);
         }
 
-        $usableIds = $this->usableDepartmentIds();
-        if ($usableIds !== null && ! in_array($departmentId, $usableIds, true)) {
-            return response()->json([]);
-        }
-
-        $items = Item::whereHas('departmentStocks', function ($q) use ($departmentId) {
-                $q->where('department_id', $departmentId);
-            })
+        $items = Item::whereHas('departmentStocks', fn ($q) => $q->where('department_id', $departmentId))
             ->orderBy('item_name')
             ->get(['id', 'item_code', 'item_name']);
 
@@ -444,11 +478,10 @@ public function quickStoreItem(Request $request)
     public function usageDetail(Request $request, $id)
     {
         $stock = DepartmentStock::with(['department', 'item'])->findOrFail($id);
-
         $this->authorizeDepartment($stock);
 
         $periodType = $request->get('period_type', 'monthly');
-        if (!in_array($periodType, ['daily', 'monthly', 'yearly', 'all'], true)) {
+        if (! in_array($periodType, ['daily', 'monthly', 'yearly', 'all'], true)) {
             $periodType = 'monthly';
         }
 
@@ -465,27 +498,24 @@ public function quickStoreItem(Request $request)
                 $periodValue = null;
                 break;
             default:
-                $periodValue = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawValue)
-                    ? $rawValue
-                    : now()->format('Y-m-d');
+                $periodValue = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawValue) ? $rawValue : now()->format('Y-m-d');
         }
 
         $query = StockUsage::with(['user', 'user.department'])
             ->where('department_stock_id', $stock->id);
 
-        if ($periodType === 'monthly' && $periodValue) {
-            $d = Carbon::createFromFormat('Y-m', $periodValue);
-            $query->whereYear('created_at', $d->year)
-                  ->whereMonth('created_at', $d->month);
-        } elseif ($periodType === 'yearly' && $periodValue) {
+        if ($periodType === 'monthly') {
+            $d = Carbon::createFromFormat('!Y-m', $periodValue);
+            $query->whereYear('created_at', $d->year)->whereMonth('created_at', $d->month);
+        } elseif ($periodType === 'yearly') {
             $query->whereYear('created_at', (int) $periodValue);
-        } elseif ($periodType === 'daily' && $periodValue) {
+        } elseif ($periodType === 'daily') {
             $query->whereDate('created_at', $periodValue);
         }
 
-        $usages = $query->orderBy('created_at', 'desc')->paginate(20)->appends($request->all());
+        $totalUsed = (clone $query)->sum('quantity_used');
+        $usages    = $query->orderBy('created_at', 'desc')->paginate(20)->appends($request->all());
 
-        $totalUsed        = (clone $query)->sum('quantity_used');
         $totalUsedAllTime = StockUsage::where('department_stock_id', $stock->id)->sum('quantity_used');
 
         $perUser = StockUsage::select('user_id', DB::raw('SUM(quantity_used) as total'))
@@ -500,62 +530,6 @@ public function quickStoreItem(Request $request)
             'perUser', 'periodType', 'periodValue'
         ));
     }
-
-    public function updateAllocation(Request $request, $id)
-{
-    if (!$this->isPrivileged()) {
-        abort(403, 'Hanya Admin dan Super Admin yang dapat mengubah alokasi stok.');
-    }
-
-    $request->validate([
-        'department_id' => 'required|exists:departments,id',
-        'stock'         => 'required|integer|min:0',
-    ]);
-
-    $sourceStock = DepartmentStock::findOrFail($id);
-    $targetDept  = Department::findOrFail((int) $request->department_id);
-
-    // Validasi ketat: hanya boleh Office (OFC), Exim (EXP), atau Domestic (DOM)
-    $code  = strtoupper(trim((string) $targetDept->code));
-    $group = strtoupper(trim((string) $targetDept->report_group));
-    $isValid = in_array($code, ['OFC', 'EXP', 'DOM'], true)
-        || in_array($group, ['OFFICE', 'EXIM', 'DOMESTIC'], true);
-
-    if (!$isValid) {
-        return back()->with('error', 'Tujuan alokasi hanya boleh ke Office, Exim / International, atau Domestic.');
-    }
-
-    DB::transaction(function () use ($sourceStock, $targetDept, $request) {
-        $newStockQty = (int) $request->stock;
-
-        // Jika departemen tidak berubah, cukup update jumlah stok
-        if ((int) $sourceStock->department_id === (int) $targetDept->id) {
-            $sourceStock->update(['stock' => $newStockQty]);
-            return;
-        }
-
-        // Cek apakah barang yang sama sudah ada di departemen tujuan
-        $existingTarget = DepartmentStock::where('department_id', $targetDept->id)
-            ->where('item_id', $sourceStock->item_id)
-            ->first();
-
-        if ($existingTarget) {
-            // Gabungkan stok ke record tujuan, lalu hapus record lama
-            $existingTarget->stock += $newStockQty;
-            $existingTarget->save();
-            $sourceStock->delete();
-        } else {
-            // Pindahkan langsung ke departemen tujuan
-            $sourceStock->update([
-                'department_id' => $targetDept->id,
-                'stock'         => $newStockQty,
-            ]);
-        }
-    });
-
-    return back()->with('success', "Alokasi barang berhasil diperbarui ke {$targetDept->name}.");
-}
-
 
     /* ═══════════════════════════════════════════════════════════════
        IMPORT STEP 1 & 2
@@ -663,14 +637,10 @@ public function quickStoreItem(Request $request)
         $headerRow     = (int) $request->input('header_row');
         $manageableIds = $this->ownGroupDepartmentIds();
 
-        $rows     = array_values($rows);
-        $dataRows = array_slice($rows, $headerRow);
+        $dataRows = array_slice(array_values($rows), $headerRow);
 
         $defaultCategoryId = $request->input('default_category_id');
         $defaultUnitId     = $request->input('default_unit_id');
-
-        $needCategory = true;
-        $needUnit     = true;
 
         $imported  = 0;
         $newItems  = 0;
@@ -680,12 +650,12 @@ public function quickStoreItem(Request $request)
         $deptCache = [];
         $lastDept  = null;
 
-        $existingItems = Item::whereIn('item_code', array_filter(array_column($dataRows, $codeCol)))
+        $codes = $codeCol !== null ? array_filter(array_column($dataRows, $codeCol)) : [];
+
+        $existingItems = Item::whereIn('item_code', $codes)
             ->orWhereIn('item_name', array_filter(array_column($dataRows, $nameCol)))
             ->get()
-            ->keyBy(function ($item) {
-                return $item->item_code ?: $item->item_name;
-            });
+            ->keyBy(fn ($item) => $item->item_code ?: $item->item_name);
 
         foreach ($dataRows as $offset => $row) {
             $lineNum  = $headerRow + $offset + 1;
@@ -738,8 +708,7 @@ public function quickStoreItem(Request $request)
                     continue;
                 }
 
-                $cacheKey = $itemCode ?: $itemName;
-                $item = $existingItems->get($cacheKey);
+                $item = $existingItems->get($itemCode ?: $itemName);
 
                 if (! $item && $itemName !== '') {
                     $item = $existingItems->get($itemName);
@@ -749,27 +718,24 @@ public function quickStoreItem(Request $request)
                     if ($itemCode === '') {
                         $itemCode = $this->generateAutoCode();
                     }
-
-                    if ($needCategory && ! $defaultCategoryId) {
+                    if (! $defaultCategoryId) {
                         $skipped[] = "Row {$lineNum}: new item \"{$itemCode}\" requires a category, select \"Default Category\" in the import form";
                         continue;
                     }
-                    if ($needUnit && ! $defaultUnitId) {
+                    if (! $defaultUnitId) {
                         $skipped[] = "Row {$lineNum}: new item \"{$itemCode}\" requires a unit, select \"Default Unit\" in the import form";
                         continue;
                     }
 
-                    $attrs = [
+                    $item = new Item();
+                    $item->forceFill([
                         'item_code'     => $itemCode,
                         'item_name'     => $itemName !== '' ? $itemName : $itemCode,
+                        'category_id'   => $defaultCategoryId,
+                        'unit_id'       => $defaultUnitId,
                         'current_stock' => 0,
                         'minimum_stock' => 0,
-                    ];
-                    if ($needCategory) $attrs['category_id'] = $defaultCategoryId;
-                    if ($needUnit)     $attrs['unit_id']     = $defaultUnitId;
-
-                    $item = new Item();
-                    $item->forceFill($attrs)->save();
+                    ])->save();
                     $newItems++;
 
                     $existingItems->put($itemCode, $item);
@@ -811,8 +777,7 @@ public function quickStoreItem(Request $request)
             return $redirect->with('warning', 'No data was imported. Check column mapping and reasons below.');
         }
         if (count($skipped) > 0) {
-            $msg .= ' ' . count($skipped) . ' rows skipped.';
-            return $redirect->with('warning', $msg);
+            return $redirect->with('warning', $msg . ' ' . count($skipped) . ' rows skipped.');
         }
 
         return $redirect->with('success', $msg);
@@ -847,7 +812,7 @@ public function quickStoreItem(Request $request)
             $matches = 0;
             $strings = 0;
             foreach ($row as $cell) {
-                if (!is_string($cell) || trim($cell) === '') {
+                if (! is_string($cell) || trim($cell) === '') {
                     continue;
                 }
                 $strings++;
@@ -930,7 +895,7 @@ public function quickStoreItem(Request $request)
 
     private function cleanText($v): string
     {
-        if ($v === null || !is_scalar($v)) {
+        if ($v === null || ! is_scalar($v)) {
             return '';
         }
         return trim(preg_replace('/\s+/u', ' ', (string) $v));
@@ -945,7 +910,7 @@ public function quickStoreItem(Request $request)
             return (int) round($v);
         }
         $s = trim((string) $v);
-        if ($s === '' || !preg_match('/-?\d+(?:[.,]\d+)*/', $s, $m)) {
+        if ($s === '' || ! preg_match('/-?\d+(?:[.,]\d+)*/', $s, $m)) {
             return null;
         }
         $num = $m[0];
@@ -1016,28 +981,29 @@ public function quickStoreItem(Request $request)
     }
 
     /* ═══════════════════════════════════════════════════════════════
-       CREATE, STORE, USE
+       TAMBAH STOK
     ═══════════════════════════════════════════════════════════════ */
     public function create()
-{
-    $manageableIds = $this->ownGroupDepartmentIds();
+    {
+        $manageableIds = $this->ownGroupDepartmentIds();
 
-    $departments = $manageableIds === null
-        ? Department::whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])->orderBy('name')->get()
-        : Department::whereIn('id', $manageableIds)->whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])->orderBy('name')->get();
+        $departments = Department::whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])
+            ->when($manageableIds !== null, fn ($q) => $q->whereIn('id', $manageableIds))
+            ->orderBy('name')
+            ->get();
 
-    $categories = Category::orderBy('name')->get();
-    $units      = Unit::orderBy('name')->get();
+        $categories = Category::orderBy('name')->get();
+        $units      = Unit::orderBy('name')->get();
 
-    return view('inventory.stock.create', compact('departments', 'categories', 'units'));
-}
+        return view('inventory.stock.create', compact('departments', 'categories', 'units'));
+    }
 
     public function store(Request $request)
     {
         $validated = $request->validate([
             'department_id' => 'required|exists:departments,id',
             'item_id'       => 'required|exists:items,id',
-            'stock'         => 'required|numeric|min:1',
+            'stock'         => 'required|integer|min:1',
             'note'          => 'nullable|string|max:255',
         ]);
 
@@ -1070,10 +1036,102 @@ public function quickStoreItem(Request $request)
             ->with('success', 'Incoming stock successfully recorded.');
     }
 
- public function printDepartmentQr($id)
+    /* ═══════════════════════════════════════════════════════════════
+       PEMAKAIAN STOK
+    ═══════════════════════════════════════════════════════════════ */
+
+    /** Kurangi stok dan catat riwayat. Mengembalikan pesan error, atau null jika berhasil. */
+    private function takeStock($stockId, int $qty, int $userId, ?string $purpose = null, ?Carbon $usedAt = null, bool $checkAccess = true): ?string
+    {
+        return DB::transaction(function () use ($stockId, $qty, $userId, $purpose, $usedAt, $checkAccess) {
+            $stock = DepartmentStock::lockForUpdate()->findOrFail($stockId);
+
+            if ($checkAccess) {
+                $this->authorizeDepartment($stock);
+            }
+
+            if ($stock->stock < $qty) {
+                return 'Stok tidak mencukupi. Sisa stok saat ini: ' . $stock->stock;
+            }
+
+            $stock->stock -= $qty;
+            $stock->save();
+
+            $data = [
+                'department_stock_id' => $stock->id,
+                'user_id'             => $userId,
+                'quantity_used'       => $qty,
+                'created_at'          => $usedAt ?? now(),
+                'updated_at'          => $usedAt ?? now(),
+            ];
+
+            foreach (['purpose', 'note', 'notes'] as $column) {
+                if ($purpose !== null && Schema::hasColumn('stock_usages', $column)) {
+                    $data[$column] = $purpose;
+                    break;
+                }
+            }
+
+            (new StockUsage())->forceFill($data)->save();
+
+            return null;
+        });
+    }
+
+    public function useItemForm($id)
+    {
+        $stock = DepartmentStock::with(['department', 'item'])->findOrFail($id);
+        $this->authorizeDepartment($stock);
+
+        return view('inventory.stock.use', compact('stock'));
+    }
+
+    public function processUseItem(Request $request, $id)
+    {
+        $validated = $request->validate(['used_stock' => 'required|integer|min:1']);
+
+        $error = $this->takeStock($id, (int) $validated['used_stock'], (int) auth()->id());
+
+        if ($error) {
+            return back()->with('error', $error);
+        }
+
+        return redirect()->route('inventory.stock.index')
+            ->with('success', 'Stock successfully reduced and recorded in the system.');
+    }
+
+    public function scanForm($id)
+    {
+        $stock = DepartmentStock::with(['department', 'item'])->findOrFail($id);
+        $this->authorizeDepartment($stock);
+
+        return view('inventory.stock.scan-form', compact('stock'));
+    }
+
+    public function processScan(Request $request, $id)
+    {
+        $validated = $request->validate([
+            'used_stock' => 'required|integer|min:1',
+            'purpose'    => 'required|string|max:255',
+        ]);
+
+        $error = $this->takeStock($id, (int) $validated['used_stock'], (int) auth()->id(), $validated['purpose']);
+
+        if ($error) {
+            return back()->with('error', $error);
+        }
+
+        return redirect()->route('inventory.stock.index')
+            ->with('success', 'Stock usage via QR scan successfully recorded.');
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       QR LEMARI (TANPA LOGIN)
+    ═══════════════════════════════════════════════════════════════ */
+    public function printDepartmentQr($id)
     {
         $department = Department::findOrFail($id);
-        $scanUrl    = url(\Illuminate\Support\Facades\URL::signedRoute('inventory.scan.dept', $department->id, null, false));
+        $scanUrl    = url(URL::signedRoute('inventory.scan.dept', $department->id, null, false));
 
         return view('inventory.stock.print-qr', compact('department', 'scanUrl'));
     }
@@ -1087,9 +1145,7 @@ public function quickStoreItem(Request $request)
             ->where('stock', '>', 0)
             ->get();
 
-        $users = \App\Models\User::with('department')
-            ->orderBy('name')
-            ->get(['id', 'name', 'department_id']);
+        $users = User::with('department')->orderBy('name')->get(['id', 'name', 'department_id']);
 
         $defaultDate = now()->format('Y-m-d');
 
@@ -1105,106 +1161,21 @@ public function quickStoreItem(Request $request)
             'notes'         => 'required|string|max:255',
         ]);
 
-        $usedAt = Carbon::parse($validated['used_date'])->setTimeFrom(now());
-        $error  = null;
-        $deptId = null;
+        $deptId = DepartmentStock::findOrFail($stock_id)->department_id;
 
-        DB::transaction(function () use ($stock_id, $validated, $usedAt, &$error, &$deptId) {
-            // Baris dikunci supaya dua HP tidak bisa mengambil stok yang sama bersamaan
-            $stock  = DepartmentStock::lockForUpdate()->findOrFail($stock_id);
-            $deptId = $stock->department_id;
+        $error = $this->takeStock(
+            $stock_id,
+            (int) $validated['quantity_used'],
+            (int) $validated['user_id'],
+            $validated['notes'],
+            Carbon::parse($validated['used_date'])->setTimeFrom(now()),
+            false // halaman ini tanpa login, dijaga oleh signed URL
+        );
 
-            if ($stock->stock < $validated['quantity_used']) {
-                $error = 'Stok tidak mencukupi. Sisa stok saat ini: ' . $stock->stock;
-                return;
-            }
-
-            $stock->decrement('stock', $validated['quantity_used']);
-
-            $data = [
-                'department_stock_id' => $stock->id,
-                'user_id'             => $validated['user_id'],
-                'quantity_used'       => $validated['quantity_used'],
-                'created_at'          => $usedAt,
-                'updated_at'          => $usedAt,
-            ];
-
-            foreach (['purpose', 'note', 'notes'] as $column) {
-                if (Schema::hasColumn('stock_usages', $column)) {
-                    $data[$column] = $validated['notes'];
-                    break;
-                }
-            }
-
-            // forceFill agar tanggal pilihan tidak diabaikan oleh $fillable
-            (new StockUsage())->forceFill($data)->save();
-        });
-
-        $url = \Illuminate\Support\Facades\URL::signedRoute('inventory.scan.dept', $deptId, null, false);
-
-        return redirect()->to($url)->with(
+        return redirect()->to(URL::signedRoute('inventory.scan.dept', $deptId, null, false))->with(
             $error ? 'error' : 'success',
             $error ?? 'Pengambilan barang berhasil dicatat!'
         );
-    }
-
-    public function useItemForm($id)
-    {
-        $stock = DepartmentStock::with(['department', 'item'])->findOrFail($id);
-        $this->authorizeDepartment($stock);
-        return view('inventory.stock.use', compact('stock'));
-    }
-
-    public function processUseItem(Request $request, $id)
-    {
-        $validated = $request->validate([
-            'used_stock' => 'required|integer|min:1',
-        ]);
-
-        $error = null;
-
-        DB::transaction(function () use ($id, $validated, &$error) {
-            $stock = DepartmentStock::lockForUpdate()->findOrFail($id);
-            $this->authorizeDepartment($stock);
-
-            if ($stock->stock < $validated['used_stock']) {
-                $error = 'The usage quantity exceeds the available stock!';
-                return;
-            }
-
-            $stock->stock -= $validated['used_stock'];
-            $stock->save();
-
-            StockUsage::create([
-                'department_stock_id' => $stock->id,
-                'user_id'             => auth()->id(),
-                'quantity_used'       => $validated['used_stock'],
-            ]);
-        });
-
-        if ($error) {
-            return back()->with('error', $error);
-        }
-
-        return redirect()->route('inventory.stock.index')
-            ->with('success', 'Stock successfully reduced and recorded in the system.');
-    }
-
-    /**
-     * Validasi akses pemakaian/scan/detail stok:
-     * User divisi diperbolehkan memakai barang divisinya sendiri maupun barang Office (OFC).
-     */
-    private function authorizeDepartment(DepartmentStock $stock): void
-    {
-        $usableIds = $this->usableDepartmentIds();
-
-        if ($usableIds === null) {
-            return;
-        }
-
-        if (! in_array((int) $stock->department_id, $usableIds, true)) {
-            abort(403, 'Unauthorized action.');
-        }
     }
 
     /* ═══════════════════════════════════════════════════════════════
@@ -1219,7 +1190,7 @@ public function quickStoreItem(Request $request)
         ]);
 
         $startDate = $request->input('start_date', now()->startOfMonth()->format('Y-m-d'));
-        $endDate   = $request->input('end_date',   now()->format('Y-m-d'));
+        $endDate   = $request->input('end_date', now()->format('Y-m-d'));
 
         $usableIds = $this->usableDepartmentIds();
         if ($usableIds === null) {
@@ -1231,68 +1202,9 @@ public function quickStoreItem(Request $request)
                 : auth()->user()->department_id;
         }
 
-        $filename = 'stock-usage-' . $startDate . '_to_' . $endDate . '.xlsx';
-
         return Excel::download(
             new StockUsageExport($startDate, $endDate, $departmentId),
-            $filename
+            "stock-usage-{$startDate}_to_{$endDate}.xlsx"
         );
-    }
-
-    /* ═══════════════════════════════════════════════════════════════
-       SCAN QR CODE (PENGGUNAAN BARANG VIA MOBILE)
-    ═══════════════════════════════════════════════════════════════ */
-    public function scanForm($id)
-    {
-        $stock = DepartmentStock::with(['department', 'item'])->findOrFail($id);
-
-        // User dari divisi mana pun bisa scan barang divisinya sendiri maupun barang Office
-        $this->authorizeDepartment($stock);
-
-        return view('inventory.stock.scan-form', compact('stock'));
-    }
-
-    public function processScan(Request $request, $id)
-    {
-        $validated = $request->validate([
-            'used_stock' => 'required|integer|min:1',
-            'purpose'    => 'required|string|max:255',
-        ]);
-
-        $error = null;
-
-        DB::transaction(function () use ($id, $validated, &$error) {
-            $stock = DepartmentStock::lockForUpdate()->findOrFail($id);
-            $this->authorizeDepartment($stock);
-
-            if ($stock->stock < $validated['used_stock']) {
-                $error = 'The usage quantity exceeds the available stock!';
-                return;
-            }
-
-            $stock->stock -= $validated['used_stock'];
-            $stock->save();
-
-            $usageData = [
-                'department_stock_id' => $stock->id,
-                'user_id'             => auth()->id(),
-                'quantity_used'       => $validated['used_stock'],
-            ];
-
-            if (Schema::hasColumn('stock_usages', 'purpose')) {
-                $usageData['purpose'] = $validated['purpose'];
-            } elseif (Schema::hasColumn('stock_usages', 'note')) {
-                $usageData['note'] = $validated['purpose'];
-            }
-
-            StockUsage::create($usageData);
-        });
-
-        if ($error) {
-            return back()->with('error', $error);
-        }
-
-        return redirect()->route('inventory.stock.index')
-            ->with('success', 'Stock usage via QR scan successfully recorded.');
     }
 }
