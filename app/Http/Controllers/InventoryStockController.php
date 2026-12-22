@@ -180,9 +180,9 @@ class InventoryStockController extends Controller
         $usableIds    = $this->usableDepartmentIds();
         $groups       = $this->resolveDivisionGroups();
 
-        $periodType = $request->get('period_type', 'daily');
-        if (! in_array($periodType, ['daily', 'monthly', 'yearly'], true)) {
-            $periodType = 'daily';
+        $periodType = $request->get('period_type', 'all');
+        if (! in_array($periodType, ['all', 'daily', 'monthly', 'yearly'], true)) {
+            $periodType = 'all';
         }
 
         $rawValue = (string) $request->get('period_value', now()->format('Y-m-d'));
@@ -281,7 +281,7 @@ class InventoryStockController extends Controller
                     ->whereMonth('stock_usages.created_at', $d->month);
         } elseif ($periodType === 'yearly') {
             $usedSub->whereYear('stock_usages.created_at', (int) $periodValue);
-        } else {
+        } elseif ($periodType === 'daily') {
             $usedSub->whereDate('stock_usages.created_at', $periodValue);
         }
 
@@ -480,9 +480,9 @@ class InventoryStockController extends Controller
         $stock = DepartmentStock::with(['department', 'item'])->findOrFail($id);
         $this->authorizeDepartment($stock);
 
-        $periodType = $request->get('period_type', 'monthly');
+        $periodType = $request->get('period_type', 'all');
         if (! in_array($periodType, ['daily', 'monthly', 'yearly', 'all'], true)) {
-            $periodType = 'monthly';
+            $periodType = 'all';
         }
 
         $rawValue = (string) $request->get('period_value', now()->format('Y-m'));

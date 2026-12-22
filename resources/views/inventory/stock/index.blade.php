@@ -55,7 +55,8 @@
         <input type="text" name="search" value="{{ request('search') }}" placeholder="Cari nama barang..." onchange="this.form.submit()" class="w-full sm:w-64 {{ $field }}">
 
         <select name="period_type" onchange="this.form.submit()" class="w-full sm:w-36 {{ $field }}">
-            <option value="daily" @selected(request('period_type', 'daily') == 'daily')>Hari Ini</option>
+            <option value="all" @selected(request('period_type', 'all') == 'all')>Semua Waktu</option>
+            <option value="daily" @selected(request('period_type') == 'daily')>Hari Ini</option>
             <option value="monthly" @selected(request('period_type') == 'monthly')>Bulan Ini</option>
             <option value="yearly" @selected(request('period_type') == 'yearly')>Tahun Ini</option>
         </select>
@@ -68,7 +69,7 @@
                     <option value="{{ $y }}" @selected(request('period_value', date('Y')) == $y)>{{ $y }}</option>
                 @endfor
             </select>
-        @else
+        @elseif(request('period_type') == 'daily')
             <input type="date" name="period_value" value="{{ request('period_value', now()->format('Y-m-d')) }}" onchange="this.form.submit()" class="w-full sm:w-auto {{ $field }}">
         @endif
 
