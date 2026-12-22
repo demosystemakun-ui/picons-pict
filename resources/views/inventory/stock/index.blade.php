@@ -22,7 +22,7 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-            @if(auth()->user()->hasRole('Super Admin'))
+            @if(auth()->user()->hasAnyRole(['Super Admin', 'Admin']))
                 <button type="button" onclick="openImportModal()"
                         class="inline-flex items-center gap-2 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3.5 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                     <svg class="h-4 w-4 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -217,19 +217,19 @@
                                         </button>
 
                                         <form action="{{ route('inventory.stock.destroy', $stock->id) }}" method="POST"
-      onsubmit="return confirm('Hapus stok {{ addslashes($stock->item->item_name ?? 'barang ini') }}?')"
-      class="inline">
-    @csrf
-    @method('DELETE')
-    <button type="submit"
-            class="inline-flex items-center gap-1 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition"
-            title="Hapus Stok">
-        <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-        </svg>
-        Hapus
-    </button>
-</form>
+                                              onsubmit="return confirm('Hapus stok {{ addslashes($stock->item->item_name ?? 'barang ini') }}?')"
+                                              class="inline">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit"
+                                                    class="inline-flex items-center gap-1 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition"
+                                                    title="Hapus Stok">
+                                                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                </svg>
+                                                Hapus
+                                            </button>
+                                        </form>
                                     @endif
 
                                     @if(!$isOut && $canUse)
@@ -264,8 +264,8 @@
     </div>
 </div>
 
-{{-- MODAL IMPORT — hanya Super Admin --}}
-@if(auth()->user()->hasRole('Super Admin'))
+{{-- MODAL IMPORT — Super Admin & Admin --}}
+@if(auth()->user()->hasAnyRole(['Super Admin', 'Admin']))
     @include('inventory.stock._import-modal')
 @endif
 

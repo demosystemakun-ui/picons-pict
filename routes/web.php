@@ -102,7 +102,7 @@ Route::middleware(['auth'])->group(function () {
 
     });
 
-    Route::middleware(['role:Super Admin'])->group(function () {
+    Route::middleware(['role:Super Admin, Admin'])->group(function () {
         Route::get('/inventory/stock/create', [InventoryStockController::class, 'create'])->name('inventory.stock.create');
         Route::post('/inventory/stock', [InventoryStockController::class, 'store'])->name('inventory.stock.store');
         Route::post('/inventory/stock/import-analyze', [InventoryStockController::class, 'importAnalyze'])->name('inventory.stock.import-analyze');
