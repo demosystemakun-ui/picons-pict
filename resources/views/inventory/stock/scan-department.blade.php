@@ -46,7 +46,7 @@
                     </p>
                 </div>
                 <button type="button" onclick="openTakeModal(this)"
-                        data-action="{{ \Illuminate\Support\Facades\URL::signedRoute('inventory.scan.item', $stock->id) }}"
+                        data-action="{{ \Illuminate\Support\Facades\URL::signedRoute('inventory.scan.item', $stock->id, null, false) }}"
                         data-name="{{ $stock->item->item_name }}"
                         data-max="{{ $stock->stock }}"
                         class="px-5 py-3 bg-blue-600 text-white text-sm font-semibold rounded-lg shrink-0">

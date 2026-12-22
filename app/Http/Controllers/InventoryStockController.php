@@ -1073,12 +1073,12 @@ public function quickStoreItem(Request $request)
  public function printDepartmentQr($id)
     {
         $department = Department::findOrFail($id);
-        $scanUrl    = \Illuminate\Support\Facades\URL::signedRoute('inventory.scan.dept', $department->id);
+        $scanUrl    = url(\Illuminate\Support\Facades\URL::signedRoute('inventory.scan.dept', $department->id, null, false));
 
         return view('inventory.stock.print-qr', compact('department', 'scanUrl'));
     }
 
-     public function scanDepartment($department_id)
+    public function scanDepartment($department_id)
     {
         $department = Department::findOrFail($department_id);
 
@@ -1096,7 +1096,7 @@ public function quickStoreItem(Request $request)
         return view('inventory.stock.scan-department', compact('department', 'stocks', 'users', 'defaultDate'));
     }
 
-      public function processScanDepartment(Request $request, $stock_id)
+    public function processScanDepartment(Request $request, $stock_id)
     {
         $validated = $request->validate([
             'user_id'       => 'required|exists:users,id',
@@ -1140,7 +1140,7 @@ public function quickStoreItem(Request $request)
             (new StockUsage())->forceFill($data)->save();
         });
 
-        $url = \Illuminate\Support\Facades\URL::signedRoute('inventory.scan.dept', $deptId);
+        $url = \Illuminate\Support\Facades\URL::signedRoute('inventory.scan.dept', $deptId, null, false);
 
         return redirect()->to($url)->with(
             $error ? 'error' : 'success',
