@@ -1070,13 +1070,13 @@ public function quickStoreItem(Request $request)
             ->with('success', 'Incoming stock successfully recorded.');
     }
 
-    public function printDepartmentQr($id)
-    {
-        $department = \App\Models\Department::findOrFail($id);
-        $scanUrl    = route('inventory.scan.dept', $department->id);
+  public function printDepartmentQr($id)
+{
+    $department = \App\Models\Department::findOrFail($id);
+    $scanUrl    = route('inventory.scan.dept', $department->id);
 
-        return view('inventory.print-department-qr', compact('department', 'scanUrl'));
-    }
+    return view('inventory.stock.print-qr', compact('department', 'scanUrl'));
+}
 
     public function useItemForm($id)
     {
