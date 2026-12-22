@@ -260,13 +260,16 @@ class InventoryStockController extends Controller
         }
 
         if ($request->filled('search')) {
-            $term = trim($request->search);
-            $query->where(function ($q) use ($term) {
-                $q->whereHas('item', function ($qi) use ($term) {
-                    $qi->where('item_name', 'like', "%{$term}%")
-                       ->orWhere('item_code', 'like', "%{$term}%");
-                })->orWhereHas('department', function ($qd) use ($term) {
-                    $qd->where('name', 'like', "%{$term}%");
+            // LOWER() di kedua sisi supaya kapital tidak berpengaruh
+            $like = '%' . mb_strtolower(trim($request->search)) . '%';
+            $query->where(function ($q) use ($like) {
+                $q->whereHas('item', function ($qi) use ($like) {
+                    $qi->where(function ($w) use ($like) {
+                        $w->whereRaw('LOWER(item_name) LIKE ?', [$like])
+                          ->orWhereRaw('LOWER(item_code) LIKE ?', [$like]);
+                    });
+                })->orWhereHas('department', function ($qd) use ($like) {
+                    $qd->whereRaw('LOWER(name) LIKE ?', [$like]);
                 });
             });
         }
