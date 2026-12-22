@@ -37,6 +37,14 @@ Route::post('/logout', [LoginController::class, 'destroy'])
     ->name('logout');
 
 /* ═══════════════════════════════════════════════════════════════════
+   SCAN QR LEMARI (TANPA LOGIN, LINK BERTANDA TANGAN)
+═══════════════════════════════════════════════════════════════════ */
+Route::middleware(['signed', 'throttle:60,1'])->group(function () {
+    Route::get('/inventory/scan-dept/{department_id}', [InventoryStockController::class, 'scanDepartment'])->name('inventory.scan.dept');
+    Route::post('/inventory/scan-item/{stock_id}', [InventoryStockController::class, 'processScanDepartment'])->name('inventory.scan.item');
+});
+
+/* ═══════════════════════════════════════════════════════════════════
    AUTHENTICATED ROUTES
 ═══════════════════════════════════════════════════════════════════ */
 Route::middleware(['auth'])->group(function () {
@@ -106,10 +114,9 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/inventory/stock/import-process', [InventoryStockController::class, 'importProcess'])->name('inventory.stock.import-process');
     });
 
+    /* ── SCAN PER BARANG (TETAP WAJIB LOGIN) ── */
     Route::get('/inventory/scan/{id}', [InventoryStockController::class, 'scanForm'])->name('inventory.scan.form');
     Route::post('/inventory/scan/{id}', [InventoryStockController::class, 'processScan'])->name('inventory.scan.submit');
-    Route::get('/inventory/scan-dept/{department_id}', [InventoryStockController::class, 'scanDepartment'])->name('inventory.scan.dept');
-    Route::post('/inventory/scan-item/{stock_id}', [InventoryStockController::class, 'processScanDepartment'])->name('inventory.scan.item');
 
     /* ── CONSUMABLE REQUEST ── */
     Route::get('/my-consumable-requests', [ConsumableRequestController::class, 'myRequests'])->name('consumable-requests.my-index');

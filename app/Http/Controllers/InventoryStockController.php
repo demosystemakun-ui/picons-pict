@@ -1070,13 +1070,83 @@ public function quickStoreItem(Request $request)
             ->with('success', 'Incoming stock successfully recorded.');
     }
 
-  public function printDepartmentQr($id)
-{
-    $department = \App\Models\Department::findOrFail($id);
-    $scanUrl    = route('inventory.scan.dept', $department->id);
+ public function printDepartmentQr($id)
+    {
+        $department = Department::findOrFail($id);
+        $scanUrl    = \Illuminate\Support\Facades\URL::signedRoute('inventory.scan.dept', $department->id);
 
-    return view('inventory.stock.print-qr', compact('department', 'scanUrl'));
-}
+        return view('inventory.stock.print-qr', compact('department', 'scanUrl'));
+    }
+
+     public function scanDepartment($department_id)
+    {
+        $department = Department::findOrFail($department_id);
+
+        $stocks = DepartmentStock::with(['item.unit'])
+            ->where('department_id', $department->id)
+            ->where('stock', '>', 0)
+            ->get();
+
+        $users = \App\Models\User::with('department')
+            ->orderBy('name')
+            ->get(['id', 'name', 'department_id']);
+
+        $defaultDate = now()->format('Y-m-d');
+
+        return view('inventory.stock.scan-department', compact('department', 'stocks', 'users', 'defaultDate'));
+    }
+
+      public function processScanDepartment(Request $request, $stock_id)
+    {
+        $validated = $request->validate([
+            'user_id'       => 'required|exists:users,id',
+            'quantity_used' => 'required|integer|min:1',
+            'used_date'     => 'required|date|before_or_equal:today',
+            'notes'         => 'required|string|max:255',
+        ]);
+
+        $usedAt = Carbon::parse($validated['used_date'])->setTimeFrom(now());
+        $error  = null;
+        $deptId = null;
+
+        DB::transaction(function () use ($stock_id, $validated, $usedAt, &$error, &$deptId) {
+            // Baris dikunci supaya dua HP tidak bisa mengambil stok yang sama bersamaan
+            $stock  = DepartmentStock::lockForUpdate()->findOrFail($stock_id);
+            $deptId = $stock->department_id;
+
+            if ($stock->stock < $validated['quantity_used']) {
+                $error = 'Stok tidak mencukupi. Sisa stok saat ini: ' . $stock->stock;
+                return;
+            }
+
+            $stock->decrement('stock', $validated['quantity_used']);
+
+            $data = [
+                'department_stock_id' => $stock->id,
+                'user_id'             => $validated['user_id'],
+                'quantity_used'       => $validated['quantity_used'],
+                'created_at'          => $usedAt,
+                'updated_at'          => $usedAt,
+            ];
+
+            foreach (['purpose', 'note', 'notes'] as $column) {
+                if (Schema::hasColumn('stock_usages', $column)) {
+                    $data[$column] = $validated['notes'];
+                    break;
+                }
+            }
+
+            // forceFill agar tanggal pilihan tidak diabaikan oleh $fillable
+            (new StockUsage())->forceFill($data)->save();
+        });
+
+        $url = \Illuminate\Support\Facades\URL::signedRoute('inventory.scan.dept', $deptId);
+
+        return redirect()->to($url)->with(
+            $error ? 'error' : 'success',
+            $error ?? 'Pengambilan barang berhasil dicatat!'
+        );
+    }
 
     public function useItemForm($id)
     {
