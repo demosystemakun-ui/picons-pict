@@ -123,7 +123,7 @@
             <p class="text-xs font-medium text-gray-600 mt-0.5">{{ $monthTitle }}</p>
         </div>
 
-        <table class="outgoing-table">
+               <table class="outgoing-table">
             <thead>
                 <tr>
                     <th style="width: 6%;">No</th>
@@ -134,29 +134,40 @@
                     <th style="width: 17%;">Verified / Log</th>
                 </tr>
             </thead>
-            <tbody>
-                @forelse($rows as $row)
-                    <tr>
-                        <td class="text-center font-medium">{{ $row->no }}</td>
-                        <td class="text-center whitespace-nowrap">{{ $row->date }}</td>
-                        <td>{{ $row->purpose }}</td>
-                        <td class="text-center whitespace-nowrap font-medium">{{ $row->qty }}</td>
-                        <td class="text-center">{{ $row->pic }}</td>
-                        <td class="text-center text-[10.5px] leading-tight">
-                            <div class="inline-block rounded bg-emerald-50 border border-emerald-200 text-emerald-700 px-1.5 py-0.5 font-semibold">
-                                &#10003; Verified
-                            </div>
-                            <div class="text-gray-600 mt-0.5">{{ $row->verified_at }}</div>
-                        </td>
-                    </tr>
-                @empty
+            @forelse($groups as $group)
+                @php $rowspan = $group->items->count(); @endphp
+                <tbody>
+                    @foreach($group->items as $i => $item)
+                        <tr>
+                            @if($i === 0)
+                                <td rowspan="{{ $rowspan }}" class="text-center font-medium">{{ $group->no }}</td>
+                                <td rowspan="{{ $rowspan }}" class="text-center whitespace-nowrap">{{ $group->date }}</td>
+                            @endif
+
+                            <td>{{ $item->purpose }}</td>
+                            <td class="text-center whitespace-nowrap font-medium">{{ $item->qty }}</td>
+
+                            @if($i === 0)
+                                <td rowspan="{{ $rowspan }}" class="text-center">{{ $group->pic }}</td>
+                                <td rowspan="{{ $rowspan }}" class="text-center text-[10.5px] leading-tight">
+                                    <div class="inline-block rounded bg-emerald-50 border border-emerald-200 text-emerald-700 px-1.5 py-0.5 font-semibold">
+                                        &#10003; Verified
+                                    </div>
+                                    <div class="text-gray-600 mt-0.5">{{ $group->verified_at }}</div>
+                                </td>
+                            @endif
+                        </tr>
+                    @endforeach
+                </tbody>
+            @empty
+                <tbody>
                     <tr>
                         <td colspan="6" class="text-center py-8 text-gray-500">
                             Belum ada data pemakaian consumable pada periode ini.
                         </td>
                     </tr>
-                @endforelse
-            </tbody>
+                </tbody>
+            @endforelse
         </table>
 
         <div class="mt-3 text-[11px] font-semibold text-gray-700">
