@@ -170,9 +170,7 @@
             @endforelse
         </table>
 
-        <div class="mt-3 text-[11px] font-semibold text-gray-700">
-            {{ $formCode }}
-        </div>
+    
     </section>
 </div>
 @endsection
