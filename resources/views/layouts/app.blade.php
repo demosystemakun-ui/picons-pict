@@ -100,3 +100,5 @@
     @stack('scripts')
 </body>
 </html>
+
+<!-- baruuuu -->
