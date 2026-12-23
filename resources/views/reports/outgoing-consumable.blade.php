@@ -1,4 +1,4 @@
-    @extends('layouts.app')
+@extends('layouts.app')
 
 @section('title', 'Outgoing Consumable')
 @section('page-title', 'Outgoing Consumable')
@@ -35,7 +35,7 @@
         .outgoing-card { border: none !important; box-shadow: none !important; padding: 0 !important; }
         .outgoing-table { font-size: 10.5px; }
         .outgoing-table th, .outgoing-table td { padding: 5px 7px; }
-        tr { break-inside: avoid; page-break-inside: avoid; }
+        .outgoing-group { break-inside: avoid; page-break-inside: avoid; }
     }
 </style>
 
@@ -123,7 +123,7 @@
             <p class="text-xs font-medium text-gray-600 mt-0.5">{{ $monthTitle }}</p>
         </div>
 
-               <table class="outgoing-table">
+        <table class="outgoing-table">
             <thead>
                 <tr>
                     <th style="width: 6%;">No</th>
@@ -136,7 +136,7 @@
             </thead>
             @forelse($groups as $group)
                 @php $rowspan = $group->items->count(); @endphp
-                <tbody>
+                <tbody class="outgoing-group">
                     @foreach($group->items as $i => $item)
                         <tr>
                             @if($i === 0)
