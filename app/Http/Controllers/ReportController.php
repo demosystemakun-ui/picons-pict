@@ -404,6 +404,70 @@ class ReportController extends Controller
         ];
     }
 
+    public function outgoingConsumable(Request $request)
+{
+    $month      = (int)$request->input('month', now()->month);
+    $year       = (int)$request->input('year', now()->year);
+    $pic        = trim((string)$request->input('pic', ''));
+    $department = trim((string)$request->input('department', ''));
+
+    $startOfMonth = Carbon::create($year,$month, 1)->startOfDay();
+    $endOfMonth   = (clone$startOfMonth)->endOfMonth()->endOfDay();
+
+    $usages = StockUsage::with(['departmentStock.item.unit', 'departmentStock.department', 'user'])
+        ->whereBetween('created_at', [$startOfMonth,$endOfMonth])
+        ->when($department !== '', function (Builder $q) use ($department) {
+            $q->whereHas('departmentStock.department', fn (Builder$d) => $d->where('id',$department));
+        })
+        ->when($pic !== '', function (Builder$q) use ($pic) {$q->where(function (Builder $w) use ($pic) {
+                if (Schema::hasColumn('stock_usages', 'pic_name')) {
+                    $w->where('pic_name', 'like', "\%{$pic}%");
+                }
+                $w->orWhereHas('user', fn (Builder$u) => $u->where('name', 'like', "\%{$pic}%"));
+            });
+        })
+        ->orderBy('created_at', 'asc')
+        ->get();
+
+    $departments = Department::where('is_active', true)->orderBy('name')->get();
+
+    $rows =$usages->values()->map(function ($usage,$index) {
+        $stock =$usage->departmentStock;
+        $item  =$stock?->item;
+        $unit  = $item?->unit?->name ?? ($item?->unit?->code ?? 'Pcs');
+
+        $purposeText =$usage->purpose
+            ?? $usage->notes
+            ?? $item?->item_name
+            ?? '-';
+
+        // Jika ada item_name dan purpose berbeda, gabungkan biar jelas seperti di form
+        if (!empty($item?->item_name) && !empty($usage->purpose) && stripos($usage->purpose, $item->item_name) === false) {$purposeText = "{$item->item_name} ({$usage->purpose})";
+        }
+
+        return (object) [
+            'no'          => $index + 1, 'date'        => optional($usage->created_at)->format('d M Y') ?? '-',
+            'purpose'     => $purposeText,
+            'qty'         => rtrim(rtrim(number_format((float) $usage->quantity_used, 2, '.', ''), '0'), '.') . ' ' .$unit,
+            'pic'         => $usage->pic_name ?? $usage->user?->name ?? '-',
+            'verified_by' => $usage->user?->name ?? 'System',
+            'verified_at' => optional($usage->created_at)->format('d/m/y H:i') ?? '-',
+        ];
+    });
+
+    return view('reports.outgoing-consumable', [
+        'rows'        => $rows,
+        'departments' => $departments,
+        'month'       => $month,
+        'year'        => $year,
+        'monthTitle'  => strtoupper($startOfMonth->format('F Y')),
+        'pic'         => $pic,
+        'department'  => $department,
+        'formCode'    => 'FMR-150-' . $startOfMonth->format('y'),
+    ]);
+}
+
+
     /**
      * Laporan Inventory Stock Consumable per bulan & divisi (Exim, Domestic, Office).
      */

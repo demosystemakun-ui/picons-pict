@@ -246,6 +246,9 @@ Route::middleware(['auth'])->group(function () {
         ->name('reports.consumable-summary.manual.update');
     Route::delete('/reports/consumable-summary/manual/{manual}', [ReportController::class, 'destroyManualConsumableSummary'])
         ->name('reports.consumable-summary.manual.destroy');
+        Route::get('/reports/outgoing-consumable', [ReportController::class, 'outgoingConsumable'])
+    ->name('reports.outgoing-consumable');
+
 });
 
 /* ═══════════════════════════════════════════════════════════════════

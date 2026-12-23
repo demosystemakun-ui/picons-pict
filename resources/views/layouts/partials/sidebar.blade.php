@@ -146,6 +146,7 @@
                 ['route' => 'reports.index',              'label' => 'Purchase & Vendor Report'],
                 ['route' => 'reports.consumable-summary', 'label' => 'Consumable Summary'],
                 ['route' => 'reports.inventory-stock',    'label' => 'Inventory Stock Report'],
+                ['route' => 'reports.outgoing-consumable', 'label' => 'Outgoing Consumable Report'],
             ],
         ])
 
