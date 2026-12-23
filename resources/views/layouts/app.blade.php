@@ -57,6 +57,10 @@
         {{-- ═══ SIDEBAR ═══ --}}
         @include('layouts.partials.sidebar')
 
+
+        
+        @include('partials.page-loader')
+
         {{-- ═══ MOBILE OVERLAY ═══ --}}
         <div x-show="sidebarOpen"
              x-cloak
