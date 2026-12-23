@@ -58,8 +58,8 @@
         @include('layouts.partials.sidebar')
 
 
-        
-        @include('partials.page-loader')
+
+      @include('layouts.partials.page-loader')
 
         {{-- ═══ MOBILE OVERLAY ═══ --}}
         <div x-show="sidebarOpen"

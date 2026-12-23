@@ -1,6 +1,7 @@
-<div id="pageLoader" role="status" aria-label="Memuat halaman">
+<div id="pageLoader" role="status" aria-label="Loading page">
+    <img src="{{ asset('images/logo-pict.png') }}" alt="PICT" class="pl-logo">
     <div class="pl-ring"></div>
-    <p>Memuat...</p>
+    <p>Loading...</p>
 </div>
 <noscript><style>#pageLoader { display: none; }</style></noscript>
 
@@ -8,15 +9,16 @@
     #pageLoader {
         position: fixed; inset: 0; z-index: 9999;
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-        background: rgba(14, 27, 51, .92); color: #fff;
+        background: #fff; color: #0E1B33;
         font-size: 14px; font-weight: 600;
         transition: opacity .25s ease, visibility .25s ease;
     }
     #pageLoader.pl-hide { opacity: 0; visibility: hidden; }
+    #pageLoader .pl-logo { width: 170px; max-width: 60vw; height: auto; }
     #pageLoader .pl-ring {
-        width: 48px; height: 48px; border-radius: 50%;
-        border: 4px solid rgba(255, 255, 255, .15);
-        border-top-color: #C9A45C;
+        width: 36px; height: 36px; border-radius: 50%;
+        border: 4px solid #E2E8F0;
+        border-top-color: #D71920;
         animation: pl-spin .8s linear infinite;
     }
     @keyframes pl-spin { to { transform: rotate(360deg); } }
