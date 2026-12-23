@@ -37,9 +37,9 @@ Route::post('/logout', [LoginController::class, 'destroy'])
     ->name('logout');
 
 /* ═══════════════════════════════════════════════════════════════════
-   SCAN QR LEMARI (TANPA LOGIN, LINK BERTANDA TANGAN)
+   SCAN QR LEMARI (TANPA LOGIN, VALIDASI SIGNATURE DI CONTROLLER)
 ═══════════════════════════════════════════════════════════════════ */
-Route::middleware(['signed:relative', 'throttle:60,1'])->group(function () {
+Route::middleware(['throttle:60,1'])->group(function () {
     Route::get('/inventory/scan-dept/{department_id}', [InventoryStockController::class, 'scanDepartment'])->name('inventory.scan.dept');
     Route::post('/inventory/scan-item/{stock_id}', [InventoryStockController::class, 'processScanDepartment'])->name('inventory.scan.item');
 });

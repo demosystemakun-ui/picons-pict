@@ -1139,8 +1139,12 @@ class InventoryStockController extends Controller
         return view('inventory.stock.print-qr', compact('department', 'scanUrl'));
     }
 
-    public function scanDepartment($department_id)
+        public function scanDepartment(Request $request, $department_id)
     {
+        if (! $request->hasValidSignatureWhileIgnoring(['i'], false)) {
+            abort(403, 'Invalid signature.');
+        }
+
         $department = Department::findOrFail($department_id);
 
         $stocks = DepartmentStock::with(['item.unit'])
@@ -1155,8 +1159,13 @@ class InventoryStockController extends Controller
         return view('inventory.stock.scan-department', compact('department', 'stocks', 'users', 'defaultDate'));
     }
 
-    public function processScanDepartment(Request $request, $stock_id)
+
+       public function processScanDepartment(Request $request, $stock_id)
     {
+        if (! $request->hasValidSignatureWhileIgnoring(['i'], false)) {
+            abort(403, 'Invalid signature.');
+        }
+
         $validated = $request->validate([
             'user_id'       => 'required|exists:users,id',
             'quantity_used' => 'required|integer|min:1',
