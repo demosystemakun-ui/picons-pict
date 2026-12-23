@@ -1,38 +1,39 @@
 <div id="pageLoader" role="status" aria-label="Loading page">
-    <img src="{{ asset('logo/pict.png') }}" alt="PICT" class="pl-logo">
-    <div class="pl-ring"></div>
-    <p>Loading...</p>
+    <img src="{{ asset('images/logo-pict.png') }}" alt="PICT" class="pl-logo">
+    <span>Loading...</span>
 </div>
-<noscript><style>#pageLoader { display: none; }</style></noscript>
+<div id="pageBar" aria-hidden="true">
+</div>
+<noscript><style>#pageLoader, #pageBar { display: none; }</style></noscript>
 
 <style>
     #pageLoader {
-        position: fixed; inset: 0; z-index: 9999;
-        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-        background: #fff; color: #0E1B33;
-        font-size: 14px; font-weight: 600;
-        transition: opacity .25s ease, visibility .25s ease;
+        position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 9999;
+        transform: translateX(-50%); pointer-events: none;
+        display: flex; align-items: center; gap: 10px; padding: 8px 16px;
+        background: #fff; color: #0E1B33; border: 1px solid #E2E8F0; border-radius: 999px;
+        box-shadow: 0 10px 30px -10px rgba(14, 27, 51, .35);
+        font-size: 13px; font-weight: 600; white-space: nowrap;
+        transition: opacity .2s ease, visibility .2s ease;
     }
-    #pageLoader.pl-hide { opacity: 0; visibility: hidden; }
-    #pageLoader .pl-logo { width: 170px; max-width: 60vw; height: auto; }
-    #pageLoader .pl-ring {
-        width: 36px; height: 36px; border-radius: 50%;
-        border: 4px solid #E2E8F0;
-        border-top-color: #D71920;
-        animation: pl-spin .8s linear infinite;
+    #pageLoader .pl-logo { height: 22px; width: auto; }
+    #pageBar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 9999; overflow: hidden; pointer-events: none; }
+    #pageBar::before {
+        content: ""; position: absolute; top: 0; bottom: 0; width: 40%;
+        background: #D71920; animation: pl-slide 1s ease-in-out infinite;
     }
-    @keyframes pl-spin { to { transform: rotate(360deg); } }
-    @media (prefers-reduced-motion: reduce) { #pageLoader .pl-ring { animation-duration: 2s; } }
+    #pageLoader.pl-hide, #pageBar.pl-hide { opacity: 0; visibility: hidden; }
+    @keyframes pl-slide { from { left: -40%; } to { left: 100%; } }
 </style>
 
 <script>
 (() => {
-    const loader = document.getElementById('pageLoader');
+    const parts = [document.getElementById('pageLoader'), document.getElementById('pageBar')];
     let timer;
 
-    const hide = () => { clearTimeout(timer); loader.classList.add('pl-hide'); };
+    const hide = () => { clearTimeout(timer); parts.forEach(p => p.classList.add('pl-hide')); };
     const show = () => {
-        loader.classList.remove('pl-hide');
+        parts.forEach(p => p.classList.remove('pl-hide'));
         timer = setTimeout(hide, 15000); // pengaman supaya tidak nyangkut
     };
 
