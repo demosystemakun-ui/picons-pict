@@ -10,6 +10,11 @@
     <link rel="icon" type="image/png" href="{{ asset('logo/pict.png') }}">
     <link rel="apple-touch-icon" href="{{ asset('logo/pict.png') }}">
 
+    {{-- ═══ Style agar elemen x-cloak tidak berkedip saat loading ═══ --}}
+    <style>
+        [x-cloak] { display: none !important; }
+    </style>
+
     {{-- ═══ Tailwind CDN + config ═══ --}}
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
@@ -36,11 +41,11 @@
         };
     </script>
 
-    {{-- Alpine.js --}}
-    <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    {{-- Alpine.js (jsDelivr CDN - lebih stabil) --}}
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 
-    {{-- Lucide Icons --}}
-    <script src="https://unpkg.com/lucide@latest"></script>
+    {{-- Lucide Icons (jsDelivr CDN) --}}
+    <script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
 
     @stack('styles')
 </head>
@@ -91,7 +96,6 @@
     {{-- Notifikasi/Alert --}}
     @include('components.flash-modal')
     @include('components.confirm-modal')
-   
 
     @stack('scripts')
 </body>
