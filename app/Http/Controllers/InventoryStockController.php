@@ -177,7 +177,12 @@ class InventoryStockController extends Controller
     public function index(Request $request)
     {
         $isPrivileged = $this->isPrivileged();
-        $usableIds    = $this->usableDepartmentIds();
+        // Daftar stok hanya milik departemen sendiri. Office tetap bisa DIPAKAI (lihat usableDepartmentIds),
+        // tapi tidak ikut tampil di inventory Admin Departemen.
+        $usableIds    = $isPrivileged ? null : array_values(array_unique(array_merge(
+            $this->ownGroupDepartmentIds() ?? [],
+            array_filter([(int) auth()->user()->department_id])
+        )));
         $groups       = $this->resolveDivisionGroups();
 
         $periodType = $request->get('period_type', 'all');

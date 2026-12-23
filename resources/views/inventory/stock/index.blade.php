@@ -1,1245 +1,316 @@
-<?php
+@extends('layouts.app')
 
-namespace App\Http\Controllers;
+@section('title', 'Inventory Stock per Departemen')
+@section('page-title', 'Department Stock')
 
-use App\Exports\StockUsageExport;
-use App\Models\Category;
-use App\Models\Department;
-use App\Models\DepartmentStock;
-use App\Models\Item;
-use App\Models\StockIn;
-use App\Models\StockUsage;
-use App\Models\Unit;
-use App\Models\User;
-use Carbon\Carbon;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
-use Illuminate\Validation\ValidationException;
-use Maatwebsite\Excel\Facades\Excel;
-use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
-use PhpOffice\PhpSpreadsheet\IOFactory;
+@section('content')
+@php
+    $user        = auth()->user();
+    $isSuper     = $user->hasRole('Super Admin');
+    $isAdmin     = $user->hasAnyRole(['Super Admin', 'Admin']);
+    $field       = 'rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm';
+    $label       = 'block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1';
+    $btn         = 'inline-flex items-center gap-2 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3.5 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700';
+    $primary     = 'inline-flex items-center gap-2 rounded-md bg-slate-900 dark:bg-white px-4 py-2 text-sm font-medium text-white dark:text-slate-900';
+    $small       = 'inline-flex items-center gap-1 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50';
+    $th          = 'px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider';
+    $overlay     = 'fixed inset-0 z-50 hidden overflow-y-auto';
+    $card        = 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white rounded-xl w-full p-6 shadow-xl border border-gray-200 dark:border-gray-700';
+@endphp
 
-class InventoryStockController extends Controller
-{
-    private const MIN_SCORE = 60;
+<div class="max-w-7xl mx-auto space-y-6 pb-12">
 
-    /** Kode departemen yang mewakili tiap grup (dipakai dropdown, tombol QR & mapping lama department_id). */
-    private const GROUP_CODES = [
-        'exim'     => ['EXP', 'INT'],
-        'domestic' => ['DOM'],
-        'office'   => ['OFC'],
-    ];
+    @if($errors->any())
+        <div class="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">Perubahan belum disimpan: {{ $errors->first() }}</div>
+    @endif
 
-    private const GROUP_LABELS = [
-        'exim'     => 'Exim / International',
-        'domestic' => 'Domestic',
-        'office'   => 'Office',
-    ];
+    {{-- HEADER --}}
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+            <h1 class="text-xl font-semibold text-gray-900 dark:text-white">Department Stock</h1>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                @if($isSuper)
+                    Pantau ketersediaan stok fisik di seluruh departemen.
+                @elseif($isAdmin)
+                    Menampilkan stok seluruh departemen.
+                @else
+                    Menampilkan stok untuk departemen <b>{{ $user->department->name ?? 'Anda' }}</b>.
+                @endif
+            </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            @if($isAdmin)
+                <button type="button" onclick="openImportModal()" class="{{ $btn }}"><i data-lucide="upload" class="w-4 h-4"></i> Import</button>
+            @endif
+            <button type="button" onclick="toggleModal('exportModal', true)" class="{{ $btn }}"><i data-lucide="file-down" class="w-4 h-4"></i> Export</button>
+            @if(!empty($qrDepartmentId))
+                <a href="{{ route('inventory.department.print-qr', $qrDepartmentId) }}" target="_blank" class="{{ $btn }}"><i data-lucide="qr-code" class="w-4 h-4"></i> Cetak QR Lemari</a>
+            @endif
+            @if($isSuper)
+                <a href="{{ route('inventory.stock.create') }}" class="{{ $primary }}"><i data-lucide="plus" class="w-4 h-4"></i> Tambah Stok</a>
+            @endif
+        </div>
+    </div>
 
-    private const FIELD_ALIASES = [
-        'department' => [
-            'departemen', 'department', 'dept', 'dep', 'unit kerja', 'divisi', 'division',
-            'bagian', 'seksi', 'section', 'nama departemen', 'nama dept',
-        ],
-        'item_name' => [
-            'nama barang item', 'nama barang', 'nama item', 'nama produk', 'nama material',
-            'item name', 'item description', 'description', 'deskripsi', 'barang', 'brg',
-            'item', 'produk', 'product', 'material',
-        ],
-        'item_code' => [
-            'kode item', 'kode barang', 'kd item', 'kd brg', 'kode', 'sku', 'item code',
-            'part number', 'part no', 'no barang', 'id barang', 'kode material', 'material code',
-        ],
-        'stock' => [
-            'sisa stok', 'stok akhir', 'stok', 'stock', 'jumlah', 'qty on hand', 'qty',
-            'quantity', 'on hand', 'saldo', 'sisa',
-        ],
-    ];
+    {{-- FILTER --}}
+    <form method="GET" action="{{ route('inventory.stock.index') }}" class="flex flex-wrap items-center gap-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 shadow-sm">
+        <input type="text" name="search" value="{{ request('search') }}" placeholder="Cari nama barang..." onchange="this.form.submit()" class="w-full sm:w-64 {{ $field }}">
 
-    /* ═══════════════════════════════════════════════════════════════
-       HAK AKSES & GRUP DIVISI
-    ═══════════════════════════════════════════════════════════════ */
+        <select name="period_type" onchange="this.form.submit()" class="w-full sm:w-36 {{ $field }}">
+            <option value="all" @selected(request('period_type', 'all') == 'all')>Semua Waktu</option>
+            <option value="daily" @selected(request('period_type') == 'daily')>Hari Ini</option>
+            <option value="monthly" @selected(request('period_type') == 'monthly')>Bulan Ini</option>
+            <option value="yearly" @selected(request('period_type') == 'yearly')>Tahun Ini</option>
+        </select>
 
-    /** Super Admin & Admin dapat mengakses seluruh divisi. */
-    private function isPrivileged(): bool
-    {
-        $user = auth()->user();
+        @if(request('period_type') == 'monthly')
+            <input type="month" name="period_value" value="{{ request('period_value', now()->format('Y-m')) }}" onchange="this.form.submit()" class="w-full sm:w-auto {{ $field }}">
+        @elseif(request('period_type') == 'yearly')
+            <select name="period_value" onchange="this.form.submit()" class="w-full sm:w-28 {{ $field }}">
+                @for($y = date('Y'); $y >= date('Y') - 5; $y--)
+                    <option value="{{ $y }}" @selected(request('period_value', date('Y')) == $y)>{{ $y }}</option>
+                @endfor
+            </select>
+        @elseif(request('period_type') == 'daily')
+            <input type="date" name="period_value" value="{{ request('period_value', now()->format('Y-m-d')) }}" onchange="this.form.submit()" class="w-full sm:w-auto {{ $field }}">
+        @endif
 
-        return $user && $user->hasAnyRole(['Super Admin', 'Admin']);
+        <select name="stock_status" onchange="this.form.submit()" class="w-full sm:w-52 {{ $field }}">
+            <option value="">Semua Status ({{ $stats['all'] ?? 0 }})</option>
+            @foreach(['out' => 'Habis', 'critical' => 'Kritis ≤2', 'low' => 'Rendah ≤5', 'available' => 'Tersedia >5'] as $key => $text)
+                <option value="{{ $key }}" @selected(request('stock_status') == $key)>{{ $text }} ({{ $stats[$key] ?? 0 }})</option>
+            @endforeach
+        </select>
+
+        @if($isSuper)
+            <select name="group" onchange="this.form.submit()" class="w-full sm:w-60 {{ $field }}">
+                <option value="">Semua Departemen</option>
+                @foreach($groupOptions as $opt)
+                    <option value="{{ $opt['key'] }}" @selected(($selectedGroup ?? '') === $opt['key'])>{{ $opt['label'] }} ({{ $opt['count'] }})</option>
+                @endforeach
+            </select>
+        @endif
+
+        @if(request()->hasAny(['group', 'department_id', 'period_value', 'period_type', 'search', 'stock_status']))
+            <a href="{{ route('inventory.stock.index') }}" class="p-1.5 text-gray-400 hover:text-red-600" title="Reset filter"><i data-lucide="x" class="w-5 h-5"></i></a>
+        @endif
+    </form>
+
+    {{-- TABEL --}}
+    <div class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm whitespace-nowrap">
+                <thead class="bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700">
+                    <tr>
+                        <th class="{{ $th }}">Departemen</th>
+                        <th class="{{ $th }}">Nama Barang / Item</th>
+                        <th class="{{ $th }} text-center">Stok Awal</th>
+                        <th class="{{ $th }} text-center">Terpakai</th>
+                        <th class="{{ $th }} text-center">Sisa Stok</th>
+                        <th class="{{ $th }} text-right">Update Terakhir</th>
+                        <th class="{{ $th }} text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-200 dark:divide-gray-700 text-gray-900 dark:text-white">
+                    @forelse($stocks as $stock)
+                        @php
+                            $used     = (int) ($stock->used_stock ?? 0);
+                            $current  = (int) $stock->stock;
+                            $isOffice = strtolower($stock->department->name ?? '') === 'office';
+                            $canUse   = $current > 0 && ($isAdmin || $isOffice || (int) $stock->department_id === (int) $user->department_id);
+                            $badge    = $current <= 2 ? 'bg-red-50 text-red-700 border-red-200'
+                                      : ($current <= 5 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200');
+                        @endphp
+                        <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50">
+                            <td class="px-4 py-3">
+                                <div class="font-medium">{{ $stock->department->name ?? '-' }}</div>
+                                @if($isOffice)
+                                    <span class="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">PUBLIC</span>
+                                @endif
+                            </td>
+                            <td class="px-4 py-3">
+                                <div class="font-medium max-w-[250px] truncate">{{ $stock->item->item_name ?? '-' }}</div>
+                                <div class="text-xs text-gray-500 font-mono mt-0.5">{{ $stock->item->item_code ?? '-' }}</div>
+                            </td>
+                            <td class="px-4 py-3 text-center font-medium">{{ $current + $used }}</td>
+                            <td class="px-4 py-3 text-center font-medium text-amber-600">{{ $used }}</td>
+                            <td class="px-4 py-3 text-center"><span class="rounded-md border px-2 py-0.5 text-xs font-semibold {{ $badge }}">{{ $current }}</span></td>
+                            <td class="px-4 py-3 text-right text-xs text-gray-500">{{ $stock->updated_at?->format('d/m/Y H:i') }}</td>
+                            <td class="px-4 py-3">
+                                <div class="flex items-center justify-end gap-1">
+                                    @if($isAdmin)
+                                        <button type="button" onclick="openEditStockModal(this)" class="{{ $small }}"
+                                                data-action="{{ route('inventory.stock.update-allocation', $stock->id) }}"
+                                                data-name="{{ $stock->item->item_name ?? '' }}"
+                                                data-code="{{ $stock->item->item_code ?? '' }}"
+                                                data-category="{{ $stock->item->category_id ?? '' }}"
+                                                data-unit="{{ $stock->item->unit_id ?? '' }}"
+                                                data-dept="{{ $stock->department_id }}"
+                                                data-dept-name="{{ $stock->department->name ?? '-' }}"
+                                                data-stock="{{ $current }}"
+                                                data-used="{{ $used }}">
+                                            <i data-lucide="pencil" class="w-3.5 h-3.5 text-amber-500"></i> Edit
+                                        </button>
+                                        <form action="{{ route('inventory.stock.destroy', $stock->id) }}" method="POST" class="inline"
+                                              data-name="{{ $stock->item->item_name ?? 'barang ini' }}"
+                                              onsubmit="return confirm('Hapus stok ' + this.dataset.name + '?')">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="{{ $small }}"><i data-lucide="trash-2" class="w-3.5 h-3.5 text-red-500"></i> Hapus</button>
+                                        </form>
+                                    @endif
+                                    @if($canUse)
+                                        <a href="{{ route('inventory.stock.use.item', $stock->id) }}" class="{{ $small }}"><i data-lucide="minus" class="w-3.5 h-3.5 text-red-500"></i> Pakai</a>
+                                    @endif
+                                    <a href="{{ route('inventory.stock.usage-detail', $stock->id) }}" class="{{ $small }}"><i data-lucide="eye" class="w-3.5 h-3.5 text-blue-500"></i> Detail</a>
+                                </div>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="7" class="px-4 py-12 text-center text-gray-500">Belum ada data stok.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+        @if($stocks->hasPages())
+            <div class="px-4 py-3 border-t border-gray-200 dark:border-gray-700">{{ $stocks->links() }}</div>
+        @endif
+    </div>
+</div>
+
+@if($isAdmin)
+    @include('inventory.stock._import-modal')
+
+    {{-- MODAL EDIT --}}
+    <div id="editModal" class="{{ $overlay }}" role="dialog" aria-modal="true">
+        <div class="fixed inset-0 bg-gray-900/60" onclick="toggleModal('editModal', false)"></div>
+        <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+            <div class="{{ $card }} max-w-lg">
+                <h3 class="text-base font-semibold mb-4">Edit Barang & Stok</h3>
+                <form id="editForm" method="POST" class="space-y-4">
+                    @csrf
+                    @method('PATCH')
+                    <div><label class="{{ $label }}">Nama Barang</label><input type="text" name="item_name" id="editName" required maxlength="255" class="w-full {{ $field }}"></div>
+                    <div><label class="{{ $label }}">Kode Barang</label><input type="text" name="item_code" id="editCode" required maxlength="50" class="w-full {{ $field }}"></div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="{{ $label }}">Kategori</label>
+                            <select name="category_id" id="editCategory" required class="w-full {{ $field }}">
+                                <option value="">-- Pilih --</option>
+                                @foreach($categories as $category)
+                                    <option value="{{ $category->id }}">{{ $category->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label class="{{ $label }}">Satuan</label>
+                            <select name="unit_id" id="editUnit" required class="w-full {{ $field }}">
+                                <option value="">-- Pilih --</option>
+                                @foreach($units as $unit)
+                                    <option value="{{ $unit->id }}">{{ $unit->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    </div>
+                    <p class="text-xs text-amber-600">Nama, kode, kategori, dan satuan berlaku di semua departemen.</p>
+                    <div>
+                        <label class="{{ $label }}">Tujuan Alokasi Inventory</label>
+                        <select name="department_id" id="editDept" required class="w-full {{ $field }}">
+                            @foreach($allocationDepartments ?? $departments as $dept)
+                                <option value="{{ $dept->id }}">{{ $dept->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div><label class="{{ $label }}">Stok Awal</label><input type="number" id="editInitial" min="0" required class="w-full {{ $field }}"></div>
+                        <div><label class="{{ $label }}">Terpakai</label><input type="number" id="editUsed" readonly class="w-full opacity-60 {{ $field }}"></div>
+                        <div><label class="{{ $label }}">Sisa Stok</label><input type="number" name="stock" id="editStock" min="0" required class="w-full {{ $field }}"></div>
+                    </div>
+                    <div class="flex justify-end gap-2">
+                        <button type="button" onclick="toggleModal('editModal', false)" class="{{ $btn }}">Batal</button>
+                        <button type="submit" class="{{ $primary }}">Simpan Perubahan</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+@endif
+
+{{-- MODAL EXPORT --}}
+<div id="exportModal" class="{{ $overlay }}" role="dialog" aria-modal="true">
+    <div class="fixed inset-0 bg-gray-900/60" onclick="toggleModal('exportModal', false)"></div>
+    <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+        <div class="{{ $card }} max-w-md">
+            <h3 class="text-base font-semibold">Export Laporan Stok</h3>
+            <p class="text-xs text-gray-500 mb-4">Pilih rentang tanggal pemakaian.</p>
+            <form action="{{ route('inventory.stock.export-usage') }}" method="GET" class="space-y-4">
+                <div class="grid grid-cols-2 gap-3">
+                    <div><label class="{{ $label }}">Dari Tanggal</label><input type="date" name="start_date" value="{{ now()->startOfMonth()->format('Y-m-d') }}" required class="w-full {{ $field }}"></div>
+                    <div><label class="{{ $label }}">Sampai Tanggal</label><input type="date" name="end_date" value="{{ now()->format('Y-m-d') }}" required class="w-full {{ $field }}"></div>
+                </div>
+                @if($isSuper)
+                    <div>
+                        <label class="{{ $label }}">Departemen</label>
+                        <select name="department_id" class="w-full {{ $field }}">
+                            <option value="">Semua Departemen</option>
+                            @foreach($departments as $dept)
+                                <option value="{{ $dept->id }}">{{ $dept->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
+                <div class="flex justify-end gap-2">
+                    <button type="button" onclick="toggleModal('exportModal', false)" class="{{ $btn }}">Batal</button>
+                    <button type="submit" class="{{ $primary }}">Download Excel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+@push('scripts')
+<script>
+    const el = id => document.getElementById(id);
+
+    function toggleModal(id, show) {
+        el(id)?.classList.toggle('hidden', !show);
+        document.body.style.overflow = show ? 'hidden' : '';
     }
 
-    /** Pengelompokan divisi aktif ke grup Exim, Domestic, dan Office. */
-    private function resolveDivisionGroups(): array
-    {
-        $departments = Department::where('is_active', true)->get();
+    function openEditStockModal(button) {
+        const d = button.dataset;
+        el('editForm').action = d.action;
+        el('editName').value = d.name;
+        el('editCode').value = d.code;
+        el('editCategory').value = d.category;
+        el('editUnit').value = d.unit;
 
-        $idsFor = fn (string $code, string $group) => $departments
-            ->filter(fn ($d) => strtoupper(trim((string) $d->code)) === $code
-                || strtoupper(trim((string) $d->report_group)) === $group)
-            ->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+        // Departemen saat ini tetap tersedia walau bukan Office/Exim/Domestic
+        const dept = el('editDept');
+        dept.querySelectorAll('[data-temp]').forEach(o => o.remove());
+        if (![...dept.options].some(o => o.value === d.dept)) {
+            const option = new Option(d.deptName, d.dept);
+            option.dataset.temp = '1';
+            dept.add(option);
+        }
+        dept.value = d.dept;
 
-        return [
-            'exim'     => $idsFor('EXP', 'EXIM'),
-            'domestic' => $idsFor('DOM', 'DOMESTIC'),
-            'office'   => $idsFor('OFC', 'OFFICE'),
-        ];
+        el('editStock').value = d.stock;
+        el('editUsed').value = d.used;
+        el('editInitial').value = Number(d.stock) + Number(d.used);
+        el('editInitial').min = d.used;
+        toggleModal('editModal', true);
     }
 
-    private function groupKeyFromCode(string $code): ?string
-    {
-        foreach (self::GROUP_CODES as $key => $codes) {
-            if (in_array(strtoupper(trim($code)), $codes, true)) {
-                return $key;
-            }
+    el('editInitial')?.addEventListener('input', e => el('editStock').value = e.target.value - el('editUsed').value);
+    el('editStock')?.addEventListener('input', e => el('editInitial').value = Number(e.target.value) + Number(el('editUsed').value));
+
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+            toggleModal('editModal', false);
+            toggleModal('exportModal', false);
         }
-
-        return null;
-    }
-
-    /** Department milik grup user sendiri (input/import). Null = Super Admin / Admin. */
-    private function ownGroupDepartmentIds(): ?array
-    {
-        if ($this->isPrivileged()) {
-            return null;
-        }
-
-        $userDeptId = (int) (auth()->user()?->department_id ?? 0);
-        $groups     = $this->resolveDivisionGroups();
-
-        if (in_array($userDeptId, $groups['domestic'], true)) {
-            return $groups['domestic'];
-        }
-
-        if (in_array($userDeptId, $groups['office'], true)) {
-            return $groups['office'];
-        }
-
-        return $groups['exim'];
-    }
-
-    /** Department yang boleh dilihat & dipakai: grup sendiri + Office. Null = semua. */
-    private function usableDepartmentIds(): ?array
-    {
-        if ($this->isPrivileged()) {
-            return null;
-        }
-
-        $ownIds = $this->ownGroupDepartmentIds() ?? [];
-        $groups = $this->resolveDivisionGroups();
-
-        return array_values(array_unique(array_merge($ownIds, $groups['office'])));
-    }
-
-    private function authorizeDepartment(DepartmentStock $stock): void
-    {
-        $usableIds = $this->usableDepartmentIds();
-
-        if ($usableIds !== null && ! in_array((int) $stock->department_id, $usableIds, true)) {
-            abort(403, 'Unauthorized action.');
-        }
-    }
-
-    private function resolveFilterDepartmentIds(Request $request, array $groups, ?array $usableIds = null): ?array
-    {
-        if ($request->filled('group')) {
-            $groupKey = strtolower(trim((string) $request->group));
-            if (isset($groups[$groupKey])) {
-                return $usableIds !== null
-                    ? array_values(array_intersect($groups[$groupKey], $usableIds))
-                    : $groups[$groupKey];
-            }
-        }
-
-        if ($request->filled('department_id')) {
-            $deptId = (int) $request->department_id;
-            $code   = strtoupper(trim((string) (Department::where('id', $deptId)->value('code') ?? '')));
-
-            $mapped = match ($code) {
-                'EXP'   => $groups['exim'],
-                'DOM'   => $groups['domestic'],
-                'OFC'   => $groups['office'],
-                default => [$deptId],
-            };
-
-            return $usableIds !== null
-                ? array_values(array_intersect($mapped, $usableIds))
-                : $mapped;
-        }
-
-        return null;
-    }
-
-    /* ═══════════════════════════════════════════════════════════════
-       INDEX
-    ═══════════════════════════════════════════════════════════════ */
-    public function index(Request $request)
-    {
-        $isPrivileged = $this->isPrivileged();
-        // Daftar stok hanya milik departemen sendiri. Office tetap bisa DIPAKAI (lihat usableDepartmentIds),
-        // tapi tidak ikut tampil di inventory Admin Departemen.
-        $usableIds    = $isPrivileged ? null : array_values(array_unique(array_merge(
-            $this->ownGroupDepartmentIds() ?? [],
-            array_filter([(int) auth()->user()->department_id])
-        )));
-        $groups       = $this->resolveDivisionGroups();
-
-        $periodType = $request->get('period_type', 'all');
-        if (! in_array($periodType, ['all', 'daily', 'monthly', 'yearly'], true)) {
-            $periodType = 'all';
-        }
-
-        $rawValue = (string) $request->get('period_value', now()->format('Y-m-d'));
-
-        switch ($periodType) {
-            case 'yearly':
-                $periodValue = preg_match('/^\d{4}/', $rawValue) ? substr($rawValue, 0, 4) : now()->format('Y');
-                break;
-            case 'monthly':
-                $periodValue = preg_match('/^\d{4}-\d{2}/', $rawValue) ? substr($rawValue, 0, 7) : now()->format('Y-m');
-                break;
-            default:
-                $periodValue = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawValue)
-                    ? $rawValue
-                    : (preg_match('/^\d{4}-\d{2}$/', $rawValue) ? $rawValue . '-01' : now()->format('Y-m-d'));
-        }
-
-        $query     = DepartmentStock::with(['department', 'item']);
-        $statsBase = DepartmentStock::query();
-
-        $filteredIds = $this->resolveFilterDepartmentIds($request, $groups, $isPrivileged ? null : $usableIds);
-
-        $departments = Department::where('is_active', true)
-            ->whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])
-            ->when(! $isPrivileged, fn ($q) => $q->whereIn('id', $usableIds))
-            ->orderBy('name')
-            ->get();
-
-        if (! $isPrivileged) {
-            $query->whereIn('department_id', $usableIds);
-            $statsBase->whereIn('department_id', $usableIds);
-        }
-
-        if ($filteredIds !== null) {
-            $query->whereIn('department_id', $filteredIds);
-            $statsBase->whereIn('department_id', $filteredIds);
-        }
-
-        $groupOptions = [];
-        foreach (self::GROUP_LABELS as $key => $label) {
-            $ids = $groups[$key] ?? [];
-            if (! $isPrivileged) {
-                $ids = array_values(array_intersect($ids, $usableIds ?? []));
-            }
-
-            $groupOptions[] = [
-                'key'   => $key,
-                'label' => $label,
-                'count' => empty($ids) ? 0 : DepartmentStock::whereIn('department_id', $ids)->count(),
-            ];
-        }
-
-        $selectedGroup = strtolower(trim((string) $request->input('group', '')));
-        if (! isset($groups[$selectedGroup])) {
-            $selectedGroup = '';
-        }
-        if ($selectedGroup === '' && $request->filled('department_id')) {
-            $selectedGroup = (string) ($this->groupKeyFromCode(
-                (string) (Department::where('id', (int) $request->department_id)->value('code') ?? '')
-            ) ?? '');
-        }
-
-        /* Departemen untuk tombol "Cetak QR Lemari" */
-        $qrDepartmentId = null;
-        if ($selectedGroup !== '') {
-            $codes = self::GROUP_CODES[$selectedGroup] ?? [];
-            if (! empty($codes)) {
-                $qrDepartmentId = Department::whereRaw(
-                    'UPPER(TRIM(code)) IN (' . implode(',', array_fill(0, count($codes), '?')) . ')',
-                    $codes
-                )->value('id');
-            }
-        } elseif ($request->filled('department_id')) {
-            $qrDepartmentId = (int) $request->department_id;
-        }
-
-        if ($request->filled('search')) {
-            // LOWER() di kedua sisi supaya kapital tidak berpengaruh
-            $like = '%' . mb_strtolower(trim($request->search)) . '%';
-            $query->where(function ($q) use ($like) {
-                $q->whereHas('item', function ($qi) use ($like) {
-                    $qi->where(function ($w) use ($like) {
-                        $w->whereRaw('LOWER(item_name) LIKE ?', [$like])
-                          ->orWhereRaw('LOWER(item_code) LIKE ?', [$like]);
-                    });
-                })->orWhereHas('department', function ($qd) use ($like) {
-                    $qd->whereRaw('LOWER(name) LIKE ?', [$like]);
-                });
-            });
-        }
-
-        $usedSub = StockUsage::query()
-            ->selectRaw('COALESCE(SUM(quantity_used), 0)')
-            ->whereColumn('stock_usages.department_stock_id', 'department_stocks.id');
-
-        if ($periodType === 'monthly') {
-            $d = Carbon::createFromFormat('!Y-m', $periodValue);
-            $usedSub->whereYear('stock_usages.created_at', $d->year)
-                    ->whereMonth('stock_usages.created_at', $d->month);
-        } elseif ($periodType === 'yearly') {
-            $usedSub->whereYear('stock_usages.created_at', (int) $periodValue);
-        } elseif ($periodType === 'daily') {
-            $usedSub->whereDate('stock_usages.created_at', $periodValue);
-        }
-
-        $query->select('department_stocks.*')
-              ->addSelect(['used_stock' => $usedSub]);
-
-        switch ($request->stock_status) {
-            case 'out':
-                $query->where('department_stocks.stock', '<=', 0);
-                break;
-            case 'critical':
-                $query->whereBetween('department_stocks.stock', [1, 2]);
-                break;
-            case 'low':
-                $query->whereBetween('department_stocks.stock', [1, 5]);
-                break;
-            case 'available':
-                $query->where('department_stocks.stock', '>', 5);
-                break;
-        }
-
-        $sort = $request->get('sort', 'updated_at');
-        $dir  = $request->get('dir', 'desc') === 'asc' ? 'asc' : 'desc';
-
-        switch ($sort) {
-            case 'stock':
-                $query->orderBy('department_stocks.stock', $dir);
-                break;
-            case 'used':
-                $query->orderBy('used_stock', $dir);
-                break;
-            case 'item_name':
-                $query->join('items', 'items.id', '=', 'department_stocks.item_id')
-                      ->orderBy('items.item_name', $dir);
-                break;
-            default:
-                $query->orderBy('department_stocks.updated_at', $dir);
-        }
-
-        $stocks = $query->paginate(15)->appends($request->all());
-
-        $stats = [
-            'all'       => (clone $statsBase)->count(),
-            'out'       => (clone $statsBase)->where('stock', '<=', 0)->count(),
-            'critical'  => (clone $statsBase)->whereBetween('stock', [1, 2])->count(),
-            'low'       => (clone $statsBase)->whereBetween('stock', [1, 5])->count(),
-            'available' => (clone $statsBase)->where('stock', '>', 5)->count(),
-        ];
-
-        $categories = Category::orderBy('name')->get();
-        $units      = Unit::orderBy('name')->get();
-
-        $allocationDepartments = Department::where('is_active', true)
-            ->where(function ($q) {
-                $q->whereIn(DB::raw('UPPER(TRIM(code))'), ['OFC', 'EXP', 'DOM'])
-                  ->orWhereIn(DB::raw('UPPER(TRIM(report_group))'), ['OFFICE', 'EXIM', 'DOMESTIC']);
-            })
-            ->orderBy('name')
-            ->get();
-
-        return view('inventory.stock.index', compact(
-            'stocks', 'departments', 'categories', 'units', 'isPrivileged',
-            'stats', 'groupOptions', 'selectedGroup', 'qrDepartmentId', 'allocationDepartments'
-        ));
-    }
-
-    /* ═══════════════════════════════════════════════════════════════
-       ITEM, EDIT, HAPUS
-    ═══════════════════════════════════════════════════════════════ */
-    public function quickStoreItem(Request $request)
-    {
-        $validated = $request->validate([
-            'item_code'   => 'required|string|max:50|unique:items,item_code',
-            'item_name'   => 'required|string|max:255',
-            'category_id' => 'required|exists:categories,id',
-            'unit_id'     => 'required|exists:units,id',
-        ], [
-            'item_code.unique'     => 'This item code is already in use.',
-            'item_code.required'   => 'Item code is required.',
-            'item_name.required'   => 'Item name is required.',
-            'category_id.required' => 'Please select a category.',
-            'unit_id.required'     => 'Please select a unit.',
-        ]);
-
-        $item = Item::create($validated + ['minimum_stock' => 0, 'current_stock' => 0]);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'New item added.',
-            'item'    => $item,
-        ]);
-    }
-
-    public function updateAllocation(Request $request, $id)
-    {
-        if (! $this->isPrivileged()) {
-            abort(403, 'Only Admin and Super Admin can edit stock data.');
-        }
-
-        $source = DepartmentStock::with('item')->findOrFail($id);
-
-        $data = $request->validate([
-            'item_name'     => 'required|string|max:255',
-            'item_code'     => 'required|string|max:50|unique:items,item_code,' . $source->item_id,
-            'category_id'   => 'required|exists:categories,id',
-            'unit_id'       => 'required|exists:units,id',
-            'department_id' => 'required|exists:departments,id',
-            'stock'         => 'required|integer|min:0',
-        ], [
-            'item_code.unique' => 'This item code is already in use.',
-        ]);
-
-        $target = Department::findOrFail((int) $data['department_id']);
-        $moved  = (int) $source->department_id !== (int) $target->id;
-
-        $allowed = in_array(strtoupper(trim((string) $target->code)), ['OFC', 'EXP', 'DOM'], true)
-            || in_array(strtoupper(trim((string) $target->report_group)), ['OFFICE', 'EXIM', 'DOMESTIC'], true);
-
-        if ($moved && ! $allowed) {
-            return back()->with('error', 'Stock can only be allocated to Office, Exim / International, or Domestic.');
-        }
-
-        DB::transaction(function () use ($source, $target, $moved, $data) {
-            $source->item->forceFill([
-                'item_name'   => $data['item_name'],
-                'item_code'   => $data['item_code'],
-                'category_id' => $data['category_id'],
-                'unit_id'     => $data['unit_id'],
-            ])->save();
-
-            $qty      = (int) $data['stock'];
-            $existing = $moved
-                ? DepartmentStock::where('department_id', $target->id)
-                    ->where('item_id', $source->item_id)
-                    ->lockForUpdate()
-                    ->first()
-                : null;
-
-            if ($existing) {
-                // Riwayat dipindah dulu sebelum baris lama dihapus
-                $existing->stock += $qty;
-                $existing->save();
-                StockUsage::where('department_stock_id', $source->id)->update(['department_stock_id' => $existing->id]);
-                StockIn::where('department_stock_id', $source->id)->update(['department_stock_id' => $existing->id]);
-                $source->delete();
-                return;
-            }
-
-            $source->department_id = $target->id;
-            $source->stock         = $qty;
-            $source->save();
-        });
-
-        return back()->with('success', "'{$data['item_name']}' updated.");
-    }
-
-    public function destroy($id)
-    {
-        if (! $this->isPrivileged()) {
-            abort(403, 'Only Admin and Super Admin can delete stock data.');
-        }
-
-        $stock = DepartmentStock::with('item')->findOrFail($id);
-
-        if (StockUsage::where('department_stock_id', $stock->id)->exists()) {
-            return back()->with('error', 'This stock has usage history and cannot be deleted. Set its quantity to 0 instead.');
-        }
-
-        $itemName = $stock->item->item_name ?? 'item';
-        $stock->delete();
-
-        return back()->with('success', "Stock '{$itemName}' deleted.");
-    }
-
-    public function getItemsByDepartment(Request $request)
-    {
-        $departmentId = (int) $request->get('department_id');
-        $usableIds    = $this->usableDepartmentIds();
-
-        if (! $departmentId || ($usableIds !== null && ! in_array($departmentId, $usableIds, true))) {
-            return response()->json([]);
-        }
-
-        $items = Item::whereHas('departmentStocks', fn ($q) => $q->where('department_id', $departmentId))
-            ->orderBy('item_name')
-            ->get(['id', 'item_code', 'item_name']);
-
-        return response()->json($items);
-    }
-
-    /* ═══════════════════════════════════════════════════════════════
-       USAGE DETAIL
-    ═══════════════════════════════════════════════════════════════ */
-    public function usageDetail(Request $request, $id)
-    {
-        $stock = DepartmentStock::with(['department', 'item'])->findOrFail($id);
-        $this->authorizeDepartment($stock);
-
-        $periodType = $request->get('period_type', 'all');
-        if (! in_array($periodType, ['daily', 'monthly', 'yearly', 'all'], true)) {
-            $periodType = 'all';
-        }
-
-        $rawValue = (string) $request->get('period_value', now()->format('Y-m'));
-
-        switch ($periodType) {
-            case 'yearly':
-                $periodValue = preg_match('/^\d{4}/', $rawValue) ? substr($rawValue, 0, 4) : now()->format('Y');
-                break;
-            case 'monthly':
-                $periodValue = preg_match('/^\d{4}-\d{2}/', $rawValue) ? substr($rawValue, 0, 7) : now()->format('Y-m');
-                break;
-            case 'all':
-                $periodValue = null;
-                break;
-            default:
-                $periodValue = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawValue) ? $rawValue : now()->format('Y-m-d');
-        }
-
-        $query = StockUsage::with(['user', 'user.department'])
-            ->where('department_stock_id', $stock->id);
-
-        if ($periodType === 'monthly') {
-            $d = Carbon::createFromFormat('!Y-m', $periodValue);
-            $query->whereYear('created_at', $d->year)->whereMonth('created_at', $d->month);
-        } elseif ($periodType === 'yearly') {
-            $query->whereYear('created_at', (int) $periodValue);
-        } elseif ($periodType === 'daily') {
-            $query->whereDate('created_at', $periodValue);
-        }
-
-        $totalUsed = (clone $query)->sum('quantity_used');
-        $usages    = $query->orderBy('created_at', 'desc')->paginate(20)->appends($request->all());
-
-        $totalUsedAllTime = StockUsage::where('department_stock_id', $stock->id)->sum('quantity_used');
-
-        $perUser = StockUsage::select('user_id', DB::raw('SUM(quantity_used) as total'))
-            ->with('user', 'user.department')
-            ->where('department_stock_id', $stock->id)
-            ->groupBy('user_id')
-            ->orderByDesc('total')
-            ->get();
-
-        return view('inventory.stock.usage-detail', compact(
-            'stock', 'usages', 'totalUsed', 'totalUsedAllTime',
-            'perUser', 'periodType', 'periodValue'
-        ));
-    }
-
-    /* ═══════════════════════════════════════════════════════════════
-       IMPORT STEP 1 & 2
-    ═══════════════════════════════════════════════════════════════ */
-    public function importAnalyze(Request $request)
-    {
-        $request->validate([
-            'excel_file' => 'required|file|mimes:xlsx,xls,csv,txt|max:5120',
-            'sheet'      => 'nullable|integer|min:0',
-            'header_row' => 'nullable|integer|min:1',
-        ]);
-
-        try {
-            [$sheetNames, $sheetIndex, $rows] = $this->loadSheet(
-                $request->file('excel_file')->getRealPath(),
-                (int) $request->input('sheet', 0)
-            );
-        } catch (\Throwable $e) {
-            return response()->json(['message' => 'Failed to read file: ' . $e->getMessage()], 422);
-        }
-
-        $rows = array_values($rows);
-        if (count($rows) === 0) {
-            return response()->json(['message' => 'This sheet is empty.'], 422);
-        }
-
-        $headerIdx = $request->filled('header_row')
-            ? (int) $request->input('header_row') - 1
-            : $this->detectHeaderRow($rows);
-        $headerIdx = max(0, min($headerIdx, count($rows) - 1));
-
-        $columns = [];
-        $labels  = [];
-        foreach ($rows[$headerIdx] as $i => $cell) {
-            $label = $this->cleanText($cell);
-            if ($label === '') {
-                continue;
-            }
-            $labels[$i] = $label;
-            $columns[]  = [
-                'index'  => $i,
-                'letter' => Coordinate::stringFromColumnIndex($i + 1),
-                'label'  => $label,
-            ];
-        }
-
-        $preview = [];
-        foreach (array_slice($rows, $headerIdx + 1, 5) as $r) {
-            $line = [];
-            foreach ($labels as $i => $_) {
-                $line[] = mb_strimwidth($this->cleanText($r[$i] ?? null), 0, 40, '…');
-            }
-            $preview[] = $line;
-        }
-
-        return response()->json([
-            'sheets'        => $sheetNames,
-            'sheet'         => $sheetIndex,
-            'header_row'    => $headerIdx + 1,
-            'columns'       => $columns,
-            'suggested'     => (object) $this->suggestMapping($labels),
-            'preview_heads' => array_values($labels),
-            'preview'       => $preview,
-            'total_rows'    => max(0, count($rows) - $headerIdx - 1),
-        ]);
-    }
-
-    public function importProcess(Request $request)
-    {
-        $request->validate([
-            'excel_file'          => 'required|file|mimes:xlsx,xls,csv,txt|max:5120',
-            'sheet'               => 'nullable|integer|min:0',
-            'header_row'          => 'required|integer|min:1',
-            'mapping'             => 'required|array',
-            'mapping.department'  => 'required|integer|min:0',
-            'mapping.item_name'   => 'required|integer|min:0',
-            'mapping.stock'       => 'required|integer|min:0',
-            'mapping.item_code'   => 'nullable|integer|min:0',
-            'default_category_id' => 'nullable|integer|exists:categories,id',
-            'default_unit_id'     => 'nullable|integer|exists:units,id',
-        ], [
-            'excel_file.required'         => 'Excel file has not been selected.',
-            'excel_file.mimes'            => 'File format must be .xlsx, .xls, or .csv.',
-            'excel_file.max'              => 'Maximum file size is 5MB.',
-            'excel_file.uploaded'         => 'Upload failed (possibly exceeding upload_max_filesize limit in PHP).',
-            'mapping.department.required' => 'Department column has not been selected.',
-            'mapping.item_name.required'  => 'Item Name column has not been selected.',
-            'mapping.stock.required'      => 'Remaining Stock column has not been selected.',
-        ]);
-
-        try {
-            [, , $rows] = $this->loadSheet(
-                $request->file('excel_file')->getRealPath(),
-                (int) $request->input('sheet', 0)
-            );
-        } catch (\Throwable $e) {
-            return redirect()->back()->with('error', 'Failed to read Excel file: ' . $e->getMessage());
-        }
-
-        $map           = $request->input('mapping');
-        $deptCol       = (int) $map['department'];
-        $nameCol       = (int) $map['item_name'];
-        $stockCol      = (int) $map['stock'];
-        $codeCol       = (isset($map['item_code']) && $map['item_code'] !== '') ? (int) $map['item_code'] : null;
-        $headerRow     = (int) $request->input('header_row');
-        $manageableIds = $this->ownGroupDepartmentIds();
-
-        $dataRows = array_slice(array_values($rows), $headerRow);
-
-        $defaultCategoryId = $request->input('default_category_id');
-        $defaultUnitId     = $request->input('default_unit_id');
-
-        $imported  = 0;
-        $newItems  = 0;
-        $newDepts  = 0;
-        $filled    = 0;
-        $skipped   = [];
-        $deptCache = [];
-        $lastDept  = null;
-
-        $codes = $codeCol !== null ? array_filter(array_column($dataRows, $codeCol)) : [];
-
-        $existingItems = Item::whereIn('item_code', $codes)
-            ->orWhereIn('item_name', array_filter(array_column($dataRows, $nameCol)))
-            ->get()
-            ->keyBy(fn ($item) => $item->item_code ?: $item->item_name);
-
-        foreach ($dataRows as $offset => $row) {
-            $lineNum  = $headerRow + $offset + 1;
-            $deptName = $this->cleanText($row[$deptCol] ?? null);
-            $itemName = $this->cleanText($row[$nameCol] ?? null);
-            $itemCode = $codeCol !== null ? $this->cleanText($row[$codeCol] ?? null) : '';
-            $rawStock = $row[$stockCol] ?? null;
-
-            if ($deptName === '' && $itemName === '' && $itemCode === ''
-                && ($rawStock === null || trim((string) $rawStock) === '')) {
-                continue;
-            }
-
-            if ($deptName === '') {
-                if ($lastDept === null) {
-                    $skipped[] = "Row {$lineNum}: department is empty";
-                    continue;
-                }
-                $deptName = $lastDept;
-                $filled++;
-            } else {
-                $lastDept = $deptName;
-            }
-
-            if ($itemName === '' && $itemCode === '') {
-                $skipped[] = "Row {$lineNum}: item name and code are empty";
-                continue;
-            }
-
-            $qty = $this->parseQty($rawStock);
-            if ($qty === null) {
-                $skipped[] = "Row {$lineNum}: invalid stock (\"" . $this->cleanText($rawStock) . "\")";
-                continue;
-            }
-            if ($qty < 0) {
-                $skipped[] = "Row {$lineNum}: negative stock ({$qty})";
-                continue;
-            }
-
-            try {
-                $department = $this->resolveDepartment($deptName, $deptCache, $newDepts, $manageableIds === null);
-
-                if (! $department) {
-                    $skipped[] = "Row {$lineNum}: department \"{$deptName}\" not found or unauthorized";
-                    continue;
-                }
-
-                if ($manageableIds !== null && ! in_array((int) $department->id, $manageableIds, true)) {
-                    $skipped[] = "Row {$lineNum}: unauthorized to import stock for \"{$department->name}\"";
-                    continue;
-                }
-
-                $item = $existingItems->get($itemCode ?: $itemName);
-
-                if (! $item && $itemName !== '') {
-                    $item = $existingItems->get($itemName);
-                }
-
-                if (! $item) {
-                    if ($itemCode === '') {
-                        $itemCode = $this->generateAutoCode();
-                    }
-                    if (! $defaultCategoryId) {
-                        $skipped[] = "Row {$lineNum}: new item \"{$itemCode}\" requires a category, select \"Default Category\" in the import form";
-                        continue;
-                    }
-                    if (! $defaultUnitId) {
-                        $skipped[] = "Row {$lineNum}: new item \"{$itemCode}\" requires a unit, select \"Default Unit\" in the import form";
-                        continue;
-                    }
-
-                    $item = new Item();
-                    $item->forceFill([
-                        'item_code'     => $itemCode,
-                        'item_name'     => $itemName !== '' ? $itemName : $itemCode,
-                        'category_id'   => $defaultCategoryId,
-                        'unit_id'       => $defaultUnitId,
-                        'current_stock' => 0,
-                        'minimum_stock' => 0,
-                    ])->save();
-                    $newItems++;
-
-                    $existingItems->put($itemCode, $item);
-                } elseif ($itemName !== '' && $item->item_name !== $itemName) {
-                    $item->update(['item_name' => $itemName]);
-                }
-
-                $ds = DepartmentStock::where('item_id', $item->id)
-                    ->where('department_id', $department->id)
-                    ->first() ?? new DepartmentStock();
-
-                $ds->item_id       = $item->id;
-                $ds->department_id = $department->id;
-                $ds->stock         = $qty;
-                $ds->updated_at    = now();
-                $ds->save();
-
-                $imported++;
-            } catch (\Throwable $e) {
-                $skipped[] = "Row {$lineNum}: error - " . $e->getMessage();
-            }
-        }
-
-        Log::info('Stock import completed', [
-            'user_id'  => auth()->id(),
-            'imported' => $imported,
-            'skipped'  => count($skipped),
-            'detail'   => $skipped,
-        ]);
-
-        $msg = "Successfully imported {$imported} stock records.";
-        if ($newItems > 0) $msg .= " {$newItems} new items created.";
-        if ($newDepts > 0) $msg .= " {$newDepts} new departments created.";
-        if ($filled > 0)   $msg .= " {$filled} rows used the department from the row above.";
-
-        $redirect = redirect()->back()->with('import_report', array_slice($skipped, 0, 30));
-
-        if ($imported === 0) {
-            return $redirect->with('warning', 'No data was imported. Check column mapping and reasons below.');
-        }
-        if (count($skipped) > 0) {
-            return $redirect->with('warning', $msg . ' ' . count($skipped) . ' rows skipped.');
-        }
-
-        return $redirect->with('success', $msg);
-    }
-
-    /* ═══════════════════════════════════════════════════════════════
-       IMPORT HELPERS
-    ═══════════════════════════════════════════════════════════════ */
-    private function loadSheet(string $path, int $sheetIndex = 0): array
-    {
-        $reader = IOFactory::createReaderForFile($path);
-        $reader->setReadDataOnly(true);
-        $spreadsheet = $reader->load($path);
-
-        $names = $spreadsheet->getSheetNames();
-        if ($sheetIndex < 0 || $sheetIndex >= count($names)) {
-            $sheetIndex = 0;
-        }
-
-        $rows = $spreadsheet->getSheet($sheetIndex)->toArray(null, true, false, false);
-        $spreadsheet->disconnectWorksheets();
-
-        return [$names, $sheetIndex, $rows];
-    }
-
-    private function detectHeaderRow(array $rows): int
-    {
-        $best      = 0;
-        $bestScore = -1;
-
-        foreach (array_slice($rows, 0, 20, true) as $i => $row) {
-            $matches = 0;
-            $strings = 0;
-            foreach ($row as $cell) {
-                if (! is_string($cell) || trim($cell) === '') {
-                    continue;
-                }
-                $strings++;
-                $norm = $this->normalize($cell);
-                foreach (self::FIELD_ALIASES as $aliases) {
-                    if ($this->scoreHeader($norm, $aliases) >= self::MIN_SCORE) {
-                        $matches++;
-                        break;
-                    }
-                }
-            }
-            $score = $matches * 10 + min($strings, 10);
-            if ($score > $bestScore) {
-                $bestScore = $score;
-                $best      = $i;
-            }
-        }
-
-        return $best;
-    }
-
-    private function suggestMapping(array $labels): array
-    {
-        $candidates = [];
-        foreach ($labels as $col => $label) {
-            $norm = $this->normalize($label);
-            if ($norm === '') {
-                continue;
-            }
-            foreach (self::FIELD_ALIASES as $field => $aliases) {
-                $score = $this->scoreHeader($norm, $aliases);
-                if ($score >= self::MIN_SCORE) {
-                    $candidates[] = [$score, $col, $field];
-                }
-            }
-        }
-
-        usort($candidates, fn ($a, $b) => $b[0] <=> $a[0]);
-
-        $map  = [];
-        $used = [];
-        foreach ($candidates as [$score, $col, $field]) {
-            if (isset($map[$field]) || isset($used[$col])) {
-                continue;
-            }
-            $map[$field] = ['column' => $col, 'score' => $score];
-            $used[$col]  = true;
-        }
-
-        return $map;
-    }
-
-    private function scoreHeader(string $norm, array $aliases): int
-    {
-        if ($norm === '') {
-            return 0;
-        }
-        $best = 0;
-        foreach ($aliases as $alias) {
-            if ($norm === $alias) {
-                return 100;
-            }
-            if (preg_match('/\b' . preg_quote($alias, '/') . '\b/u', $norm)) {
-                $best = max($best, 60 + min(mb_strlen($alias), 20));
-            }
-            similar_text($norm, $alias, $pct);
-            if ($pct >= 80) {
-                $best = max($best, (int) ($pct * 0.85));
-            }
-        }
-        return $best;
-    }
-
-    private function normalize(?string $v): string
-    {
-        $v = mb_strtolower((string) $v);
-        $v = preg_replace('/[^\p{L}\p{N}]+/u', ' ', $v);
-        return trim(preg_replace('/\s+/', ' ', $v));
-    }
-
-    private function cleanText($v): string
-    {
-        if ($v === null || ! is_scalar($v)) {
-            return '';
-        }
-        return trim(preg_replace('/\s+/u', ' ', (string) $v));
-    }
-
-    private function parseQty($v): ?int
-    {
-        if ($v === null) {
-            return null;
-        }
-        if (is_int($v) || is_float($v)) {
-            return (int) round($v);
-        }
-        $s = trim((string) $v);
-        if ($s === '' || ! preg_match('/-?\d+(?:[.,]\d+)*/', $s, $m)) {
-            return null;
-        }
-        $num = $m[0];
-        if (preg_match('/^-?\d{1,3}([.,]\d{3})+$/', $num)) {
-            $num = str_replace(['.', ','], '', $num);
-        } else {
-            $num = str_replace(',', '.', $num);
-        }
-        return (int) round((float) $num);
-    }
-
-    private function generateAutoCode(): string
-    {
-        $last = Item::where('item_code', 'like', 'AUTO-%')
-            ->orderByRaw('CAST(SUBSTRING(item_code, 6) AS UNSIGNED) DESC')
-            ->value('item_code');
-
-        $next = 1;
-        if ($last && preg_match('/AUTO-(\d+)/', $last, $m)) {
-            $next = (int) $m[1] + 1;
-        }
-
-        do {
-            $code   = 'AUTO-' . str_pad($next, 3, '0', STR_PAD_LEFT);
-            $exists = Item::where('item_code', $code)->exists();
-            if ($exists) {
-                $next++;
-            }
-        } while ($exists);
-
-        return $code;
-    }
-
-    private function resolveDepartment(string $name, array &$cache, int &$created, bool $canCreate = false): ?Department
-    {
-        $key = mb_strtolower($name);
-        if (array_key_exists($key, $cache)) {
-            return $cache[$key];
-        }
-
-        $dept = Department::whereRaw('LOWER(name) = ?', [$key])
-            ->orWhereRaw('LOWER(code) = ?', [$key])
-            ->first();
-
-        if (! $dept) {
-            if (! $canCreate) {
-                return $cache[$key] = null;
-            }
-
-            $opsId = Department::whereRaw('UPPER(TRIM(code)) = ?', ['OPS'])->value('id');
-            $code  = strtoupper(substr(preg_replace('/[^A-Za-z]/', '', $name), 0, 3));
-
-            $dept = new Department();
-            $dept->forceFill([
-                'name'          => $name,
-                'code'          => $code,
-                'parent_id'     => $opsId,
-                'report_group'  => $code,
-                'type'          => 'division',
-                'is_admin_only' => false,
-                'cost_center'   => 'CC-' . str_pad(Department::count() + 1, 3, '0', STR_PAD_LEFT),
-                'is_active'     => true,
-            ])->save();
-            $created++;
-        }
-
-        return $cache[$key] = $dept;
-    }
-
-    /* ═══════════════════════════════════════════════════════════════
-       TAMBAH STOK
-    ═══════════════════════════════════════════════════════════════ */
-    public function create()
-    {
-        $manageableIds = $this->ownGroupDepartmentIds();
-
-        $departments = Department::whereIn('code', ['EXP', 'INT', 'DOM', 'OFC'])
-            ->when($manageableIds !== null, fn ($q) => $q->whereIn('id', $manageableIds))
-            ->orderBy('name')
-            ->get();
-
-        $categories = Category::orderBy('name')->get();
-        $units      = Unit::orderBy('name')->get();
-
-        return view('inventory.stock.create', compact('departments', 'categories', 'units'));
-    }
-
-    public function store(Request $request)
-    {
-        $validated = $request->validate([
-            'department_id' => 'required|exists:departments,id',
-            'item_id'       => 'required|exists:items,id',
-            'stock'         => 'required|integer|min:1',
-            'note'          => 'nullable|string|max:255',
-        ]);
-
-        $manageableIds = $this->ownGroupDepartmentIds();
-        if ($manageableIds !== null && ! in_array((int) $validated['department_id'], $manageableIds, true)) {
-            abort(403, 'Unauthorized department.');
-        }
-
-        DB::transaction(function () use ($validated) {
-            $departmentStock = DepartmentStock::firstOrCreate(
-                [
-                    'department_id' => $validated['department_id'],
-                    'item_id'       => $validated['item_id'],
-                ],
-                ['stock' => 0]
-            );
-
-            $departmentStock->stock += $validated['stock'];
-            $departmentStock->save();
-
-            StockIn::create([
-                'department_stock_id' => $departmentStock->id,
-                'user_id'             => auth()->id(),
-                'quantity_in'         => $validated['stock'],
-                'note'                => $validated['note'] ?? null,
-            ]);
-        });
-
-        return redirect()->route('inventory.stock.index')
-            ->with('success', 'Incoming stock successfully recorded.');
-    }
-
-    /* ═══════════════════════════════════════════════════════════════
-       PEMAKAIAN STOK
-    ═══════════════════════════════════════════════════════════════ */
-
-    /** Kurangi stok dan catat riwayat. Mengembalikan pesan error, atau null jika berhasil. */
-    private function takeStock($stockId, int $qty, int $userId, ?string $purpose = null, ?Carbon $usedAt = null, bool $checkAccess = true): ?string
-    {
-        return DB::transaction(function () use ($stockId, $qty, $userId, $purpose, $usedAt, $checkAccess) {
-            $stock = DepartmentStock::lockForUpdate()->findOrFail($stockId);
-
-            if ($checkAccess) {
-                $this->authorizeDepartment($stock);
-            }
-
-            if ($stock->stock < $qty) {
-                return 'Not enough stock. Current stock: ' . $stock->stock;
-            }
-
-            $stock->stock -= $qty;
-            $stock->save();
-
-            $data = [
-                'department_stock_id' => $stock->id,
-                'user_id'             => $userId,
-                'quantity_used'       => $qty,
-                'created_at'          => $usedAt ?? now(),
-                'updated_at'          => $usedAt ?? now(),
-            ];
-
-            foreach (['purpose', 'note', 'notes'] as $column) {
-                if ($purpose !== null && Schema::hasColumn('stock_usages', $column)) {
-                    $data[$column] = $purpose;
-                    break;
-                }
-            }
-
-            (new StockUsage())->forceFill($data)->save();
-
-            return null;
-        });
-    }
-
-    public function useItemForm($id)
-    {
-        $stock = DepartmentStock::with(['department', 'item'])->findOrFail($id);
-        $this->authorizeDepartment($stock);
-
-        return view('inventory.stock.use', compact('stock'));
-    }
-
-    public function processUseItem(Request $request, $id)
-    {
-        $validated = $request->validate(['used_stock' => 'required|integer|min:1']);
-
-        $error = $this->takeStock($id, (int) $validated['used_stock'], (int) auth()->id());
-
-        if ($error) {
-            return back()->with('error', $error);
-        }
-
-        return redirect()->route('inventory.stock.index')
-            ->with('success', 'Stock successfully reduced and recorded in the system.');
-    }
-
-    public function scanForm($id)
-    {
-        $stock = DepartmentStock::with(['department', 'item'])->findOrFail($id);
-        $this->authorizeDepartment($stock);
-
-        return view('inventory.stock.scan-form', compact('stock'));
-    }
-
-    public function processScan(Request $request, $id)
-    {
-        $validated = $request->validate([
-            'used_stock' => 'required|integer|min:1',
-            'purpose'    => 'required|string|max:255',
-        ]);
-
-        $error = $this->takeStock($id, (int) $validated['used_stock'], (int) auth()->id(), $validated['purpose']);
-
-        if ($error) {
-            return back()->with('error', $error);
-        }
-
-        return redirect()->route('inventory.stock.index')
-            ->with('success', 'Stock usage via QR scan successfully recorded.');
-    }
-
-    /* ═══════════════════════════════════════════════════════════════
-       QR LEMARI (TANPA LOGIN)
-    ═══════════════════════════════════════════════════════════════ */
-    public function printDepartmentQr($id)
-    {
-        $department = Department::findOrFail($id);
-        $scanUrl    = route('inventory.scan.dept', $department->id);
-
-        return view('inventory.stock.print-qr', compact('department', 'scanUrl'));
-    }
-
-    public function scanDepartment($department_id)
-    {
-        $department = Department::findOrFail($department_id);
-
-        $stocks = DepartmentStock::with(['item.unit'])
-            ->where('department_id', $department->id)
-            ->where('stock', '>', 0)
-            ->get();
-
-        $users = User::with('department')->orderBy('name')->get(['id', 'name', 'department_id']);
-
-        $defaultDate = now()->format('Y-m-d');
-
-        return view('inventory.stock.scan-department', compact('department', 'stocks', 'users', 'defaultDate'));
-    }
-
-    public function processScanDepartment(Request $request, $department_id)
-    {
-        $department = Department::findOrFail($department_id);
-
-        $validated = $request->validate([
-            'items'     => 'required|array|min:1|max:50',
-            'items.*'   => 'required|integer|min:1',
-            'user_id'   => 'required|exists:users,id',
-            'used_date' => 'required|date|before_or_equal:today',
-            'notes'     => 'required|string|max:255',
-        ], [
-            'items.required' => 'Add at least one item to your request.',
-        ]);
-
-        $items = $validated['items'];
-        ksort($items); // urutan lock konsisten, mencegah deadlock
-
-        $usedAt = Carbon::parse($validated['used_date'])->setTimeFrom(now());
-
-        // Semua barang berhasil, atau tidak ada stok yang terpotong sama sekali
-        DB::transaction(function () use ($items, $validated, $department, $usedAt) {
-            foreach ($items as $stockId => $qty) {
-                $stock = DepartmentStock::with('item')
-                    ->where('department_id', $department->id)
-                    ->find($stockId);
-
-                if (! $stock) {
-                    throw ValidationException::withMessages([
-                        'items' => 'One of the items is no longer available in this cabinet.',
-                    ]);
-                }
-
-                $error = $this->takeStock(
-                    $stock->id,
-                    (int) $qty,
-                    (int) $validated['user_id'],
-                    $validated['notes'],
-                    $usedAt,
-                    false // halaman ini memang terbuka tanpa login
-                );
-
-                if ($error) {
-                    throw ValidationException::withMessages([
-                        'items' => ($stock->item->item_name ?? 'Item') . ': ' . $error,
-                    ]);
-                }
-            }
-        });
-
-        return redirect()->route('inventory.scan.dept', $department->id)
-            ->with('success', 'Request recorded: ' . count($items) . ' item(s) taken.');
-    }
-
-    /* ═══════════════════════════════════════════════════════════════
-       EXPORT USAGE
-    ═══════════════════════════════════════════════════════════════ */
-    public function exportUsage(Request $request)
-    {
-        $request->validate([
-            'start_date'    => 'nullable|date',
-            'end_date'      => 'nullable|date|after_or_equal:start_date',
-            'department_id' => 'nullable|exists:departments,id',
-        ]);
-
-        $startDate = $request->input('start_date', now()->startOfMonth()->format('Y-m-d'));
-        $endDate   = $request->input('end_date', now()->format('Y-m-d'));
-
-        $usableIds = $this->usableDepartmentIds();
-        if ($usableIds === null) {
-            $departmentId = $request->input('department_id');
-        } else {
-            $requestedDeptId = (int) $request->input('department_id');
-            $departmentId = ($requestedDeptId && in_array($requestedDeptId, $usableIds, true))
-                ? $requestedDeptId
-                : auth()->user()->department_id;
-        }
-
-        return Excel::download(
-            new StockUsageExport($startDate, $endDate, $departmentId),
-            "stock-usage-{$startDate}_to_{$endDate}.xlsx"
-        );
-    }
-}
+    });
+</script>
+@endpush
+@endsection
