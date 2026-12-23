@@ -1,5 +1,5 @@
 <div id="pageLoader" role="status" aria-label="Loading page">
-    <img src="{{ asset('images/logo-pict.png') }}" alt="PICT" class="pl-logo">
+    <img src="{{ asset('logo/pict.png') }}" alt="PICT" class="pl-logo">
     <div class="pl-ring"></div>
     <p>Loading...</p>
 </div>
