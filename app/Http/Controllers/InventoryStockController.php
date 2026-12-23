@@ -16,7 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -362,18 +362,18 @@ class InventoryStockController extends Controller
             'category_id' => 'required|exists:categories,id',
             'unit_id'     => 'required|exists:units,id',
         ], [
-            'item_code.unique'     => 'Kode barang sudah digunakan.',
-            'item_code.required'   => 'Kode barang wajib diisi.',
-            'item_name.required'   => 'Nama barang wajib diisi.',
-            'category_id.required' => 'Kategori wajib dipilih.',
-            'unit_id.required'     => 'Satuan wajib dipilih.',
+            'item_code.unique'     => 'This item code is already in use.',
+            'item_code.required'   => 'Item code is required.',
+            'item_name.required'   => 'Item name is required.',
+            'category_id.required' => 'Please select a category.',
+            'unit_id.required'     => 'Please select a unit.',
         ]);
 
         $item = Item::create($validated + ['minimum_stock' => 0, 'current_stock' => 0]);
 
         return response()->json([
             'success' => true,
-            'message' => 'Barang baru berhasil ditambahkan.',
+            'message' => 'New item added.',
             'item'    => $item,
         ]);
     }
@@ -381,7 +381,7 @@ class InventoryStockController extends Controller
     public function updateAllocation(Request $request, $id)
     {
         if (! $this->isPrivileged()) {
-            abort(403, 'Hanya Admin dan Super Admin yang dapat mengubah data stok.');
+            abort(403, 'Only Admin and Super Admin can edit stock data.');
         }
 
         $source = DepartmentStock::with('item')->findOrFail($id);
@@ -394,7 +394,7 @@ class InventoryStockController extends Controller
             'department_id' => 'required|exists:departments,id',
             'stock'         => 'required|integer|min:0',
         ], [
-            'item_code.unique' => 'Kode barang sudah digunakan.',
+            'item_code.unique' => 'This item code is already in use.',
         ]);
 
         $target = Department::findOrFail((int) $data['department_id']);
@@ -404,7 +404,7 @@ class InventoryStockController extends Controller
             || in_array(strtoupper(trim((string) $target->report_group)), ['OFFICE', 'EXIM', 'DOMESTIC'], true);
 
         if ($moved && ! $allowed) {
-            return back()->with('error', 'Tujuan alokasi hanya boleh ke Office, Exim / International, atau Domestic.');
+            return back()->with('error', 'Stock can only be allocated to Office, Exim / International, or Domestic.');
         }
 
         DB::transaction(function () use ($source, $target, $moved, $data) {
@@ -438,25 +438,25 @@ class InventoryStockController extends Controller
             $source->save();
         });
 
-        return back()->with('success', "Data '{$data['item_name']}' berhasil diperbarui.");
+        return back()->with('success', "'{$data['item_name']}' updated.");
     }
 
     public function destroy($id)
     {
         if (! $this->isPrivileged()) {
-            abort(403, 'Hanya Admin dan Super Admin yang dapat menghapus data stok.');
+            abort(403, 'Only Admin and Super Admin can delete stock data.');
         }
 
         $stock = DepartmentStock::with('item')->findOrFail($id);
 
         if (StockUsage::where('department_stock_id', $stock->id)->exists()) {
-            return back()->with('error', 'Stok ini punya riwayat pemakaian, jadi tidak bisa dihapus. Ubah jumlahnya jadi 0 saja.');
+            return back()->with('error', 'This stock has usage history and cannot be deleted. Set its quantity to 0 instead.');
         }
 
         $itemName = $stock->item->item_name ?? 'item';
         $stock->delete();
 
-        return back()->with('success', "Data stok '{$itemName}' berhasil dihapus.");
+        return back()->with('success', "Stock '{$itemName}' deleted.");
     }
 
     public function getItemsByDepartment(Request $request)
@@ -1054,7 +1054,7 @@ class InventoryStockController extends Controller
             }
 
             if ($stock->stock < $qty) {
-                return 'Stok tidak mencukupi. Sisa stok saat ini: ' . $stock->stock;
+                return 'Not enough stock. Current stock: ' . $stock->stock;
             }
 
             $stock->stock -= $qty;
@@ -1134,17 +1134,13 @@ class InventoryStockController extends Controller
     public function printDepartmentQr($id)
     {
         $department = Department::findOrFail($id);
-        $scanUrl    = url(URL::signedRoute('inventory.scan.dept', $department->id, null, false));
+        $scanUrl    = route('inventory.scan.dept', $department->id);
 
         return view('inventory.stock.print-qr', compact('department', 'scanUrl'));
     }
 
-        public function scanDepartment(Request $request, $department_id)
+    public function scanDepartment($department_id)
     {
-        if (! $request->hasValidSignatureWhileIgnoring(['i'], false)) {
-            abort(403, 'Invalid signature.');
-        }
-
         $department = Department::findOrFail($department_id);
 
         $stocks = DepartmentStock::with(['item.unit'])
@@ -1159,35 +1155,57 @@ class InventoryStockController extends Controller
         return view('inventory.stock.scan-department', compact('department', 'stocks', 'users', 'defaultDate'));
     }
 
-
-       public function processScanDepartment(Request $request, $stock_id)
+    public function processScanDepartment(Request $request, $department_id)
     {
-        if (! $request->hasValidSignatureWhileIgnoring(['i'], false)) {
-            abort(403, 'Invalid signature.');
-        }
+        $department = Department::findOrFail($department_id);
 
         $validated = $request->validate([
-            'user_id'       => 'required|exists:users,id',
-            'quantity_used' => 'required|integer|min:1',
-            'used_date'     => 'required|date|before_or_equal:today',
-            'notes'         => 'required|string|max:255',
+            'items'     => 'required|array|min:1|max:50',
+            'items.*'   => 'required|integer|min:1',
+            'user_id'   => 'required|exists:users,id',
+            'used_date' => 'required|date|before_or_equal:today',
+            'notes'     => 'required|string|max:255',
+        ], [
+            'items.required' => 'Add at least one item to your request.',
         ]);
 
-        $deptId = DepartmentStock::findOrFail($stock_id)->department_id;
+        $items = $validated['items'];
+        ksort($items); // urutan lock konsisten, mencegah deadlock
 
-        $error = $this->takeStock(
-            $stock_id,
-            (int) $validated['quantity_used'],
-            (int) $validated['user_id'],
-            $validated['notes'],
-            Carbon::parse($validated['used_date'])->setTimeFrom(now()),
-            false // halaman ini tanpa login, dijaga oleh signed URL
-        );
+        $usedAt = Carbon::parse($validated['used_date'])->setTimeFrom(now());
 
-        return redirect()->to(URL::signedRoute('inventory.scan.dept', $deptId, null, false))->with(
-            $error ? 'error' : 'success',
-            $error ?? 'Pengambilan barang berhasil dicatat!'
-        );
+        // Semua barang berhasil, atau tidak ada stok yang terpotong sama sekali
+        DB::transaction(function () use ($items, $validated, $department, $usedAt) {
+            foreach ($items as $stockId => $qty) {
+                $stock = DepartmentStock::with('item')
+                    ->where('department_id', $department->id)
+                    ->find($stockId);
+
+                if (! $stock) {
+                    throw ValidationException::withMessages([
+                        'items' => 'One of the items is no longer available in this cabinet.',
+                    ]);
+                }
+
+                $error = $this->takeStock(
+                    $stock->id,
+                    (int) $qty,
+                    (int) $validated['user_id'],
+                    $validated['notes'],
+                    $usedAt,
+                    false // halaman ini memang terbuka tanpa login
+                );
+
+                if ($error) {
+                    throw ValidationException::withMessages([
+                        'items' => ($stock->item->item_name ?? 'Item') . ': ' . $error,
+                    ]);
+                }
+            }
+        });
+
+        return redirect()->route('inventory.scan.dept', $department->id)
+            ->with('success', 'Request recorded: ' . count($items) . ' item(s) taken.');
     }
 
     /* ═══════════════════════════════════════════════════════════════

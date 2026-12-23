@@ -1,4 +1,4 @@
-@if(auth()->check() && auth()->user()->hasRole('Super Admin'))
+@if(auth()->check() && auth()->user()->hasRole('Super Admin', 'Admin'))
     {{-- ═══════════════════════════════════════════════════════════════
          TOAST HASIL IMPORT / ERROR
     ═══════════════════════════════════════════════════════════════ --}}
