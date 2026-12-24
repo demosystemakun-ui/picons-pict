@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Inventory Stock per Departemen')
+@section('title', 'Inventory Stock by Department')
 @section('page-title', 'Department Stock')
 
 @section('content')
@@ -21,7 +21,7 @@
 <div class="max-w-7xl mx-auto space-y-6 pb-12">
 
     @if($errors->any())
-        <div class="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">Perubahan belum disimpan: {{ $errors->first() }}</div>
+        <div class="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">Changes not saved: {{ $errors->first() }}</div>
     @endif
 
     {{-- HEADER --}}
@@ -30,11 +30,11 @@
             <h1 class="text-xl font-semibold text-gray-900 dark:text-white">Department Stock</h1>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
                 @if($isSuper)
-                    Pantau ketersediaan stok fisik di seluruh departemen.
+                    Monitor physical stock availability across all departments.
                 @elseif($isAdmin)
-                    Menampilkan stok seluruh departemen.
+                    Showing stock for all departments.
                 @else
-                    Menampilkan stok untuk departemen <b>{{ $user->department->name ?? 'Anda' }}</b>.
+                    Showing stock for the <b>{{ $user->department->name ?? 'your' }}</b> department.
                 @endif
             </p>
         </div>
@@ -44,23 +44,23 @@
             @endif
             <button type="button" onclick="toggleModal('exportModal', true)" class="{{ $btn }}"><i data-lucide="file-down" class="w-4 h-4"></i> Export</button>
             @if(!empty($qrDepartmentId))
-                <a href="{{ route('inventory.department.print-qr', $qrDepartmentId) }}" target="_blank" class="{{ $btn }}"><i data-lucide="qr-code" class="w-4 h-4"></i> Cetak QR Lemari</a>
+                <a href="{{ route('inventory.department.print-qr', $qrDepartmentId) }}" target="_blank" class="{{ $btn }}"><i data-lucide="qr-code" class="w-4 h-4"></i> Print Cabinet QR</a>
             @endif
             @if($isSuper)
-                <a href="{{ route('inventory.stock.create') }}" class="{{ $primary }}"><i data-lucide="plus" class="w-4 h-4"></i> Tambah Stok</a>
+                <a href="{{ route('inventory.stock.create') }}" class="{{ $primary }}"><i data-lucide="plus" class="w-4 h-4"></i> Add Stock</a>
             @endif
         </div>
     </div>
 
     {{-- FILTER --}}
     <form method="GET" action="{{ route('inventory.stock.index') }}" class="flex flex-wrap items-center gap-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 shadow-sm">
-        <input type="text" name="search" value="{{ request('search') }}" placeholder="Cari nama barang..." onchange="this.form.submit()" class="w-full sm:w-64 {{ $field }}">
+        <input type="text" name="search" value="{{ request('search') }}" placeholder="Search item name..." onchange="this.form.submit()" class="w-full sm:w-64 {{ $field }}">
 
         <select name="period_type" onchange="this.form.submit()" class="w-full sm:w-36 {{ $field }}">
-            <option value="all" @selected(request('period_type', 'all') == 'all')>Semua Waktu</option>
-            <option value="daily" @selected(request('period_type') == 'daily')>Hari Ini</option>
-            <option value="monthly" @selected(request('period_type') == 'monthly')>Bulan Ini</option>
-            <option value="yearly" @selected(request('period_type') == 'yearly')>Tahun Ini</option>
+            <option value="all" @selected(request('period_type', 'all') == 'all')>All Time</option>
+            <option value="daily" @selected(request('period_type') == 'daily')>Today</option>
+            <option value="monthly" @selected(request('period_type') == 'monthly')>This Month</option>
+            <option value="yearly" @selected(request('period_type') == 'yearly')>This Year</option>
         </select>
 
         @if(request('period_type') == 'monthly')
@@ -76,15 +76,15 @@
         @endif
 
         <select name="stock_status" onchange="this.form.submit()" class="w-full sm:w-52 {{ $field }}">
-            <option value="">Semua Status ({{ $stats['all'] ?? 0 }})</option>
-            @foreach(['out' => 'Habis', 'critical' => 'Kritis ≤2', 'low' => 'Rendah ≤5', 'available' => 'Tersedia >5'] as $key => $text)
+            <option value="">All Statuses ({{ $stats['all'] ?? 0 }})</option>
+            @foreach(['out' => 'Out of stock', 'critical' => 'Critical ≤2', 'low' => 'Low ≤5', 'available' => 'Available >5'] as $key => $text)
                 <option value="{{ $key }}" @selected(request('stock_status') == $key)>{{ $text }} ({{ $stats[$key] ?? 0 }})</option>
             @endforeach
         </select>
 
         @if($isSuper)
             <select name="group" onchange="this.form.submit()" class="w-full sm:w-60 {{ $field }}">
-                <option value="">Semua Departemen</option>
+                <option value="">All Departments</option>
                 @foreach($groupOptions as $opt)
                     <option value="{{ $opt['key'] }}" @selected(($selectedGroup ?? '') === $opt['key'])>{{ $opt['label'] }} ({{ $opt['count'] }})</option>
                 @endforeach
@@ -97,18 +97,18 @@
     </form>
 
     {{-- TABEL --}}
-    <div class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm overflow-hidden">
+    <div id="stock-table" class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm overflow-hidden">
         <div class="overflow-x-auto">
             <table class="w-full text-left text-sm whitespace-nowrap">
                 <thead class="bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700">
                     <tr>
-                        <th class="{{ $th }}">Departemen</th>
-                        <th class="{{ $th }}">Nama Barang / Item</th>
-                        <th class="{{ $th }} text-center">Stok Awal</th>
-                        <th class="{{ $th }} text-center">Terpakai</th>
-                        <th class="{{ $th }} text-center">Sisa Stok</th>
-                        <th class="{{ $th }} text-right">Update Terakhir</th>
-                        <th class="{{ $th }} text-right">Aksi</th>
+                        <th class="{{ $th }}">Department</th>
+                        <th class="{{ $th }}">Item Name</th>
+                        <th class="{{ $th }} text-center">Initial Stock</th>
+                        <th class="{{ $th }} text-center">Used</th>
+                        <th class="{{ $th }} text-center">Remaining</th>
+                        <th class="{{ $th }} text-right">Last Updated</th>
+                        <th class="{{ $th }} text-right">Actions</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-200 dark:divide-gray-700 text-gray-900 dark:text-white">
@@ -152,22 +152,22 @@
                                             <i data-lucide="pencil" class="w-3.5 h-3.5 text-amber-500"></i> Edit
                                         </button>
                                         <form action="{{ route('inventory.stock.destroy', $stock->id) }}" method="POST" class="inline"
-                                              data-name="{{ $stock->item->item_name ?? 'barang ini' }}"
-                                              onsubmit="return confirm('Hapus stok ' + this.dataset.name + '?')">
+                                              data-name="{{ $stock->item->item_name ?? 'this item' }}"
+                                              onsubmit="return confirm('Delete stock for ' + this.dataset.name + '?')">
                                             @csrf
                                             @method('DELETE')
-                                            <button type="submit" class="{{ $small }}"><i data-lucide="trash-2" class="w-3.5 h-3.5 text-red-500"></i> Hapus</button>
+                                            <button type="submit" class="{{ $small }}"><i data-lucide="trash-2" class="w-3.5 h-3.5 text-red-500"></i> Delete</button>
                                         </form>
                                     @endif
                                     @if($canUse)
-                                        <a href="{{ route('inventory.stock.use.item', $stock->id) }}" class="{{ $small }}"><i data-lucide="minus" class="w-3.5 h-3.5 text-red-500"></i> Pakai</a>
+                                        <a href="{{ route('inventory.stock.use.item', $stock->id) }}" class="{{ $small }}"><i data-lucide="minus" class="w-3.5 h-3.5 text-red-500"></i> Use</a>
                                     @endif
                                     <a href="{{ route('inventory.stock.usage-detail', $stock->id) }}" class="{{ $small }}"><i data-lucide="eye" class="w-3.5 h-3.5 text-blue-500"></i> Detail</a>
                                 </div>
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="px-4 py-12 text-center text-gray-500">Belum ada data stok.</td></tr>
+                        <tr><td colspan="7" class="px-4 py-12 text-center text-gray-500">No stock data yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -186,35 +186,35 @@
         <div class="fixed inset-0 bg-gray-900/60" onclick="toggleModal('editModal', false)"></div>
         <div class="relative z-10 flex items-center justify-center min-h-full p-4">
             <div class="{{ $card }} max-w-lg">
-                <h3 class="text-base font-semibold mb-4">Edit Barang & Stok</h3>
+                <h3 class="text-base font-semibold mb-4">Edit Item & Stock</h3>
                 <form id="editForm" method="POST" class="space-y-4">
                     @csrf
                     @method('PATCH')
-                    <div><label class="{{ $label }}">Nama Barang</label><input type="text" name="item_name" id="editName" required maxlength="255" class="w-full {{ $field }}"></div>
-                    <div><label class="{{ $label }}">Kode Barang</label><input type="text" name="item_code" id="editCode" required maxlength="50" class="w-full {{ $field }}"></div>
+                    <div><label class="{{ $label }}">Item Name</label><input type="text" name="item_name" id="editName" required maxlength="255" class="w-full {{ $field }}"></div>
+                    <div><label class="{{ $label }}">Item Code</label><input type="text" name="item_code" id="editCode" required maxlength="50" class="w-full {{ $field }}"></div>
                     <div class="grid grid-cols-2 gap-3">
                         <div>
-                            <label class="{{ $label }}">Kategori</label>
+                            <label class="{{ $label }}">Category</label>
                             <select name="category_id" id="editCategory" required class="w-full {{ $field }}">
-                                <option value="">-- Pilih --</option>
+                                <option value="">-- Select --</option>
                                 @foreach($categories as $category)
                                     <option value="{{ $category->id }}">{{ $category->name }}</option>
                                 @endforeach
                             </select>
                         </div>
                         <div>
-                            <label class="{{ $label }}">Satuan</label>
+                            <label class="{{ $label }}">Unit</label>
                             <select name="unit_id" id="editUnit" required class="w-full {{ $field }}">
-                                <option value="">-- Pilih --</option>
+                                <option value="">-- Select --</option>
                                 @foreach($units as $unit)
                                     <option value="{{ $unit->id }}">{{ $unit->name }}</option>
                                 @endforeach
                             </select>
                         </div>
                     </div>
-                    <p class="text-xs text-amber-600">Nama, kode, kategori, dan satuan berlaku di semua departemen.</p>
+                    <p class="text-xs text-amber-600">Name, code, category, and unit apply to all departments.</p>
                     <div>
-                        <label class="{{ $label }}">Tujuan Alokasi Inventory</label>
+                        <label class="{{ $label }}">Inventory Allocation</label>
                         <select name="department_id" id="editDept" required class="w-full {{ $field }}">
                             @foreach($allocationDepartments ?? $departments as $dept)
                                 <option value="{{ $dept->id }}">{{ $dept->name }}</option>
@@ -222,13 +222,13 @@
                         </select>
                     </div>
                     <div class="grid grid-cols-3 gap-3">
-                        <div><label class="{{ $label }}">Stok Awal</label><input type="number" id="editInitial" min="0" required class="w-full {{ $field }}"></div>
-                        <div><label class="{{ $label }}">Terpakai</label><input type="number" id="editUsed" readonly class="w-full opacity-60 {{ $field }}"></div>
-                        <div><label class="{{ $label }}">Sisa Stok</label><input type="number" name="stock" id="editStock" min="0" required class="w-full {{ $field }}"></div>
+                        <div><label class="{{ $label }}">Initial Stock</label><input type="number" id="editInitial" min="0" required class="w-full {{ $field }}"></div>
+                        <div><label class="{{ $label }}">Used</label><input type="number" id="editUsed" readonly class="w-full opacity-60 {{ $field }}"></div>
+                        <div><label class="{{ $label }}">Remaining</label><input type="number" name="stock" id="editStock" min="0" required class="w-full {{ $field }}"></div>
                     </div>
                     <div class="flex justify-end gap-2">
-                        <button type="button" onclick="toggleModal('editModal', false)" class="{{ $btn }}">Batal</button>
-                        <button type="submit" class="{{ $primary }}">Simpan Perubahan</button>
+                        <button type="button" onclick="toggleModal('editModal', false)" class="{{ $btn }}">Cancel</button>
+                        <button type="submit" class="{{ $primary }}">Save Changes</button>
                     </div>
                 </form>
             </div>
@@ -241,18 +241,18 @@
     <div class="fixed inset-0 bg-gray-900/60" onclick="toggleModal('exportModal', false)"></div>
     <div class="relative z-10 flex items-center justify-center min-h-full p-4">
         <div class="{{ $card }} max-w-md">
-            <h3 class="text-base font-semibold">Export Laporan Stok</h3>
-            <p class="text-xs text-gray-500 mb-4">Pilih rentang tanggal pemakaian.</p>
+            <h3 class="text-base font-semibold">Export Stock Report</h3>
+            <p class="text-xs text-gray-500 mb-4">Select the usage date range.</p>
             <form action="{{ route('inventory.stock.export-usage') }}" method="GET" class="space-y-4">
                 <div class="grid grid-cols-2 gap-3">
-                    <div><label class="{{ $label }}">Dari Tanggal</label><input type="date" name="start_date" value="{{ now()->startOfMonth()->format('Y-m-d') }}" required class="w-full {{ $field }}"></div>
-                    <div><label class="{{ $label }}">Sampai Tanggal</label><input type="date" name="end_date" value="{{ now()->format('Y-m-d') }}" required class="w-full {{ $field }}"></div>
+                    <div><label class="{{ $label }}">From</label><input type="date" name="start_date" value="{{ now()->startOfMonth()->format('Y-m-d') }}" required class="w-full {{ $field }}"></div>
+                    <div><label class="{{ $label }}">To</label><input type="date" name="end_date" value="{{ now()->format('Y-m-d') }}" required class="w-full {{ $field }}"></div>
                 </div>
                 @if($isSuper)
                     <div>
-                        <label class="{{ $label }}">Departemen</label>
+                        <label class="{{ $label }}">Department</label>
                         <select name="department_id" class="w-full {{ $field }}">
-                            <option value="">Semua Departemen</option>
+                            <option value="">All Departments</option>
                             @foreach($departments as $dept)
                                 <option value="{{ $dept->id }}">{{ $dept->name }}</option>
                             @endforeach
@@ -260,7 +260,7 @@
                     </div>
                 @endif
                 <div class="flex justify-end gap-2">
-                    <button type="button" onclick="toggleModal('exportModal', false)" class="{{ $btn }}">Batal</button>
+                    <button type="button" onclick="toggleModal('exportModal', false)" class="{{ $btn }}">Cancel</button>
                     <button type="submit" class="{{ $primary }}">Download Excel</button>
                 </div>
             </form>
@@ -304,6 +304,41 @@
 
     el('editInitial')?.addEventListener('input', e => el('editStock').value = e.target.value - el('editUsed').value);
     el('editStock')?.addEventListener('input', e => el('editInitial').value = Number(e.target.value) + Number(el('editUsed').value));
+
+    // Pindah halaman tanpa reload: hanya isi tabel yang diganti, posisi scroll tetap
+    el('stock-table')?.addEventListener('click', async e => {
+        const link = e.target.closest('a[href]');
+        if (!link || !new URL(link.href).searchParams.has('page')) return;
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+
+        const table = el('stock-table');
+        if (table.getAttribute('aria-busy') === 'true') return;
+        table.setAttribute('aria-busy', 'true');
+        table.style.opacity = '0.5';
+
+        // Samakan protokol dengan halaman ini supaya tidak diblokir sebagai mixed content
+        const url = new URL(link.href);
+        url.protocol = location.protocol;
+
+        try {
+            const response = await fetch(url, { headers: { 'Accept': 'text/html' } });
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const fresh = page.getElementById('stock-table');
+            if (!response.ok || !fresh) throw new Error('Table not found');
+
+            table.innerHTML = fresh.innerHTML;
+            history.pushState({ stockPage: true }, '', url);
+            window.lucide?.createIcons();
+        } catch (error) {
+            location.href = url; // cadangan: pindah halaman seperti biasa
+        } finally {
+            table.removeAttribute('aria-busy');
+            table.style.opacity = '';
+        }
+    });
+
+    window.addEventListener('popstate', () => location.reload());
 
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape') {

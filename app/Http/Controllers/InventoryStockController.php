@@ -264,6 +264,11 @@ class InventoryStockController extends Controller
             $qrDepartmentId = (int) $request->department_id;
         }
 
+        // Admin Departemen tidak punya filter departemen, jadi tombol QR selalu untuk departemennya sendiri
+        if (! $isPrivileged) {
+            $qrDepartmentId = (int) auth()->user()->department_id ?: null;
+        }
+
         if ($request->filled('search')) {
             // LOWER() di kedua sisi supaya kapital tidak berpengaruh
             $like = '%' . mb_strtolower(trim($request->search)) . '%';
@@ -454,12 +459,21 @@ class InventoryStockController extends Controller
 
         $stock = DepartmentStock::with('item')->findOrFail($id);
 
-        if (StockUsage::where('department_stock_id', $stock->id)->exists()) {
-            return back()->with('error', 'This stock has usage history and cannot be deleted. Set its quantity to 0 instead.');
-        }
-
         $itemName = $stock->item->item_name ?? 'item';
-        $stock->delete();
+
+        // Riwayat pemakaian & stok masuk ikut dihapus permanen
+        DB::transaction(function () use ($stock) {
+            StockUsage::where('department_stock_id', $stock->id)->delete();
+            StockIn::where('department_stock_id', $stock->id)->delete();
+            $stock->delete();
+        });
+
+        Log::info('Stock deleted', [
+            'user_id'       => auth()->id(),
+            'item_id'       => $stock->item_id,
+            'department_id' => $stock->department_id,
+            'stock'         => $stock->stock,
+        ]);
 
         return back()->with('success', "Stock '{$itemName}' deleted.");
     }
@@ -1144,6 +1158,33 @@ class InventoryStockController extends Controller
         return view('inventory.stock.print-qr', compact('department', 'scanUrl'));
     }
 
+    /** Department yang orangnya boleh mengambil dari lemari ini. Null = semua (lemari Office). */
+    private function cabinetUserDepartmentIds(Department $department): ?array
+    {
+        $groups = $this->resolveDivisionGroups();
+        $key    = $this->groupKeyFromCode((string) $department->code);
+
+        foreach ($groups as $groupKey => $ids) {
+            if (in_array((int) $department->id, $ids, true)) {
+                $key = $groupKey;
+                break;
+            }
+        }
+
+        if ($key === 'office') {
+            return null;
+        }
+
+        $ids = [(int) $department->id];
+
+        if ($key !== null) {
+            $codeIds = Department::whereIn(DB::raw('UPPER(TRIM(code))'), self::GROUP_CODES[$key])->pluck('id')->all();
+            $ids     = array_merge($ids, $groups[$key], array_map('intval', $codeIds));
+        }
+
+        return array_values(array_unique($ids));
+    }
+
     public function scanDepartment($department_id)
     {
         $department = Department::findOrFail($department_id);
@@ -1151,9 +1192,16 @@ class InventoryStockController extends Controller
         $stocks = DepartmentStock::with(['item.unit'])
             ->where('department_id', $department->id)
             ->where('stock', '>', 0)
-            ->get();
+            ->get()
+            ->sortBy(fn ($stock) => $stock->item->item_name ?? '', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
 
-        $users = User::with('department')->orderBy('name')->get(['id', 'name', 'department_id']);
+        $userDeptIds = $this->cabinetUserDepartmentIds($department);
+
+        $users = User::with('department')
+            ->when($userDeptIds !== null, fn ($q) => $q->whereIn('department_id', $userDeptIds))
+            ->orderBy('name')
+            ->get(['id', 'name', 'department_id']);
 
         $defaultDate = now()->format('Y-m-d');
 
@@ -1173,6 +1221,16 @@ class InventoryStockController extends Controller
         ], [
             'items.required' => 'Add at least one item to your request.',
         ]);
+
+        // Dicek juga di server, bukan cuma disembunyikan di dropdown
+        $userDeptIds = $this->cabinetUserDepartmentIds($department);
+
+        if ($userDeptIds !== null
+            && ! User::whereKey($validated['user_id'])->whereIn('department_id', $userDeptIds)->exists()) {
+            throw ValidationException::withMessages([
+                'user_id' => 'This person is not allowed to take items from this cabinet.',
+            ]);
+        }
 
         $items = $validated['items'];
         ksort($items); // urutan lock konsisten, mencegah deadlock

@@ -18,7 +18,7 @@ class ConsumableRequestController extends Controller
     {
         return $user && (
             $user->hasRole('Super Admin')
-            || $user->hasRole('Admin Utama')
+            || $user->hasRole('Admin')
             || $user->hasRole('Admin Departemen')
         );
     }
@@ -29,7 +29,7 @@ class ConsumableRequestController extends Controller
 
         $query = ConsumableRequest::with(['items', 'user']);
 
-        if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
+        if ($user->hasRole('Super Admin') || $user->hasRole('Admin')) {
             // Super Admin & Admin Utama melihat semua request
         } elseif ($user->hasRole('Admin Departemen')) {
             $query->whereHas('user', function ($q) use ($user) {
@@ -229,7 +229,7 @@ class ConsumableRequestController extends Controller
     {
         $user = auth()->user();
 
-        if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
+        if ($user->hasRole('Super Admin') || $user->hasRole('Admin')) {
             // Izinkan
         } elseif ($user->hasRole('Admin Departemen')) {
             if (optional($consumableRequest->user)->department_id !== $user->department_id) {
@@ -385,7 +385,7 @@ class ConsumableRequestController extends Controller
 
     public function destroy(ConsumableRequest $consumableRequest)
     {
-        if (!auth()->user()->hasRole('Super Admin')) {
+        if (!auth()->user()->hasRole('Super Admin|Admin')) {
             abort(403, 'Unauthorized action.');
         }
 
@@ -405,7 +405,7 @@ class ConsumableRequestController extends Controller
     {
         $user = auth()->user();
 
-        if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
+        if ($user->hasRole('Super Admin|Admin')) {
             // Izinkan
         } elseif ($user->hasRole('Admin Departemen')) {
             if (optional($consumableRequest->user)->department_id !== $user->department_id) {
@@ -423,7 +423,7 @@ class ConsumableRequestController extends Controller
     {
         $user = auth()->user();
 
-        if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
+        if ($user->hasRole('Super Admin|Admin')) {
             // Izinkan
         } elseif ($user->hasRole('Admin Departemen')) {
             if (optional($consumableRequest->user)->department_id !== $user->department_id) {
@@ -449,7 +449,7 @@ class ConsumableRequestController extends Controller
     public function updateStatus(Request $request, ConsumableRequest $consumableRequest)
     {
         $user = auth()->user();
-        if (!$user->hasRole('Super Admin') && !$user->hasRole('Admin Utama') && !$user->hasRole('Admin Departemen')) {
+        if (!$user->hasRole('Super Admin|Admin') && !$user->hasRole('Admin Departemen')) {
             abort(403, 'Unauthorized action.');
         }
 
@@ -491,7 +491,7 @@ class ConsumableRequestController extends Controller
     {
         $user = auth()->user();
 
-        if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
+        if ($user->hasRole('Super Admin|Admin')) {
             $requests = ConsumableRequest::with(['items', 'user'])
                 ->latest()
                 ->paginate(15);
@@ -548,7 +548,7 @@ class ConsumableRequestController extends Controller
     {
         $user = auth()->user();
 
-        if ($user->hasRole('Super Admin') || $user->hasRole('Admin Utama')) {
+        if ($user->hasRole('Super Admin|Admin')) {
             $approvedRequests = ConsumableRequest::where('status', 'approved')
                 ->whereNull('pr_generated_at')
                 ->with('items')
@@ -628,7 +628,7 @@ class ConsumableRequestController extends Controller
     {
         $user = auth()->user();
 
-        if (!$user->hasRole('Super Admin') && !$user->hasRole('Admin Utama')) {
+        if (!$user->hasRole('Super Admin|Admin')) {
             abort(403, 'Only Super Admin and Main Admin can perform cross-departmental consolidation.');
         }
 

@@ -23,7 +23,7 @@
                         </ul>
                     @endif
                     @if (session('import_report'))
-                        <p class="text-xs font-semibold text-gray-600 dark:text-gray-300 pt-1">Baris yang dilewati:</p>
+                        <p class="text-xs font-semibold text-gray-600 dark:text-gray-300 pt-1">Skipped rows:</p>
                         <ul class="max-h-48 overflow-y-auto list-disc pl-5 text-xs text-gray-600 dark:text-gray-400">
                             @foreach (session('import_report') as $line)
                                 <li>{{ $line }}</li>
@@ -51,9 +51,9 @@
                         </svg>
                     </div>
                     <div>
-                        <h3 class="text-lg font-bold text-gray-900 dark:text-white">Import Excel Stok</h3>
+                        <h3 class="text-lg font-bold text-gray-900 dark:text-white">Import Stock from Excel</h3>
                         <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                            Upload file apa saja. Sistem akan mendeteksi kolomnya otomatis, kamu tinggal cek.
+                            Upload your file. Columns are detected automatically; just review them.
                         </p>
                     </div>
                 </div>
@@ -68,7 +68,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                             </svg>
                             <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
-                                <span class="font-semibold text-blue-600">Klik untuk upload</span> file Excel
+                                <span class="font-semibold text-blue-600">Click to upload</span> an Excel file
                             </p>
                             <p class="text-xs text-gray-500 mt-1">Format: .xlsx, .xls, .csv (Max 5MB)</p>
                             <input type="file" name="excel_file" id="excel_file" class="hidden"
@@ -77,10 +77,10 @@
 
                         <div id="file-info" class="mt-3 hidden text-sm text-gray-700 dark:text-gray-300 bg-gray-50 dark:bg-gray-700/50 p-3 rounded-lg flex items-center justify-between">
                             <span id="file-name"></span>
-                            <button type="button" onclick="resetUpload()" class="text-red-500 hover:text-red-700 text-xs font-semibold">Hapus</button>
+                            <button type="button" onclick="resetUpload()" class="text-red-500 hover:text-red-700 text-xs font-semibold">Remove</button>
                         </div>
 
-                        <p id="import-loading" class="hidden mt-3 text-sm text-blue-600">Membaca file &amp; mendeteksi kolom…</p>
+                        <p id="import-loading" class="hidden mt-3 text-sm text-blue-600">Reading file &amp; detecting columns…</p>
                         <p id="import-error" class="hidden mt-3 text-sm text-red-600"></p>
                     </div>
 
@@ -92,42 +92,42 @@
                                         class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 text-sm"></select>
                             </div>
                             <div>
-                                <label class="block text-xs font-semibold text-gray-500 mb-1">Baris header (nomor baris di Excel)</label>
+                                <label class="block text-xs font-semibold text-gray-500 mb-1">Header row (Excel row number)</label>
                                 <input type="number" min="1" name="header_row" id="import-header-row"
                                        onchange="analyzeImportFile(false)"
                                        class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 text-sm">
                             </div>
                         </div>
 
-                        <h4 class="text-sm font-semibold text-gray-900 dark:text-white mb-1">Pemetaan Kolom</h4>
-                        <p class="text-xs text-gray-500 mb-3">Hasil deteksi otomatis sudah terpilih. Ubah jika ada yang kurang tepat.</p>
+                        <h4 class="text-sm font-semibold text-gray-900 dark:text-white mb-1">Column Mapping</h4>
+                        <p class="text-xs text-gray-500 mb-3">Detected columns are preselected. Change any that are wrong.</p>
 
                         <div id="mapping-rows" class="space-y-3 bg-gray-50 dark:bg-gray-900/50 p-4 rounded-xl border border-gray-200 dark:border-gray-700"></div>
 
                         <div class="grid grid-cols-2 gap-3 mt-4">
                             <div>
-                                <label class="block text-xs font-semibold text-gray-500 mb-1">Kategori default (untuk item baru)</label>
+                                <label class="block text-xs font-semibold text-gray-500 mb-1">Default category (for new items)</label>
                                 <select name="default_category_id" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 text-sm">
                                     @forelse (($categories ?? collect()) as $c)
                                         <option value="{{ $c->id }}">{{ $c->name ?? $c->category_name ?? ('#' . $c->id) }}</option>
                                     @empty
-                                        <option value="">-- Belum ada kategori --</option>
+                                        <option value="">-- No categories yet --</option>
                                     @endforelse
                                 </select>
                             </div>
                             <div>
-                                <label class="block text-xs font-semibold text-gray-500 mb-1">Satuan default (untuk item baru)</label>
+                                <label class="block text-xs font-semibold text-gray-500 mb-1">Default unit (for new items)</label>
                                 <select name="default_unit_id" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 text-sm">
                                     @forelse (($units ?? collect()) as $u)
                                         <option value="{{ $u->id }}">{{ $u->name ?? $u->code ?? ('#' . $u->id) }}</option>
                                     @empty
-                                        <option value="">-- Belum ada satuan --</option>
+                                        <option value="">-- No units yet --</option>
                                     @endforelse
                                 </select>
                             </div>
                         </div>
                         @if (($categories ?? collect())->isEmpty())
-                            <p class="mt-2 text-xs text-amber-600">Belum ada kategori. Buat dulu di menu Categories agar item baru bisa diimport.</p>
+                            <p class="mt-2 text-xs text-amber-600">No categories yet. Create one in the Categories menu so new items can be imported.</p>
                         @endif
 
                         <h4 class="text-sm font-semibold text-gray-900 dark:text-white mt-5 mb-2">
@@ -141,11 +141,11 @@
                     <div class="flex justify-end gap-2 pt-6 mt-4 border-t border-gray-100 dark:border-gray-700">
                         <button type="button" onclick="closeImportModal()"
                                 class="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                            Batal
+                            Cancel
                         </button>
                         <button type="submit" id="btn-submit-import" disabled
                                 class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed">
-                            Proses Import
+                            Process Import
                         </button>
                     </div>
                 </form>
@@ -157,10 +157,10 @@
     <script>
         const IMPORT_ANALYZE_URL = @json(route('inventory.stock.import-analyze'));
         const IMPORT_FIELDS = [
-            { key: 'item_code',  label: 'Kode Item',   required: false },
-            { key: 'item_name',  label: 'Nama Barang', required: true  },
-            { key: 'stock',      label: 'Sisa Stok',   required: true  },
-            { key: 'department', label: 'Departemen',  required: true  },
+            { key: 'item_code',  label: 'Item Code',   required: false },
+            { key: 'item_name',  label: 'Item Name', required: true  },
+            { key: 'stock',      label: 'Remaining Stock',   required: true  },
+            { key: 'department', label: 'Department',  required: true  },
         ];
 
         const $imp = (id) => document.getElementById(id);
@@ -215,13 +215,13 @@
 
                 if (!res.ok) {
                     const firstErr = data.errors ? Object.values(data.errors)[0][0] : null;
-                    showImportError(data.message && !data.errors ? data.message : (firstErr || 'Gagal membaca file.'));
+                    showImportError(data.message && !data.errors ? data.message : (firstErr || 'Failed to read the file.'));
                     return;
                 }
                 renderImportMapping(data);
             } catch (e) {
                 $imp('import-loading').classList.add('hidden');
-                showImportError('Terjadi kesalahan jaringan/server: ' + e.message);
+                showImportError('Network/server error: ' + e.message);
             }
         }
 
@@ -245,10 +245,10 @@
             $imp('mapping-rows').innerHTML = IMPORT_FIELDS.map(f => {
                 const s = data.suggested[f.key];
                 let badge;
-                if (s && s.score >= 90)      badge = '<span class="text-xs text-emerald-600">✓ terdeteksi otomatis</span>';
-                else if (s)                  badge = '<span class="text-xs text-amber-600">⚠ perkiraan, mohon dicek</span>';
-                else if (f.required)         badge = '<span class="text-xs text-red-600">tidak terdeteksi, pilih manual</span>';
-                else                         badge = '<span class="text-xs text-gray-400">opsional</span>';
+                if (s && s.score >= 90)      badge = '<span class="text-xs text-emerald-600">✓ auto-detected</span>';
+                else if (s)                  badge = '<span class="text-xs text-amber-600">⚠ best guess, please check</span>';
+                else if (f.required)         badge = '<span class="text-xs text-red-600">not detected, select manually</span>';
+                else                         badge = '<span class="text-xs text-gray-400">optional</span>';
 
                 return `
                   <div class="grid grid-cols-2 gap-3 items-center">
@@ -258,7 +258,7 @@
                     </div>
                     <select name="mapping[${f.key}]" data-field="${f.key}" onchange="checkImportReady()"
                             class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 text-sm">
-                      <option value="">${f.required ? '-- Pilih kolom --' : '-- Tidak dipakai --'}</option>
+                      <option value="">${f.required ? '-- Select column --' : '-- Not used --'}</option>
                       ${colOptions}
                     </select>
                   </div>`;
@@ -269,7 +269,7 @@
                 if (s) document.querySelector(`#mapping-rows select[data-field="${f.key}"]`).value = s.column;
             });
 
-            $imp('import-total').textContent = `(${data.total_rows} baris data)`;
+            $imp('import-total').textContent = `(${data.total_rows} data rows)`;
             $imp('import-preview').innerHTML =
                 '<thead class="bg-gray-50 dark:bg-gray-900/40"><tr>' +
                 data.preview_heads.map(h => `<th class="px-3 py-2 font-semibold text-gray-600 dark:text-gray-300 whitespace-nowrap">${escHtml(h)}</th>`).join('') +
@@ -292,7 +292,7 @@
         $imp('importForm').addEventListener('submit', () => {
             const b = $imp('btn-submit-import');
             b.disabled = true;
-            b.textContent = 'Memproses…';
+            b.textContent = 'Processing…';
         });
     </script>
     @endpush

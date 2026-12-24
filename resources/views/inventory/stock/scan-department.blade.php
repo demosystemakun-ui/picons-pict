@@ -12,71 +12,69 @@
         body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
         input[type=number] { -moz-appearance: textfield; appearance: textfield; }
         input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+        .app { height: 100vh; height: 100dvh; }
         .safe-bottom { padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px)); }
     </style>
 </head>
-<body class="min-h-screen bg-[#F3F4F7] text-[#0E1B33] antialiased">
+<body class="bg-[#F3F4F7] text-[#0E1B33] antialiased">
 
-    <header class="bg-[#0E1B33] text-white px-5 pt-7 pb-10">
+    <div class="app flex flex-col overflow-hidden">
+    <header class="shrink-0 bg-[#0E1B33] text-white px-4 pt-4 pb-4">
         <div class="max-w-md mx-auto">
-            <p class="text-sm text-[#D9BC7A]">Department cabinet</p>
-            <h1 class="mt-1 text-3xl font-extrabold break-words">{{ $department->name }}</h1>
-            <p class="mt-2 text-sm text-slate-300">{{ $stocks->count() }} items. Add everything you need, then submit once.</p>
+            <div class="flex items-baseline justify-between gap-3">
+                <h1 class="text-xl font-extrabold truncate">{{ $department->name }}</h1>
+                <p class="shrink-0 text-xs text-[#D9BC7A]">{{ $stocks->count() }} items</p>
+            </div>
+            @if($stocks->isNotEmpty())
+                <div class="relative mt-3">
+                    <i data-lucide="search" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400"></i>
+                    <input type="search" id="itemSearch" placeholder="Search by item name or code" aria-label="Search items"
+                           class="w-full h-12 rounded-xl bg-white text-[#0E1B33] pl-11 pr-3 text-base focus:outline-none focus:ring-2 focus:ring-[#C9A45C]">
+                </div>
+            @endif
         </div>
     </header>
 
-    @if($stocks->isNotEmpty())
-        <div class="sticky top-0 z-30 -mt-6 px-5 py-2">
-            <div class="max-w-md mx-auto relative">
-                <i data-lucide="search" class="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400"></i>
-                <input type="search" id="itemSearch" placeholder="Search by item name or code" aria-label="Search items"
-                       class="w-full h-14 rounded-2xl bg-white pl-12 pr-4 text-base border border-slate-200 shadow-[0_14px_30px_-16px_rgba(14,27,51,0.45)] focus:outline-none focus:border-[#C9A45C]">
-            </div>
-        </div>
+    @if(session('success'))
+        <div role="status" class="shrink-0 mx-4 mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm font-medium text-emerald-700">{{ session('success') }}</div>
+    @endif
+    @if($errors->any())
+        <div role="alert" class="shrink-0 mx-4 mt-3 p-3 rounded-xl bg-red-50 border border-red-200 text-sm font-medium text-red-700">{{ $errors->first() }}</div>
     @endif
 
-    <main class="max-w-md mx-auto px-5 pt-3 pb-32 space-y-3">
-        @if(session('success'))
-            <div role="status" class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-sm font-medium text-emerald-700">{{ session('success') }}</div>
-        @endif
-        @if($errors->any())
-            <div role="alert" class="p-4 rounded-2xl bg-red-50 border border-red-200 text-sm font-medium text-red-700">{{ $errors->first() }}</div>
-        @endif
-
-        @forelse($stocks as $stock)
-            <article class="item-card bg-white rounded-2xl border border-slate-200/80 p-4 flex items-center gap-4"
-                     data-search="{{ strtolower($stock->item->item_name . ' ' . $stock->item->item_code) }}"
-                     data-id="{{ $stock->id }}"
-                     data-name="{{ $stock->item->item_name }}"
-                     data-max="{{ $stock->stock }}"
-                     data-unit="{{ $stock->item->unit->name ?? '' }}">
-                <div class="min-w-0 flex-1">
-                    <h2 class="text-[15px] font-bold leading-snug break-words">{{ $stock->item->item_name }}</h2>
-                    <p class="text-xs text-slate-400 mt-0.5">{{ $stock->item->item_code }}</p>
-                    <div class="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                        <span class="text-slate-600"><b class="tabular-nums text-[#0E1B33]">{{ $stock->stock }}</b> {{ $stock->item->unit->name ?? '' }} left</span>
-                        @if($stock->stock <= 2)
-                            <span class="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">Almost out</span>
-                        @elseif($stock->stock <= 5)
-                            <span class="rounded-full bg-[#F8F1E1] px-2 py-0.5 text-xs font-semibold text-[#8A6A24]">Low stock</span>
-                        @endif
-                    </div>
-                </div>
-                <button type="button" class="add-btn shrink-0 h-12 px-5 rounded-xl bg-[#0E1B33] text-white text-sm font-bold active:scale-95">Add</button>
-            </article>
-        @empty
+    <main class="flex-1 min-h-0 w-full max-w-md mx-auto flex flex-col">
+        @if($stocks->isEmpty())
             <div class="text-center py-16">
                 <i data-lucide="package-open" class="w-10 h-10 mx-auto text-[#C9A45C]"></i>
                 <h2 class="mt-3 text-base font-bold">Cabinet is empty</h2>
                 <p class="mt-1 text-sm text-slate-500">There are no items available here yet.</p>
             </div>
-        @endforelse
+        @endif
 
         <p id="noResult" class="hidden text-center py-12 text-sm text-slate-500">No items found. Try another keyword.</p>
+
+        <div id="grid" class="flex-1 min-h-0 overflow-y-auto grid grid-cols-2 gap-2 p-2 content-start">
+            @foreach($stocks as $stock)
+                <article class="item-card bg-white rounded-xl border border-slate-200 p-3 flex flex-col"
+                         data-search="{{ strtolower($stock->item->item_name . ' ' . $stock->item->item_code) }}"
+                         data-id="{{ $stock->id }}"
+                         data-name="{{ $stock->item->item_name }}"
+                         data-max="{{ $stock->stock }}"
+                         data-unit="{{ $stock->item->unit->name ?? '' }}">
+                    <h2 class="text-sm font-bold leading-snug line-clamp-2 break-words">{{ $stock->item->item_name }}</h2>
+                    <p class="text-[11px] text-slate-400 truncate">{{ $stock->item->item_code }}</p>
+                    <p class="mt-auto py-1.5 text-xs font-semibold truncate {{ $stock->stock <= 2 ? 'text-red-700' : ($stock->stock <= 5 ? 'text-[#8A6A24]' : 'text-slate-600') }}">
+                        {{ $stock->stock }} {{ $stock->item->unit->name ?? '' }} left
+                    </p>
+                    <button type="button" class="add-btn shrink-0 w-full h-10 rounded-xl bg-[#0E1B33] text-white text-sm font-bold active:scale-95">Add</button>
+                </article>
+            @endforeach
+        </div>
     </main>
 
-    <div id="cartBar" class="hidden fixed inset-x-0 bottom-0 z-40 px-5 pt-3 safe-bottom bg-[#F3F4F7]">
-        <button type="button" id="openSheet" class="block w-full max-w-md mx-auto h-14 rounded-2xl bg-[#0E1B33] text-white text-base font-bold shadow-lg"></button>
+    <footer class="shrink-0 w-full max-w-md mx-auto px-4 pt-2 safe-bottom">
+        <button type="button" id="openSheet" class="w-full h-14 rounded-2xl bg-[#0E1B33] text-white text-base font-bold disabled:bg-slate-300"></button>
+    </footer>
     </div>
 
     <div id="takeModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
@@ -94,15 +92,20 @@
 
                 <ul id="cartList" class="divide-y divide-slate-100 mb-5"></ul>
 
-                <label for="userSelect" class="block text-sm font-bold mb-2">Your name</label>
-                <select name="user_id" id="userSelect" required class="w-full h-14 mb-5 rounded-2xl border border-slate-200 bg-white px-4 text-base focus:outline-none focus:border-[#C9A45C]">
-                    <option value="">Select your name</option>
-                    @foreach($users as $user)
-                        <option value="{{ $user->id }}" @selected(old('user_id') == $user->id)>
-                            {{ $user->name }}{{ $user->department ? ' (' . $user->department->name . ')' : '' }}
-                        </option>
-                    @endforeach
-                </select>
+                <label for="userSearch" class="block text-sm font-bold mb-2">Your name</label>
+                <div class="mb-5">
+                    <input type="text" id="userSearch" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="userList"
+                           autocomplete="off" required placeholder="Type to search your name"
+                           class="w-full h-14 rounded-2xl border border-slate-200 bg-white px-4 text-base focus:outline-none focus:border-[#C9A45C]">
+                    <input type="hidden" name="user_id" id="userId" value="{{ old('user_id') }}">
+
+                    <ul id="userList" role="listbox" aria-label="Names" class="hidden mt-2 max-h-56 overflow-y-auto rounded-2xl border border-slate-200 divide-y divide-slate-100">
+                        @foreach($users as $user)
+                            <li id="user-{{ $user->id }}" role="option" data-id="{{ $user->id }}" class="px-4 py-3 text-base cursor-pointer">{{ $user->name }}{{ $user->department ? ' (' . $user->department->name . ')' : '' }}</li>
+                        @endforeach
+                    </ul>
+                    <p id="userEmpty" class="hidden mt-2 text-sm text-slate-500">No matching name.</p>
+                </div>
 
                 <label for="usedDate" class="block text-sm font-bold mb-2">Date</label>
                 <input type="date" name="used_date" id="usedDate" required
@@ -186,8 +189,9 @@
                 btn.classList.toggle('bg-emerald-600', added);
             });
 
-            document.getElementById('cartBar').classList.toggle('hidden', cart.size === 0);
-            document.getElementById('openSheet').textContent = `Review request (${cart.size})`;
+            const openSheet = document.getElementById('openSheet');
+            openSheet.disabled = cart.size === 0;
+            openSheet.textContent = cart.size ? `Review request (${cart.size})` : 'Add items to your request';
             if (cart.size === 0) toggleSheet(false);
         }
 
@@ -212,6 +216,84 @@
         });
         render();
 
+        // Pencarian nama pengambil
+        const userSearch = document.getElementById('userSearch');
+        const userId = document.getElementById('userId');
+        const userList = document.getElementById('userList');
+        const userEmpty = document.getElementById('userEmpty');
+        const options = [...userList.children];
+        let active = null;
+
+        const visibleOptions = () => options.filter(o => !o.classList.contains('hidden'));
+        const validateUser = () => userSearch.setCustomValidity(userId.value ? '' : 'Please choose a name from the list.');
+
+        function setActive(option) {
+            active?.classList.remove('bg-[#F8F1E1]');
+            active = option || null;
+            active?.classList.add('bg-[#F8F1E1]');
+            active?.scrollIntoView({ block: 'nearest' });
+            active ? userSearch.setAttribute('aria-activedescendant', active.id) : userSearch.removeAttribute('aria-activedescendant');
+        }
+
+        function showList(open) {
+            userList.classList.toggle('hidden', !open || visibleOptions().length === 0);
+            userEmpty.classList.toggle('hidden', !open || visibleOptions().length > 0);
+            userSearch.setAttribute('aria-expanded', open);
+            if (!open) setActive(null);
+        }
+
+        function filterUsers(term) {
+            const words = term.toLowerCase().split(/\s+/).filter(Boolean);
+            options.forEach(o => o.classList.toggle('hidden', !words.every(w => o.textContent.toLowerCase().includes(w))));
+            setActive(null);
+            showList(true);
+        }
+
+        function chooseUser(option) {
+            userId.value = option.dataset.id;
+            userSearch.value = option.textContent.trim();
+            options.forEach(o => o.setAttribute('aria-selected', o === option));
+            validateUser();
+            showList(false);
+        }
+
+        userSearch.addEventListener('focus', () => filterUsers(''));
+        userSearch.addEventListener('click', () => { if (userSearch.getAttribute('aria-expanded') !== 'true') filterUsers(''); });
+        userSearch.addEventListener('input', () => {
+            userId.value = '';
+            validateUser();
+            filterUsers(userSearch.value);
+        });
+        userSearch.addEventListener('blur', () => showList(false));
+        userSearch.addEventListener('keydown', e => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                const shown = visibleOptions();
+                if (!shown.length) return;
+                const step = e.key === 'ArrowDown' ? 1 : -1;
+                const index = shown.indexOf(active);
+                const next = index < 0 ? (step > 0 ? 0 : shown.length - 1) : (index + step + shown.length) % shown.length;
+                showList(true);
+                setActive(shown[next]);
+            } else if (e.key === 'Enter' && userSearch.getAttribute('aria-expanded') === 'true') {
+                e.preventDefault();
+                const pick = active || (visibleOptions().length === 1 ? visibleOptions()[0] : null);
+                if (pick) chooseUser(pick);
+            } else if (e.key === 'Escape') {
+                showList(false);
+            }
+        });
+
+        userList.addEventListener('mousedown', e => e.preventDefault()); // fokus tetap di input saat memilih
+        userList.addEventListener('click', e => {
+            const option = e.target.closest('[role="option"]');
+            if (option) chooseUser(option);
+        });
+
+        const oldUser = options.find(o => o.dataset.id === userId.value);
+        if (oldUser) chooseUser(oldUser); else userId.value = '';
+        validateUser();
+
         // Cegah dobel klik yang membuat stok terpotong dua kali
         document.getElementById('takeForm').addEventListener('submit', () => {
             const button = document.getElementById('submitBtn');
@@ -228,6 +310,7 @@
                 card.classList.toggle('hidden', !match);
                 if (match) visible++;
             });
+            document.getElementById('grid').scrollTop = 0;
             document.getElementById('noResult').classList.toggle('hidden', visible > 0);
         });
     </script>

@@ -22,14 +22,14 @@
     $authUser = auth()->user();
     $canEditRequest = $authUser && (
         $authUser->hasRole('Super Admin')
-        || $authUser->hasRole('Admin Utama')
+        || $authUser->hasRole('Admin')
         || ($authUser->hasRole('Admin Departemen') && optional($consumableRequest->user)->department_id === $authUser->department_id)
         || ($consumableRequest->user_id === $authUser->id && $consumableRequest->status === 'revision')
     );
 
     $backUrl = ($authUser && (
         $authUser->hasRole('Super Admin')
-        || $authUser->hasRole('Admin Utama')
+        || $authUser->hasRole('Admin')
         || $authUser->hasRole('Admin Departemen')
     )) ? route('consumable-requests.index') : route('consumable-requests.my');
 @endphp

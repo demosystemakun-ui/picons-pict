@@ -21,6 +21,7 @@ use App\Http\Controllers\UnitController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VendorComparisonController;
 use App\Http\Controllers\VendorController;
+use App\Http\Middleware\ScanProgressRedirect;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -129,7 +130,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/consumable-requests/{consumableRequest}/print', [ConsumableRequestController::class, 'print'])->name('consumable-requests.print');
     Route::get('/consumable-requests/{consumableRequest}/pdf', [ConsumableRequestController::class, 'pdf'])->name('consumable-requests.pdf');
 
-    Route::middleware(['role:Super Admin'])->group(function () {
+    Route::middleware(['role:Super Admin|Admin'])->group(function () {
         Route::get('/consumable-requests', [ConsumableRequestController::class, 'index'])->name('consumable-requests.index');
         Route::get('consumable-requests/consolidation', [ConsumableRequestController::class, 'consolidationIndex'])->name('consumable-requests.consolidation');
         Route::post('consumable-requests/consolidation/process', [ConsumableRequestController::class, 'processConsolidation'])->name('consumable-requests.consolidation.process');
@@ -181,11 +182,14 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/',  [VendorComparisonController::class, 'index'])->name('index');
             Route::get('/print-evidence', [VendorComparisonController::class, 'printEvidence'])->name('print-evidence');
             Route::post('/evidence-order', [VendorComparisonController::class, 'reorderEvidence'])->name('evidence-order');
-            Route::post('/', [VendorComparisonController::class, 'store'])->name('store');
 
-            Route::post('/scan',          [VendorComparisonController::class, 'scanImage'])->name('scan');
-            Route::post('/scan-monotaro', [VendorComparisonController::class, 'scanMonotaro'])->name('scan.monotaro');
-            Route::post('/scan-others',   [VendorComparisonController::class, 'scanOthers'])->name('scan.others');
+            /* Simpan & scan: redirect diubah jadi JSON untuk overlay progres */
+            Route::middleware(ScanProgressRedirect::class)->group(function () {
+                Route::post('/', [VendorComparisonController::class, 'store'])->name('store');
+                Route::post('/scan',          [VendorComparisonController::class, 'scanImage'])->name('scan');
+                Route::post('/scan-monotaro', [VendorComparisonController::class, 'scanMonotaro'])->name('scan.monotaro');
+                Route::post('/scan-others',   [VendorComparisonController::class, 'scanOthers'])->name('scan.others');
+            });
 
             Route::patch('/{vendor}/select', [VendorComparisonController::class, 'selectVendor'])->name('select');
             Route::delete('/{vendor}', [VendorComparisonController::class, 'destroy'])->name('destroy');
@@ -246,8 +250,8 @@ Route::middleware(['auth'])->group(function () {
         ->name('reports.consumable-summary.manual.update');
     Route::delete('/reports/consumable-summary/manual/{manual}', [ReportController::class, 'destroyManualConsumableSummary'])
         ->name('reports.consumable-summary.manual.destroy');
-        Route::get('/reports/outgoing-consumable', [ReportController::class, 'outgoingConsumable'])
-    ->name('reports.outgoing-consumable');
+    Route::get('/reports/outgoing-consumable', [ReportController::class, 'outgoingConsumable'])
+        ->name('reports.outgoing-consumable');
 
 });
 
