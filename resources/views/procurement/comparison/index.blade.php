@@ -877,7 +877,7 @@
     </section>
 </div>
 
-@include('procurement.comparisons.partials.scan-progress')
+@include('layouts.partials.scan-progress')
 
 {{-- CONFIRMATION MODAL --}}
 <div id="comparisonConfirmModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
