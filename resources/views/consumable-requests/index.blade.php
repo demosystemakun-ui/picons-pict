@@ -18,8 +18,7 @@
         </div>
 
         <div class="flex items-center gap-3">
-            @if(auth()->user()->hasRole('Super Admin', 'Admin'))
-                <button type="button" onclick="submitConsolidation()"
+@if(auth()->user()->hasAnyRole(['Super Admin', 'Admin']))                <button type="button" onclick="submitConsolidation()"
                         class="inline-flex items-center gap-2 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                     <svg class="h-4 w-4 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2" />
@@ -216,8 +215,7 @@
                                     </a>
 
                                     {{-- Quick Action for Super Admin (Pending Only) --}}
-                                    @if(auth()->user()->hasRole('Super Admin', 'Admin') && $req->status == 'pending')
-                                        <div class="w-px h-4 bg-gray-300 dark:bg-gray-600 mx-1"></div>
+@if(auth()->user()->hasAnyRole(['Super Admin', 'Admin']) && strtolower($req->status) === 'pending')                                        <div class="w-px h-4 bg-gray-300 dark:bg-gray-600 mx-1"></div>
 
                                         {{-- Approve --}}
                                         <form action="{{ route('consumable-requests.update-status', $req->id) }}" method="POST" class="inline">

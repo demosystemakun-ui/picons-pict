@@ -405,104 +405,93 @@
             </div>
         </section>
 
-        {{-- =========================================================
+                {{-- =========================================================
              SECTION 3 — ITEM REQUEST
         ========================================================== --}}
         <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
             <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-                <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                    Item Request
-                </h2>
-                @if(isset($prefill['items']) && count($prefill['items']) > 0)
-                    <span class="text-[11px] text-gray-500">
-                        {{ count($prefill['items']) }} {{ count($prefill['items']) === 1 ? 'item' : 'items' }} from Consumable Request
-                    </span>
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Item Request</h2>
+                @if(!empty($prefill['items']))
+                    <span class="text-[11px] text-gray-500">{{ count($prefill['items']) }} item from Consumable Request</span>
                 @endif
             </div>
 
             <div class="p-5 space-y-4">
-
-                {{-- CASE 1: FROM MERGED CONSUMABLE REQUEST --}}
-                @if(isset($prefill['items']) && count($prefill['items']) > 0)
+                {{-- Item dari Consumable Request. Nomor mulai 1000 agar tidak bentrok dengan item tambahan --}}
+                @if(!empty($prefill['items']))
                     <div class="space-y-2">
-                        @foreach($prefill['items'] as $index => $item)
+                        @foreach($prefill['items'] as $item)
+                            @php $n = 1000 + $loop->index; @endphp
                             <div class="rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/30 p-3">
-                                <input type="hidden" name="items[{{ $index }}][brand]" value="{{ $item['brand'] ?? '' }}">
-                                <input type="hidden" name="items[{{ $index }}][type]" value="{{ $item['type'] ?? '' }}">
-                                <input type="hidden" name="items[{{ $index }}][model]" value="{{ $item['model'] ?? '' }}">
-                                <input type="hidden" name="items[{{ $index }}][capacity]" value="{{ $item['capacity'] ?? '' }}">
-                                <input type="hidden" name="items[{{ $index }}][specs]" value="{{ $item['specs'] ?? '' }}">
-                                <input type="hidden" name="items[{{ $index }}][consumable_request_item_id]" value="{{ $item['consumable_request_item_id'] ?? '' }}">
-                                <input type="hidden" name="items[{{ $index }}][department_id]" value="{{ $item['department_id'] ?? '' }}">
+                                @foreach(['brand', 'type', 'model', 'capacity', 'specs', 'consumable_request_item_id', 'department_id'] as $field)
+                                    <input type="hidden" name="items[{{ $n }}][{{ $field }}]" value="{{ $item[$field] ?? '' }}">
+                                @endforeach
 
                                 <div class="grid grid-cols-12 gap-2">
                                     <div class="col-span-12 sm:col-span-5">
                                         <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-1">Item Name</label>
-                                        <input type="text" name="items[{{ $index }}][item_name]" value="{{ $item['item_name'] }}" required
+                                        <input type="text" name="items[{{ $n }}][item_name]" value="{{ $item['item_name'] }}" required
                                                class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2.5">
                                     </div>
                                     <div class="col-span-4 sm:col-span-1">
                                         <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-1">Qty</label>
-                                        <input type="number" name="items[{{ $index }}][quantity]" value="{{ $item['quantity'] }}" min="0.01" step="any" required
+                                        <input type="number" name="items[{{ $n }}][quantity]" value="{{ $item['quantity'] }}" min="0.01" step="any" required
                                                class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2.5">
                                     </div>
                                     <div class="col-span-4 sm:col-span-1">
                                         <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-1">Unit</label>
-                                        <input type="text" name="items[{{ $index }}][unit]" value="{{ $item['unit'] ?? 'Pcs' }}"
+                                        <input type="text" name="items[{{ $n }}][unit]" value="{{ $item['unit'] ?? 'Pcs' }}"
                                                class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2.5">
                                     </div>
                                     <div class="col-span-12 sm:col-span-5">
                                         <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-1">Requirement / Reason</label>
-                                        <input type="text" name="items[{{ $index }}][item_requirement_note]" value="{{ $item['item_requirement_note'] ?? '' }}"
+                                        <input type="text" name="items[{{ $n }}][item_requirement_note]" value="{{ $item['item_requirement_note'] ?? '' }}"
                                                class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2.5">
                                     </div>
                                 </div>
                             </div>
                         @endforeach
                     </div>
-                @else
-                    {{-- CASE 2: MANUAL INPUT (BISA TAMBAH BARIS) --}}
-                    <div id="manualItemContainer" class="space-y-3">
+                @endif
+
+                {{-- Input item: manual, atau tambahan di luar consumable --}}
+                <div id="manualItemContainer" class="space-y-3">
+                    @if(empty($prefill['items']))
                         <div class="item-row grid grid-cols-12 gap-3 items-end p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30">
                             <div class="col-span-12 sm:col-span-5">
                                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Requested Item <span class="text-red-500">*</span></label>
-                                <input type="text" name="items[0][item_name]" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                                <input type="text" name="items[0][item_name]" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3">
                             </div>
                             <div class="col-span-12 sm:col-span-4">
                                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Match Requirement?</label>
-                                <input type="text" name="items[0][item_requirement_note]" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                                <input type="text" name="items[0][item_requirement_note]" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3">
                             </div>
                             <div class="col-span-4 sm:col-span-1">
                                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Qty <span class="text-red-500">*</span></label>
-                                <input type="number" min="0.01" step="any" name="items[0][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                                <input type="number" min="0.01" step="any" name="items[0][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2">
                             </div>
                             <div class="col-span-4 sm:col-span-1">
                                 <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Unit</label>
-                                <input type="text" name="items[0][unit]" value="Pcs" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                                <input type="text" name="items[0][unit]" value="Pcs" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2">
                             </div>
-                            <div class="col-span-4 sm:col-span-1 flex justify-center"></div>
+                            <div class="col-span-4 sm:col-span-1"></div>
                         </div>
-                    </div>
+                    @endif
+                </div>
 
-                    <div class="pt-2">
-                        <button type="button" onclick="addManualItem()" class="inline-flex items-center gap-1.5 text-sm font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400">
-                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                            Add Another Item
-                        </button>
-                    </div>
-                @endif
+                <div class="pt-2">
+                    <button type="button" onclick="addManualItem()" class="inline-flex items-center gap-1.5 text-sm font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400">
+                        + Add Another Item
+                    </button>
+                </div>
 
                 <div class="pt-4 border-t border-gray-100 dark:border-gray-700">
-                    <label for="target_purchase" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-                        Target to Purchase
-                    </label>
-                    <textarea id="target_purchase" name="target_purchase" rows="2"
-                              placeholder="Consider the installation schedule"
-                              class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('target_purchase') }}</textarea>
+                    <label for="target_purchase" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Target to Purchase</label>
+                    <textarea id="target_purchase" name="target_purchase" rows="2" placeholder="Consider the installation schedule"
+                              class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-none">{{ old('target_purchase') }}</textarea>
                 </div>
             </div>
         </section>
-
         {{-- =========================================================
              SECTION 4 — CUSTOM SIGNERS (PILIH SIAPA SAJA YANG IKUT TTD)
         ========================================================== --}}

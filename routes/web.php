@@ -66,7 +66,12 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/users/{user}/nonaktif', [UserController::class, 'nonaktif'])->name('users.nonaktif');
         Route::resource('users', UserController::class)->except(['show']);
         Route::get('/system/backup-sql', [DatabaseBackupController::class, 'download'])->name('system.backup.sql');
-    });
+
+        Route::middleware(['role:Super Admin|Admin'])->group(function () {
+    Route::get('/tracking', [\App\Http\Controllers\TrackingController::class, 'index'])->name('tracking.index');
+    Route::post('/tracking/{id}', [\App\Http\Controllers\TrackingController::class, 'update'])->name('tracking.update');
+});
+   
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');

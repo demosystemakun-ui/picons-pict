@@ -38,6 +38,17 @@
         </div>
     @endif
 
+    {{-- PICKUP NOTIFICATION --}}
+    @php
+        $tracks = collect($requests->items())->mapWithKeys(fn ($r) => [$r->id => \App\Services\RequestTracking::for($r)]);
+        $ready  = $tracks->filter(fn ($t) => $t['stage'] === 3)->keys();
+    @endphp
+    @if($ready->isNotEmpty())
+        <div class="rounded-xl border border-emerald-300 bg-emerald-50 px-5 py-4 text-sm font-semibold text-emerald-800">
+            Your items are ready for pickup: request #{{ $ready->implode(', #') }}. Please collect them from the Admin.
+        </div>
+    @endif
+
     {{-- MAIN CARD --}}
     <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden shadow-sm">
 
@@ -70,6 +81,16 @@
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700/70">
                     @forelse($requests as $req)
+                        @php
+                            // Kelas ditulis lengkap supaya terbaca Tailwind
+                            [$statusLabel, $badgeClass, $dotClass] = match ($req->status) {
+                                'approved'  => ['Approved', 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-900/60', 'bg-emerald-500'],
+                                'converted' => ['Converted to PR', 'bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-400 dark:ring-indigo-900/60', 'bg-indigo-500'],
+                                'rejected'  => ['Rejected', 'bg-red-50 text-red-700 ring-red-200 dark:bg-red-500/10 dark:text-red-400 dark:ring-red-900/60', 'bg-red-500'],
+                                'revision'  => ['Revision', 'bg-orange-50 text-orange-700 ring-orange-200 dark:bg-orange-500/10 dark:text-orange-400 dark:ring-orange-900/60', 'bg-orange-500'],
+                                default     => ['Pending', 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-900/60', 'bg-amber-500 animate-pulse'],
+                            };
+                        @endphp
                         <tr class="group hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
                             <td class="px-6 py-4 align-top">
                                 <span class="inline-flex items-center rounded-md bg-gray-100 dark:bg-gray-700/60 px-2 py-1 text-xs font-mono font-semibold text-gray-700 dark:text-gray-300">
@@ -99,8 +120,8 @@
                                         {{ $req->items->sum('quantity') ?? $req->quantity }}
                                     </span>
                                 </div>
-                                
-                                {{-- ADDITIONAL: SHOW REVISION NOTE --}}
+
+                                {{-- CATATAN REVISI --}}
                                 @if($req->status === 'revision' && $req->revision_note)
                                     <div class="mt-2 rounded-md bg-amber-50 dark:bg-amber-900/20 p-2 border border-amber-200 dark:border-amber-800/60 max-w-sm">
                                         <div class="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
@@ -117,27 +138,10 @@
                             </td>
 
                             <td class="px-6 py-4 align-top">
-                                @if($req->status == 'approved')
-                                    <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 ring-1 ring-inset ring-emerald-200 dark:ring-emerald-900/60">
-                                        <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                                        Approved
-                                    </span>
-                                @elseif($req->status == 'rejected')
-                                    <span class="inline-flex items-center gap-1.5 rounded-full bg-red-50 dark:bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-700 dark:text-red-400 ring-1 ring-inset ring-red-200 dark:ring-red-900/60">
-                                        <span class="h-1.5 w-1.5 rounded-full bg-red-500"></span>
-                                        Rejected
-                                    </span>
-                                @elseif($req->status == 'revision')
-                                    <span class="inline-flex items-center gap-1.5 rounded-full bg-orange-50 dark:bg-orange-500/10 px-2.5 py-1 text-xs font-semibold text-orange-700 dark:text-orange-400 ring-1 ring-inset ring-orange-200 dark:ring-orange-900/60">
-                                        <span class="h-1.5 w-1.5 rounded-full bg-orange-500"></span>
-                                        Revision
-                                    </span>
-                                @else
-                                    <span class="inline-flex items-center gap-1.5 rounded-full bg-amber-50 dark:bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:text-amber-400 ring-1 ring-inset ring-amber-200 dark:ring-amber-900/60">
-                                        <span class="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse"></span>
-                                        Pending
-                                    </span>
-                                @endif
+                                <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset {{ $badgeClass }}">
+                                    <span class="h-1.5 w-1.5 rounded-full {{ $dotClass }}"></span>
+                                    {{ $statusLabel }}
+                                </span>
                             </td>
 
                             <td class="px-6 py-4 align-top">
@@ -151,7 +155,7 @@
                                         Detail
                                     </a>
 
-                                    {{-- ADDITIONAL: EDIT/FIX BUTTON FOR PENDING & REVISION --}}
+                                    {{-- EDIT/FIX hanya untuk pending & revision --}}
                                     @if(in_array($req->status, ['pending', 'revision']))
                                         <a href="{{ route('consumable-requests.edit', $req->id) }}"
                                            class="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition">
@@ -164,6 +168,21 @@
                                 </div>
                             </td>
                         </tr>
+                        @if(in_array($req->status, ['approved', 'converted']))
+                            <tr>
+                                <td colspan="5" class="px-6 pb-5">
+                                    <ol class="grid grid-cols-5 gap-2">
+                                        @foreach(\App\Services\RequestTracking::STEPS as $i => $step)
+                                            @php $done = $i <= $tracks[$req->id]['stage']; @endphp
+                                            <li class="border-t-4 pt-2 text-xs {{ $done ? 'border-indigo-500 text-gray-900 dark:text-white' : 'border-gray-200 dark:border-gray-700 text-gray-400' }}">
+                                                <span class="block font-semibold">{{ $step }}</span>
+                                                <span>{{ $done ? ($tracks[$req->id]['dates'][$i] ?? '') : '' }}</span>
+                                            </li>
+                                        @endforeach
+                                    </ol>
+                                </td>
+                            </tr>
+                        @endif
                     @empty
                         <tr>
                             <td colspan="5" class="px-6 py-16">
