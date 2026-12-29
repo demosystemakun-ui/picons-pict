@@ -7,7 +7,9 @@ use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\ConsumableRequestController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseBackupController;
+use App\Http\Controllers\DebugInspectorController;
 use App\Http\Controllers\DepartmentController;
+use App\Http\Controllers\HandoverController;
 use App\Http\Controllers\InventoryStockController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\LiquidationController;
@@ -17,13 +19,13 @@ use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\ReimbursementController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SignerController;
+use App\Http\Controllers\TrackingController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VendorComparisonController;
 use App\Http\Controllers\VendorController;
 use App\Http\Middleware\ScanProgressRedirect;
 use Illuminate\Http\Request;
-use App\Http\Controllers\DebugInspectorController;
 use Illuminate\Support\Facades\Route;
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -39,7 +41,7 @@ Route::post('/logout', [LoginController::class, 'destroy'])
     ->name('logout');
 
 /* ═══════════════════════════════════════════════════════════════════
-   SCAN QR LEMARI (TANPA LOGIN, VALIDASI SIGNATURE DI CONTROLLER)
+   SCAN QR LEMARI (TANPA LOGIN)
 ═══════════════════════════════════════════════════════════════════ */
 Route::middleware(['throttle:60,1'])->group(function () {
     Route::get('/inventory/scan-dept/{department_id}', [InventoryStockController::class, 'scanDepartment'])->name('inventory.scan.dept');
@@ -66,12 +68,17 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/users/{user}/nonaktif', [UserController::class, 'nonaktif'])->name('users.nonaktif');
         Route::resource('users', UserController::class)->except(['show']);
         Route::get('/system/backup-sql', [DatabaseBackupController::class, 'download'])->name('system.backup.sql');
+    });
 
-        Route::middleware(['role:Super Admin|Admin'])->group(function () {
-    Route::get('/tracking', [\App\Http\Controllers\TrackingController::class, 'index'])->name('tracking.index');
-    Route::post('/tracking/{id}', [\App\Http\Controllers\TrackingController::class, 'update'])->name('tracking.update');
-});
-   
+    /* ── TRACKING & SERAH TERIMA ── */
+    Route::middleware(['role:Super Admin|Admin'])->group(function () {
+        Route::get('/tracking', [TrackingController::class, 'index'])->name('tracking.index');
+        Route::post('/tracking/{id}', [TrackingController::class, 'update'])->name('tracking.update');
+
+        Route::get('/handover', [HandoverController::class, 'index'])->name('handover.index');
+        Route::post('/handover/{id}', [HandoverController::class, 'store'])->name('handover.store');
+        Route::delete('/handover/{id}', [HandoverController::class, 'destroy'])->name('handover.destroy');
+    });
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
@@ -130,21 +137,23 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/consumable-requests/create-form', [ConsumableRequestController::class, 'createForm'])->name('consumable-requests.create-form');
     Route::get('/consumable-requests/create', [ConsumableRequestController::class, 'create'])->name('consumable-requests.create');
     Route::post('/consumable-requests', [ConsumableRequestController::class, 'store'])->name('consumable-requests.store');
+
+    // Harus di atas rute {consumableRequest}, kalau tidak "consolidation" dianggap ID
+    Route::middleware(['role:Super Admin|Admin'])->group(function () {
+        Route::get('/consumable-requests', [ConsumableRequestController::class, 'index'])->name('consumable-requests.index');
+        Route::get('/consumable-requests/consolidation', [ConsumableRequestController::class, 'consolidationIndex'])->name('consumable-requests.consolidation');
+        Route::post('/consumable-requests/consolidation/process', [ConsumableRequestController::class, 'processConsolidation'])->name('consumable-requests.consolidation.process');
+        Route::patch('/consumable-requests/{consumableRequest}/status', [ConsumableRequestController::class, 'updateStatus'])->name('consumable-requests.update-status');
+        Route::delete('/consumable-requests/{consumableRequest}', [ConsumableRequestController::class, 'destroy'])->name('consumable-requests.destroy');
+        Route::post('/consumable-requests/{consumableRequest}/approve', [ConsumableRequestController::class, 'approve'])->name('consumable-requests.approve');
+        Route::post('/consumable-requests/{consumableRequest}/reject', [ConsumableRequestController::class, 'reject'])->name('consumable-requests.reject');
+    });
+
     Route::get('/consumable-requests/{consumableRequest}', [ConsumableRequestController::class, 'show'])->name('consumable-requests.show');
     Route::get('/consumable-requests/{consumableRequest}/edit', [ConsumableRequestController::class, 'edit'])->name('consumable-requests.edit');
     Route::put('/consumable-requests/{consumableRequest}', [ConsumableRequestController::class, 'update'])->name('consumable-requests.update');
     Route::get('/consumable-requests/{consumableRequest}/print', [ConsumableRequestController::class, 'print'])->name('consumable-requests.print');
     Route::get('/consumable-requests/{consumableRequest}/pdf', [ConsumableRequestController::class, 'pdf'])->name('consumable-requests.pdf');
-
-    Route::middleware(['role:Super Admin|Admin'])->group(function () {
-        Route::get('/consumable-requests', [ConsumableRequestController::class, 'index'])->name('consumable-requests.index');
-        Route::get('consumable-requests/consolidation', [ConsumableRequestController::class, 'consolidationIndex'])->name('consumable-requests.consolidation');
-        Route::post('consumable-requests/consolidation/process', [ConsumableRequestController::class, 'processConsolidation'])->name('consumable-requests.consolidation.process');
-        Route::patch('consumable-requests/{consumableRequest}/status', [ConsumableRequestController::class, 'updateStatus'])->name('consumable-requests.update-status');
-        Route::delete('/consumable-requests/{consumableRequest}', [ConsumableRequestController::class, 'destroy'])->name('consumable-requests.destroy');
-        Route::post('/consumable-requests/{consumableRequest}/approve', [ConsumableRequestController::class, 'approve'])->name('consumable-requests.approve');
-        Route::post('/consumable-requests/{consumableRequest}/reject', [ConsumableRequestController::class, 'reject'])->name('consumable-requests.reject');
-    });
 
     /* ── API ── */
     Route::get('/api/items/lookup/{barcode}', [ItemLookupController::class, 'byBarcode'])->name('items.lookup');
@@ -250,58 +259,34 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/reports/inventory-stock', [ReportController::class, 'inventoryStock'])
         ->name('reports.inventory-stock')
         ->middleware('role:Super Admin|Admin');
-    Route::post('/reports/consumable-summary/manual', [ReportController::class, 'storeManualConsumableSummary'])
-        ->name('reports.consumable-summary.manual.store');
-    Route::put('/reports/consumable-summary/manual/{manual}', [ReportController::class, 'updateManualConsumableSummary'])
-        ->name('reports.consumable-summary.manual.update');
-    Route::delete('/reports/consumable-summary/manual/{manual}', [ReportController::class, 'destroyManualConsumableSummary'])
-        ->name('reports.consumable-summary.manual.destroy');
+
+    // Data manual mengubah stok, jadi hanya Admin
+    Route::middleware(['role:Super Admin|Admin'])->group(function () {
+        Route::post('/reports/consumable-summary/manual', [ReportController::class, 'storeManualConsumableSummary'])
+            ->name('reports.consumable-summary.manual.store');
+        Route::put('/reports/consumable-summary/manual/{manual}', [ReportController::class, 'updateManualConsumableSummary'])
+            ->name('reports.consumable-summary.manual.update');
+        Route::delete('/reports/consumable-summary/manual/{manual}', [ReportController::class, 'destroyManualConsumableSummary'])
+            ->name('reports.consumable-summary.manual.destroy');
+    });
+
     Route::get('/reports/outgoing-consumable', [ReportController::class, 'outgoingConsumable'])
         ->name('reports.outgoing-consumable');
 
+    /* ── ALAT BANTU (HANYA SUPER ADMIN) ── */
+    Route::middleware(['role:Super Admin'])->group(function () {
+        Route::prefix('debug-inspector')->name('debug.')->group(function () {
+            Route::get('/', [DebugInspectorController::class, 'index'])->name('inspector');
+            Route::post('/run', [DebugInspectorController::class, 'runRequest'])->name('run');
+            Route::post('/clear-log', [DebugInspectorController::class, 'clearLog'])->name('clear-log');
+        });
+
+        Route::get('/clear-cache', function () {
+            \Illuminate\Support\Facades\Artisan::call('route:clear');
+            \Illuminate\Support\Facades\Artisan::call('config:clear');
+            \Illuminate\Support\Facades\Artisan::call('view:clear');
+
+            return 'Cache berhasil dibersihkan!';
+        });
+    });
 });
-
-/* ═══════════════════════════════════════════════════════════════════
-   RUTE SEMENTARA — HANYA UNTUK LOCAL / STAGING / DEBUG
-═══════════════════════════════════════════════════════════════════ */
-if (app()->environment('local', 'staging')) {
-    Route::get('/jalankan-migrasi-baru', function () {
-        try {
-            \Illuminate\Support\Facades\Schema::dropIfExists('purchase_items');
-            \Illuminate\Support\Facades\Schema::dropIfExists('purchases');
-
-            \Illuminate\Support\Facades\DB::table('migrations')
-                ->where('migration', 'like', '%create_purchases%')
-                ->orWhere('migration', 'like', '%fix_purchases%')
-                ->delete();
-
-            \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
-            return '<h3>Berhasil!</h3><pre>' . \Illuminate\Support\Facades\Artisan::output() . '</pre>';
-        } catch (\Exception $e) {
-            return '<h3>Error:</h3> ' . $e->getMessage();
-        }
-    });
-
-    Route::middleware(['auth'])->prefix('debug-inspector')->name('debug.')->group(function () {
-    Route::get('/', [DebugInspectorController::class, 'index'])->name('inspector');
-    Route::post('/run', [DebugInspectorController::class, 'runRequest'])->name('run');
-    Route::post('/clear-log', [DebugInspectorController::class, 'clearLog'])->name('clear-log');
-});
-
-    Route::get('/clear-cache', function () {
-        \Illuminate\Support\Facades\Artisan::call('route:clear');
-        \Illuminate\Support\Facades\Artisan::call('config:clear');
-        \Illuminate\Support\Facades\Artisan::call('view:clear');
-        return 'Cache berhasil dibersihkan!';
-    });
-
-    Route::get('/tes-wa', function () {
-        try {
-            $wa = new \App\Services\WhatsAppService();
-            $sukses = $wa->send('6283894100924', 'Tes PAMASESA ' . now()->format('d-m-Y H:i:s'));
-            return $sukses ? 'Pesan terkirim.' : 'Gagal kirim, cek storage/logs/laravel.log.';
-        } catch (\Throwable $e) {
-            return 'Error: ' . $e->getMessage();
-        }
-    });
-}
