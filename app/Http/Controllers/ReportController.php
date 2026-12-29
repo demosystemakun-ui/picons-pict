@@ -9,6 +9,7 @@ use App\Models\ProcurementRequest;
 use App\Models\Purchase;
 use App\Models\PurchaseItem;
 use App\Models\StockUsage;
+use App\Services\ManualStockSync;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -273,41 +274,17 @@ class ReportController extends Controller
 
     public function storeManualConsumableSummary(Request $request)
     {
-        $validated = $request->validate([
-            'pr_no'             => 'required|string|max:120',
-            'pr_date'           => 'required|date',
-            'division'          => 'required|string|max:80',
-            'pic'               => 'required|string|max:120',
-            'vendor_name'       => 'nullable|string|max:150',
-            'procurement_date'  => 'required|date',
-            'order_date'        => 'required|date',
-            'delivery_date'     => 'nullable|date',
-            'items'             => 'required|array|min:1',
-            'items.*.item_name' => 'required|string|max:255',
-            'items.*.qty'       => 'required|numeric|min:0.01',
-            'items.*.unit'      => 'required|string|max:50',
-        ]);
+        $validated = $request->validate($this->manualRules());
 
         DB::transaction(function () use ($validated) {
-            $summary = ManualConsumableSummary::create([
-                'pr_no'            => $validated['pr_no'],
-                'pr_date'          => $validated['pr_date'],
-                'division'         => $validated['division'],
-                'pic'              => $validated['pic'],
-                'vendor_name'      => $validated['vendor_name'] ?? null,
-                'procurement_date' => $validated['procurement_date'],
-                'order_date'       => $validated['order_date'],
-                'delivery_date'    => $validated['delivery_date'] ?? null,
-                'created_by'       => auth()->id(),
-            ]);
+            $summary = ManualConsumableSummary::create(
+                $this->manualHeader($validated) + ['created_by' => auth()->id()]
+            );
 
-            foreach ($validated['items'] as $item) {
-                $summary->items()->create([
-                    'item_name' => $item['item_name'],
-                    'qty'       => (int) round((float) $item['qty']),
-                    'unit'      => $item['unit'],
-                ]);
-            }
+            $this->saveManualItems($summary, $validated['items']);
+
+            // Harus setelah SEMUA item tersimpan
+            ManualStockSync::sync($summary);
         });
 
         return redirect()->route('reports.consumable-summary')
@@ -316,7 +293,36 @@ class ReportController extends Controller
 
     public function updateManualConsumableSummary(Request $request, ManualConsumableSummary $manual)
     {
-        $validated = $request->validate([
+        $validated = $request->validate($this->manualRules());
+
+        DB::transaction(function () use ($validated, $manual) {
+            $manual->update($this->manualHeader($validated));
+
+            // Replace items dengan daftar terbaru dari form edit
+            $manual->items()->delete();
+            $this->saveManualItems($manual, $validated['items']);
+
+            ManualStockSync::sync($manual);
+        });
+
+        return redirect()->route('reports.consumable-summary')
+            ->with('success', 'Data manual berhasil diperbarui.');
+    }
+
+    public function destroyManualConsumableSummary(ManualConsumableSummary $manual)
+    {
+        DB::transaction(function () use ($manual) {
+            ManualStockSync::remove($manual);
+            $manual->delete();
+        });
+
+        return redirect()->route('reports.consumable-summary')
+            ->with('success', 'Data manual berhasil dihapus.');
+    }
+
+    private function manualRules(): array
+    {
+        return [
             'pr_no'             => 'required|string|max:120',
             'pr_date'           => 'required|date',
             'division'          => 'required|string|max:80',
@@ -329,42 +335,32 @@ class ReportController extends Controller
             'items.*.item_name' => 'required|string|max:255',
             'items.*.qty'       => 'required|numeric|min:0.01',
             'items.*.unit'      => 'required|string|max:50',
-        ]);
-
-        DB::transaction(function () use ($validated, $manual) {
-            $manual->update([
-                'pr_no'            => $validated['pr_no'],
-                'pr_date'          => $validated['pr_date'],
-                'division'         => $validated['division'],
-                'pic'              => $validated['pic'],
-                'vendor_name'      => $validated['vendor_name'] ?? null,
-                'procurement_date' => $validated['procurement_date'],
-                'order_date'       => $validated['order_date'],
-                'delivery_date'    => $validated['delivery_date'] ?? null,
-            ]);
-
-            // Replace items dengan daftar terbaru dari form edit
-            $manual->items()->delete();
-
-            foreach ($validated['items'] as $item) {
-                $manual->items()->create([
-                    'item_name' => $item['item_name'],
-                    'qty'       => (int) round((float) $item['qty']),
-                    'unit'      => $item['unit'],
-                ]);
-            }
-        });
-
-        return redirect()->route('reports.consumable-summary')
-            ->with('success', 'Data manual berhasil diperbarui.');
+        ];
     }
 
-    public function destroyManualConsumableSummary(ManualConsumableSummary $manual)
+    private function manualHeader(array $data): array
     {
-        $manual->delete();
+        return [
+            'pr_no'            => $data['pr_no'],
+            'pr_date'          => $data['pr_date'],
+            'division'         => $data['division'],
+            'pic'              => $data['pic'],
+            'vendor_name'      => $data['vendor_name'] ?? null,
+            'procurement_date' => $data['procurement_date'],
+            'order_date'       => $data['order_date'],
+            'delivery_date'    => $data['delivery_date'] ?? null,
+        ];
+    }
 
-        return redirect()->route('reports.consumable-summary')
-            ->with('success', 'Data manual berhasil dihapus.');
+    private function saveManualItems(ManualConsumableSummary $summary, array $items): void
+    {
+        foreach ($items as $item) {
+            $summary->items()->create([
+                'item_name' => $item['item_name'],
+                'qty'       => (int) round((float) $item['qty']),
+                'unit'      => $item['unit'],
+            ]);
+        }
     }
 
     /**
@@ -404,83 +400,86 @@ class ReportController extends Controller
         ];
     }
 
- public function outgoingConsumable(Request $request)
-{
-    $month      = (int)$request->input('month', now()->month);
-    $year       = (int)$request->input('year', now()->year);
-    $pic        = trim((string)$request->input('pic', ''));
-    $department = trim((string)$request->input('department', ''));
+    public function outgoingConsumable(Request $request)
+    {
+        $month      = (int) $request->input('month', now()->month);
+        $year       = (int) $request->input('year', now()->year);
+        $pic        = trim((string) $request->input('pic', ''));
+        $department = trim((string) $request->input('department', ''));
 
-    $startOfMonth = Carbon::create($year,$month, 1)->startOfDay();
-    $endOfMonth   = (clone$startOfMonth)->endOfMonth()->endOfDay();
+        $startOfMonth = Carbon::create($year, $month, 1)->startOfDay();
+        $endOfMonth   = (clone $startOfMonth)->endOfMonth()->endOfDay();
 
-    $usages = StockUsage::with(['departmentStock.item.unit', 'departmentStock.department', 'user'])
-        ->whereBetween('created_at', [$startOfMonth,$endOfMonth])
-        ->when($department !== '', function (Builder $q) use ($department) {
-            $q->whereHas('departmentStock.department', fn (Builder$d) => $d->where('id',$department));
-        })
-        ->when($pic !== '', function (Builder$q) use ($pic) {$q->where(function (Builder $w) use ($pic) {
-                if (Schema::hasColumn('stock_usages', 'pic_name')) {
-                    $w->where('pic_name', 'like', "\%{$pic}%");
+        $usages = StockUsage::with(['departmentStock.item.unit', 'departmentStock.department', 'user'])
+            ->whereBetween('created_at', [$startOfMonth, $endOfMonth])
+            ->when($department !== '', function (Builder $q) use ($department) {
+                $q->whereHas('departmentStock.department', fn (Builder $d) => $d->where('id', $department));
+            })
+            ->when($pic !== '', function (Builder $q) use ($pic) {
+                $q->where(function (Builder $w) use ($pic) {
+                    if (Schema::hasColumn('stock_usages', 'pic_name')) {
+                        $w->where('pic_name', 'like', "%{$pic}%");
+                    }
+                    $w->orWhereHas('user', fn (Builder $u) => $u->where('name', 'like', "%{$pic}%"));
+                });
+            })
+            ->orderBy('created_at', 'asc')
+            ->get();
+
+        $departments = Department::where('is_active', true)->orderBy('name')->get();
+
+        // Kelompokkan berdasarkan Tanggal (Y-m-d) + Nama PIC (bersihkan spasi ganda & case-insensitive)
+        $grouped = $usages->groupBy(function ($usage) {
+            $dateKey = optional($usage->created_at)->format('Y-m-d') ?? 'unknown';
+            $rawPic  = (string) ($usage->pic_name ?? $usage->user?->name ?? '-');
+            $picName = preg_replace('/\s+/', ' ', trim($rawPic));
+
+            return $dateKey . '|' . strtolower($picName);
+        });
+
+        $groups = $grouped->values()->map(function ($groupUsages, $index) {
+            $first = $groupUsages->first();
+            $last  = $groupUsages->last();
+
+            $items = $groupUsages->map(function ($usage) {
+                $item = $usage->departmentStock?->item;
+                $unit = $item?->unit?->name ?? ($item?->unit?->code ?? 'Pcs');
+
+                $purposeText = $usage->purpose
+                    ?? $usage->notes
+                    ?? $item?->item_name
+                    ?? '-';
+
+                if (! empty($item?->item_name) && ! empty($usage->purpose) && stripos($usage->purpose, $item->item_name) === false) {
+                    $purposeText = "{$item->item_name} ({$usage->purpose})";
                 }
-                $w->orWhereHas('user', fn (Builder$u) => $u->where('name', 'like', "\%{$pic}%"));
-            });
-        })
-        ->orderBy('created_at', 'asc')
-        ->get();
 
-    $departments = Department::where('is_active', true)->orderBy('name')->get();
-
-    // Kelompokkan berdasarkan Tanggal (Y-m-d) + Nama PIC (bersihkan spasi ganda & case-insensitive)
-    $grouped =$usages->groupBy(function ($usage) {$dateKey = optional($usage->created_at)->format('Y-m-d') ?? 'unknown';$rawPic  = (string) ($usage->pic_name ?? $usage->user?->name ?? '-');
-        $picName = preg_replace('/\s+/', ' ', trim($rawPic));
-        return $dateKey . '\vert{}' . strtolower($picName);
-    });
-
-    $groups =$grouped->values()->map(function ($groupUsages,$index) {
-        $first =$groupUsages->first();
-        $last  =$groupUsages->last();
-
-        $items = $groupUsages->map(function ($usage) {
-            $stock =$usage->departmentStock;
-            $item  =$stock?->item;
-            $unit  = $item?->unit?->name ?? ($item?->unit?->code ?? 'Pcs');
-
-            $purposeText =$usage->purpose
-                ?? $usage->notes
-                ?? $item?->item_name
-                ?? '-';
-
-            if (!empty($item?->item_name) && !empty($usage->purpose) && stripos($usage->purpose, $item->item_name) === false) {$purposeText = "{$item->item_name} ({$usage->purpose})";
-            }
+                return (object) [
+                    'purpose' => $purposeText,
+                    'qty'     => rtrim(rtrim(number_format((float) $usage->quantity_used, 2, '.', ''), '0'), '.') . ' ' . $unit,
+                ];
+            })->values();
 
             return (object) [
-                'purpose' => $purposeText,
-                'qty'     => rtrim(rtrim(number_format((float) $usage->quantity_used, 2, '.', ''), '0'), '.') . ' ' .$unit,
+                'no'          => $index + 1,
+                'date'        => optional($first->created_at)->format('d M Y') ?? '-',
+                'pic'         => $first->pic_name ?? $first->user?->name ?? '-',
+                'verified_by' => $last->user?->name ?? 'System',
+                'verified_at' => optional($last->created_at)->format('d/m/y H:i') ?? '-',
+                'items'       => $items,
             ];
-        })->values();
+        });
 
-        return (object) [
-            'no'          => $index + 1, 'date'        => optional($first->created_at)->format('d M Y') ?? '-',
-            'pic'         => $first->pic_name ?? $first->user?->name ?? '-',
-            'verified_by' => $last->user?->name ?? 'System',
-            'verified_at' => optional($last->created_at)->format('d/m/y H:i') ?? '-',
-            'items'       => $items,
-        ];
-    });
-
-    return view('reports.outgoing-consumable', [
-        'groups'      => $groups,
-        'departments' => $departments,
-        'month'       => $month,
-        'year'        => $year,
-        'monthTitle'  => strtoupper($startOfMonth->format('F Y')),
-        'pic'         => $pic,
-        'department'  => $department,
-    ]);
-}
-
-
+        return view('reports.outgoing-consumable', [
+            'groups'      => $groups,
+            'departments' => $departments,
+            'month'       => $month,
+            'year'        => $year,
+            'monthTitle'  => strtoupper($startOfMonth->format('F Y')),
+            'pic'         => $pic,
+            'department'  => $department,
+        ]);
+    }
 
     /**
      * Laporan Inventory Stock Consumable per bulan & divisi (Exim, Domestic, Office).

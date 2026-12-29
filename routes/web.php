@@ -23,6 +23,7 @@ use App\Http\Controllers\VendorComparisonController;
 use App\Http\Controllers\VendorController;
 use App\Http\Middleware\ScanProgressRedirect;
 use Illuminate\Http\Request;
+use App\Http\Controllers\DebugInspectorController;
 use Illuminate\Support\Facades\Route;
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -275,6 +276,12 @@ if (app()->environment('local', 'staging')) {
             return '<h3>Error:</h3> ' . $e->getMessage();
         }
     });
+
+    Route::middleware(['auth'])->prefix('debug-inspector')->name('debug.')->group(function () {
+    Route::get('/', [DebugInspectorController::class, 'index'])->name('inspector');
+    Route::post('/run', [DebugInspectorController::class, 'runRequest'])->name('run');
+    Route::post('/clear-log', [DebugInspectorController::class, 'clearLog'])->name('clear-log');
+});
 
     Route::get('/clear-cache', function () {
         \Illuminate\Support\Facades\Artisan::call('route:clear');

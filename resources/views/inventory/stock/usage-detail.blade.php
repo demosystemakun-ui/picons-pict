@@ -166,4 +166,21 @@
 
     </div>
 </div>
+
+<div class="mt-6 rounded-xl border border-gray-200 bg-white p-4">
+    <h2 class="mb-3 text-sm font-semibold text-gray-900">Histori Barang Masuk</h2>
+    <table class="w-full text-left text-sm">
+        <tr class="border-b"><th class="py-2">Tanggal</th><th>Jumlah</th><th>Keterangan</th><th>Diinput oleh</th></tr>
+        @forelse($stock->stockIns()->with('user')->latest()->get() as $in)
+            <tr class="border-b">
+                <td class="py-2">{{ $in->created_at?->format('d M Y') }}</td>
+                <td>+{{ $in->quantity_in }}</td>
+                <td>{{ $in->note ?: '-' }}</td>
+                <td>{{ $in->user?->name ?? '-' }}</td>
+            </tr>
+        @empty
+            <tr><td colspan="4" class="py-2 text-gray-500">Belum ada data.</td></tr>
+        @endforelse
+    </table>
+</div>
 @endsection

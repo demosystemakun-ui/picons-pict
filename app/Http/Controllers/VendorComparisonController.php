@@ -814,7 +814,7 @@ class VendorComparisonController extends Controller
         return $this->processScan($request, $procurement, 'auto');
     }
 
-    private function processScan(Request $request, ProcurementRequest $procurement, string $mode = 'others')
+       private function processScan(Request $request, ProcurementRequest $procurement, string $mode = 'others')
     {
         $this->authorizeProcurementAccess($procurement, 'You do not have access to this PR.');
 
@@ -877,16 +877,30 @@ class VendorComparisonController extends Controller
 
         $isConsumable = $this->isConsumableProcurement($procurement);
 
-        DB::beginTransaction();
+        // AI dipanggil di LUAR transaksi, supaya transaksi tidak menganggur selama menunggu.
         try {
-            // Tokopedia memakai ekstraksi AI yang sama dengan "others" (nama toko dibaca dari screenshot).
+            // Tokopedia memakai ekstraksi AI yang sama dengan "others".
             $aiMode    = $mode === 'tokopedia' ? 'others' : $mode;
             $extracted = $this->ai->extractVendors($uploadedFiles, $aiMode, null, !$isConsumable);
-            if (empty($extracted)) {
-                DB::rollBack();
-                return back()->with('error', 'AI did not detect vendor data from the screenshots.');
-            }
+        } catch (Throwable $e) {
+            DB::reconnect();
+            Log::error('AI Scan Error: ' . $e->getMessage(), [
+                'procurement_id' => $procurement->id,
+                'mode'           => $mode,
+            ]);
 
+            return back()->with('error', 'Failed to scan screenshot: ' . $e->getMessage());
+        }
+
+        // Koneksi MySQL bisa sudah diputus server selama menunggu AI.
+        DB::reconnect();
+
+        if (empty($extracted)) {
+            return back()->with('error', 'AI did not detect vendor data from the screenshots.');
+        }
+
+        DB::beginTransaction();
+        try {
             $groupedVendors = [];
 
             foreach ($extracted as $index => $item) {

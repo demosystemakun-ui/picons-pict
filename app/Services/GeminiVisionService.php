@@ -201,7 +201,7 @@ class GeminiVisionService
         return rtrim($this->baseUrl, '/') . "/{$model}:generateContent";
     }
 
-    private function buildClientOptions(bool $forceIpv4 = false): array
+        private function buildClientOptions(bool $forceIpv4 = false): array
     {
         $options = [];
 
@@ -211,6 +211,16 @@ class GeminiVisionService
 
         if ($forceIpv4) {
             $options['force_ip_resolve'] = 'v4';
+        }
+
+        // InfinityFree gagal resolve *.workers.dev, jadi IP Cloudflare diberikan langsung.
+        $host = (string) parse_url($this->baseUrl, PHP_URL_HOST);
+        if (str_ends_with($host, '.workers.dev')) {
+            $options['curl'] = [
+                CURLOPT_RESOLVE => [
+                    $host . ':443:104.21.28.40,172.67.144.17',
+                ],
+            ];
         }
 
         return $options;

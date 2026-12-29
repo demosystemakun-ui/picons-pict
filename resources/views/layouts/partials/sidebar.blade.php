@@ -161,6 +161,19 @@
                 ],
             ])
         @endif
+
+                {{-- ─── Debug & JSON (Super Admin only) ─── --}}
+        @if(auth()->check() && auth()->user()->hasRole('Super Admin'))
+            @include('layouts.partials.sidebar-group', [
+                'label'  => 'Debug & JSON',
+                'icon'   => 'code',
+                'active' => request()->routeIs('debug.*'),
+                'links'  => [
+                    ['route' => 'debug.inspector', 'label' => 'JSON & Log Viewer'],
+                ],
+            ])
+        @endif
+
     </nav>
 </aside>
 
