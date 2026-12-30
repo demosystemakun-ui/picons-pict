@@ -40,9 +40,6 @@
         'PIC'          => $initialRequestBy,
         'Ops Manager'  => $findDefaultSigner(['manager operational', 'operational manager', 'ops manager', 'ops. mgr', 'ops mgr']),
         'COO'          => $findDefaultSigner(['coo', 'chief operating officer']),
-        'Accounting'   => $findDefaultSigner(['accounting', 'finance', 'akuntansi']),
-        'CFO'          => $findDefaultSigner(['cfo', 'chief financial officer']),
-        'CEO'          => $findDefaultSigner(['ceo', 'director', 'direktur']),
     ];
 
     $availableSignatureRoles = array_keys($defaultRoleNames);
@@ -540,7 +537,6 @@
                 <input type="hidden" id="custom_signatures_json" name="custom_signatures_json" value="{{ $initialSignatureJson }}">
                 <input type="hidden" id="pic_name" name="pic_name" value="{{ old('pic_name', $prefill['pic_name'] ?? '') }}">
                 <input type="hidden" id="ops_manager_name" name="ops_manager_name" value="{{ old('ops_manager_name', $prefill['ops_manager_name'] ?? '') }}">
-                <input type="hidden" id="fem_manager_name" name="fem_manager_name" value="{{ old('fem_manager_name', $prefill['fem_manager_name'] ?? '') }}">
                 <input type="hidden" id="coo_name" name="coo_name" value="{{ old('coo_name', $prefill['coo_name'] ?? '') }}">
             </div>
         </section>
