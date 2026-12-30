@@ -106,34 +106,22 @@
 @section('content')
 <div class="w-full px-4 sm:px-6 pb-12">
 
-    {{-- PAGE HEADER --}}
-    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div>
-            <div class="flex items-center gap-2 flex-wrap">
-                <h1 class="text-base font-semibold text-gray-900 dark:text-white">
-                    Procurement Request
-                </h1>
-                <span class="text-[11px] font-medium px-2 py-0.5 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400">
-                    {{ isset($prefill) ? 'Merged Draft' : 'New Draft' }}
-                </span>
-                <span class="text-[11px] text-gray-400 dark:text-gray-500">
-                    Fields marked <span class="text-red-500 font-bold">*</span> are required
-                </span>
-            </div>
-            <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                Submit a procurement request for goods or services with complete and structured details.
-            </p>
+    {{-- PAGE HEADER (tanpa tombol submit duplikat) --}}
+    <div class="mb-4">
+        <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base font-semibold text-gray-900 dark:text-white">
+                Procurement Request
+            </h1>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400">
+                {{ isset($prefill) ? 'Merged Draft' : 'New Draft' }}
+            </span>
+            <span class="text-[11px] text-gray-400 dark:text-gray-500">
+                Fields marked <span class="text-red-500 font-bold">*</span> are required
+            </span>
         </div>
-        <div class="flex items-center gap-2">
-            <a href="{{ route('procurement.index') }}"
-               class="px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                Cancel
-            </a>
-            <button type="submit" form="prCreateForm"
-                    class="px-4 py-1.5 text-xs font-semibold text-white bg-primary-600 hover:bg-primary-700 rounded-md shadow-sm transition">
-                Submit Procurement Request
-            </button>
-        </div>
+        <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+            Submit a procurement request for goods or services with complete and structured details.
+        </p>
     </div>
 
     {{-- PREFILL NOTICE --}}
@@ -190,7 +178,6 @@
             </div>
 
             <div class="p-4 space-y-3">
-                {{-- Row 1: Ref No + Date + Prepared By + Division --}}
                 <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
                     <div class="sm:col-span-4">
                         <label for="no" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
@@ -245,7 +232,6 @@
                     </div>
                 </div>
 
-                {{-- Row 2: Request By + Description --}}
                 <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
                     <div class="sm:col-span-4 relative" id="requesterSearchWrapper">
                         <label for="request_by_search" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
@@ -300,7 +286,7 @@
                     </div>
                 </div>
 
-                {{-- Row 3: Order Type + Procurement Method (compact checklist radios) --}}
+                {{-- Order Type + Procurement Method --}}
                 <div class="grid grid-cols-1 md:grid-cols-12 gap-3 pt-1 border-t border-gray-100 dark:border-gray-700/60">
                     <div class="md:col-span-5">
                         <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
@@ -360,17 +346,17 @@
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
                         <label for="background" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
-                            Background
+                            Background <span class="text-red-500">*</span>
                         </label>
-                        <textarea id="background" name="background" rows="2"
+                        <textarea id="background" name="background" rows="2" required
                                   placeholder="Why do you want to purchase this?"
                                   class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('background', $prefill['background'] ?? '') }}</textarea>
                     </div>
                     <div>
                         <label for="purpose" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
-                            Purpose
+                            Purpose <span class="text-red-500">*</span>
                         </label>
-                        <textarea id="purpose" name="purpose" rows="2"
+                        <textarea id="purpose" name="purpose" rows="2" required
                                   placeholder="What is the impact? What happens if not purchased?"
                                   class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('purpose', $prefill['purpose'] ?? '') }}</textarea>
                     </div>
@@ -398,7 +384,7 @@
                     {{-- VENDOR SUGGESTION --}}
                     <div>
                         <label for="vendor_suggestion" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
-                            Vendor Suggestion / Reference Link (Optional)
+                            Vendor Suggestion / Reference Link <span class="text-gray-400 font-normal">(optional)</span>
                         </label>
                         <textarea id="vendor_suggestion" name="vendor_suggestion" rows="2"
                                   placeholder="Example: PT XYZ Indonesia, Monotaro, Shopee link, etc."
@@ -561,7 +547,7 @@
             </div>
         </section>
 
-        {{-- SUBMIT ACTIONS --}}
+        {{-- SUBMIT ACTIONS (satu-satunya tombol) --}}
         <div class="flex items-center justify-end gap-2 pt-1">
             <a href="{{ route('procurement.index') }}"
                class="px-3.5 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition">
