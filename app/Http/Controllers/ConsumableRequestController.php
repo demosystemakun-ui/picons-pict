@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ConsumableRequest;
 use App\Models\Department;
 use App\Models\Signer;
+use App\Services\WhatsAppService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,46 @@ class ConsumableRequestController extends Controller
         );
     }
 
+    private function notifyAdminsNewRequest(ConsumableRequest $consumableRequest, bool $isResubmission = false): void
+    {
+        try {
+            $consumableRequest->loadMissing(['items', 'user.department']);
+
+            $requester   = $consumableRequest->user;
+            $department  = optional($requester?->department)->name ?? '-';
+            $itemsCount  = $consumableRequest->items->count();
+            $date        = \Carbon\Carbon::parse($consumableRequest->date)->format('d M Y');
+            $url         = route('consumable-requests.show', $consumableRequest);
+
+            $title = $isResubmission
+                ? '*Consumable Request Resubmitted (Revision)*'
+                : '*New Consumable Request*';
+
+            $intro = $isResubmission
+                ? 'A revised consumable request has been resubmitted and requires your review.'
+                : 'A new consumable request has been submitted and requires your review.';
+
+            $message = implode("\n", [
+                $title,
+                $intro,
+                '',
+                '• Request No  : #' . $consumableRequest->id,
+                '• Date        : ' . $date,
+                '• Request By  : ' . ($requester->name ?? $consumableRequest->request_by ?? '-'),
+                '• Department  : ' . $department,
+                '• Subject     : ' . ($consumableRequest->subject ?? '-'),
+                '• Total Items : ' . $itemsCount,
+                '',
+                'View Details:',
+                $url,
+            ]);
+
+            app(WhatsAppService::class)->sendToAdmins($message, ['Super Admin', 'Admin']);
+        } catch (\Throwable $e) {
+            Log::warning('Failed to send WhatsApp notification to admins: ' . $e->getMessage());
+        }
+    }
+
     public function index(Request $request)
     {
         $user = auth()->user();
@@ -30,7 +71,7 @@ class ConsumableRequestController extends Controller
         $query = ConsumableRequest::with(['items', 'user']);
 
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin')) {
-            // Super Admin & Admin Utama melihat semua request
+            // Super Admin & Admin see all requests
         } elseif ($user->hasRole('Admin Departemen')) {
             $query->whereHas('user', function ($q) use ($user) {
                 $q->where('department_id', $user->department_id);
@@ -196,32 +237,35 @@ class ConsumableRequestController extends Controller
                 return $createdRequest;
             });
 
+            // Notify Super Admin & Admin via WhatsApp
+            $this->notifyAdminsNewRequest($consumableRequest, false);
+
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
                     'success'  => true,
-                    'message'  => 'Consumable Request berhasil dibuat.',
+                    'message'  => 'Consumable Request created successfully.',
                     'redirect' => route('consumable-requests.show', $consumableRequest),
                 ]);
             }
 
             return redirect()
                 ->route('consumable-requests.show', $consumableRequest)
-                ->with('success', 'Consumable Request berhasil dibuat.');
+                ->with('success', 'Consumable Request created successfully.');
         } catch (\Throwable $e) {
-            Log::error('Gagal menyimpan Consumable Request ke R2/DB: ' . $e->getMessage(), [
+            Log::error('Failed to save Consumable Request to R2/DB: ' . $e->getMessage(), [
                 'exception' => $e,
             ]);
 
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Terjadi kesalahan saat menyimpan data atau mengunggah file ke R2.',
+                    'message' => 'An error occurred while saving data or uploading the file to R2.',
                 ], 500);
             }
 
             return back()
                 ->withInput()
-                ->with('error', 'Terjadi kesalahan saat menyimpan data atau mengunggah file ke R2.');
+                ->with('error', 'An error occurred while saving data or uploading the file to R2.');
         }
     }
 
@@ -230,7 +274,7 @@ class ConsumableRequestController extends Controller
         $user = auth()->user();
 
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin')) {
-            // Izinkan
+            // Allowed
         } elseif ($user->hasRole('Admin Departemen')) {
             if (optional($consumableRequest->user)->department_id !== $user->department_id) {
                 abort(403, 'Unauthorized action.');
@@ -257,7 +301,7 @@ class ConsumableRequestController extends Controller
             }
         } else {
             if ($consumableRequest->user_id !== auth()->id() || $consumableRequest->status !== 'revision') {
-                abort(403, 'Hanya pengajuan dengan status revisi yang dapat diedit.');
+                abort(403, 'Only requests with revision status can be edited.');
             }
         }
 
@@ -280,7 +324,7 @@ class ConsumableRequestController extends Controller
             }
         } else {
             if ($consumableRequest->user_id !== auth()->id() || $consumableRequest->status !== 'revision') {
-                abort(403, 'Hanya pengajuan dengan status revisi yang dapat diperbarui.');
+                abort(403, 'Only requests with revision status can be updated.');
             }
         }
 
@@ -367,19 +411,24 @@ class ConsumableRequestController extends Controller
                 }
             });
 
+            // Notify admins when a regular user resubmits a revised request
+            if (!$isAdmin) {
+                $this->notifyAdminsNewRequest($consumableRequest, true);
+            }
+
             return redirect()
                 ->route('consumable-requests.show', $consumableRequest)
                 ->with('success', $isAdmin
-                    ? 'Consumable Request berhasil diperbarui.'
-                    : 'Consumable Request berhasil diperbarui dan diajukan kembali.');
+                    ? 'Consumable Request updated successfully.'
+                    : 'Consumable Request updated and resubmitted successfully.');
         } catch (\Throwable $e) {
-            Log::error('Gagal memperbarui Consumable Request ke R2/DB: ' . $e->getMessage(), [
+            Log::error('Failed to update Consumable Request to R2/DB: ' . $e->getMessage(), [
                 'exception' => $e,
             ]);
 
             return back()
                 ->withInput()
-                ->with('error', 'Terjadi kesalahan saat memperbarui data atau mengunggah file ke R2.');
+                ->with('error', 'An error occurred while updating data or uploading the file to R2.');
         }
     }
 
@@ -398,7 +447,8 @@ class ConsumableRequestController extends Controller
         $consumableRequest->items()->delete();
         $consumableRequest->delete();
 
-        return redirect()->route('consumable-requests.index')->with('success', 'Data berhasil dihapus.');
+        return redirect()->route('consumable-requests.index')
+            ->with('success', 'Data deleted successfully.');
     }
 
     public function print(ConsumableRequest $consumableRequest)
@@ -406,7 +456,7 @@ class ConsumableRequestController extends Controller
         $user = auth()->user();
 
         if ($user->hasRole('Super Admin|Admin')) {
-            // Izinkan
+            // Allowed
         } elseif ($user->hasRole('Admin Departemen')) {
             if (optional($consumableRequest->user)->department_id !== $user->department_id) {
                 abort(403, 'Unauthorized action.');
@@ -424,7 +474,7 @@ class ConsumableRequestController extends Controller
         $user = auth()->user();
 
         if ($user->hasRole('Super Admin|Admin')) {
-            // Izinkan
+            // Allowed
         } elseif ($user->hasRole('Admin Departemen')) {
             if (optional($consumableRequest->user)->department_id !== $user->department_id) {
                 abort(403, 'Unauthorized action.');
@@ -443,7 +493,7 @@ class ConsumableRequestController extends Controller
 
         Storage::disk('r2')->put($filePath, $pdf->output());
 
-        return back()->with('success', 'File PDF berhasil disimpan ke R2');
+        return back()->with('success', 'PDF file successfully saved to R2.');
     }
 
     public function updateStatus(Request $request, ConsumableRequest $consumableRequest)
@@ -518,7 +568,7 @@ class ConsumableRequestController extends Controller
 
             'purchase_items' => $model->items->map(function ($item) {
                 $requirement = collect([
-                    "1. Why you want to purchase it? :\n" . ($item->purpose_1 ?? '-'),
+                    "1. Why do you want to purchase it? :\n" . ($item->purpose_1 ?? '-'),
                     "2. Which process or activity will the item support? :\n" . ($item->purpose_2 ?? '-'),
                     "3. What operational or financial efficiency will be gained? :\n" . ($item->purpose_3 ?? '-'),
                 ])->implode("\n\n");
@@ -584,10 +634,6 @@ class ConsumableRequestController extends Controller
             ->with('success', 'Successfully consolidated Consumable Requests into Purchase Requisition (PR).');
     }
 
-    /**
-     * Susun teks "Required Spec" (Detail & Reason) untuk PR yang hanya berisi 1 barang.
-     * Format tiap baris "Label : nilai" agar bisa diparsing ulang oleh form PR (spec rows).
-     */
     private function buildSingleItemRequiredSpec(array $item): string
     {
         $lines = [];
@@ -655,7 +701,6 @@ class ConsumableRequestController extends Controller
 
         foreach ($consumableRequests as $cr) {
             foreach ($cr->items as $item) {
-                // Gabungkan alasan (purpose 1-3) menjadi "Reason" per barang
                 $purposes = collect([
                     $item->purpose_1,
                     $item->purpose_2,
@@ -679,13 +724,6 @@ class ConsumableRequestController extends Controller
             }
         }
 
-        /*
-         * ATURAN TEMPLATE REQUIRED SPEC:
-         *  - 1 barang   → template teks: Detail & Reason masuk ke kolom Required Spec.
-         *                 (jika admin mengisi manual, isian admin yang dipakai)
-         *  - >1 barang  → template tabel: Required Spec dikosongkan, Detail & Reason
-         *                 per barang ditampilkan sebagai tabel saat Print/PDF.
-         */
         $requiredSpec = null;
         if (count($itemsPayload) === 1) {
             $manualSpec   = trim((string) ($validated['required_spec'] ?? ''));
@@ -707,6 +745,6 @@ class ConsumableRequestController extends Controller
         session()->flash('prefill_pr_data', $prefillData);
 
         return redirect()->route('procurement.create')
-            ->with('info', 'Data dari Consumable Request berhasil dimuat. Silakan periksa dan lengkapi form PR di bawah ini sebelum menyimpan.');
+            ->with('info', 'Data from Consumable Request has been loaded. Please review and complete the PR form below before saving.');
     }
 }

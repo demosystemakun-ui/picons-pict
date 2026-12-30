@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\User;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -12,18 +13,10 @@ class WhatsAppService
 
     public function __construct()
     {
-        // Pastikan FONNTE_TOKEN diisi di file .env
-        $this->token  = env('FONNTE_TOKEN', '');
+        $this->token  = (string) config('services.fonnte.token', env('FONNTE_TOKEN', ''));
         $this->apiUrl = 'https://api.fonnte.com/send';
     }
 
-    /**
-     * Kirim pesan WhatsApp menggunakan Fonnte.
-     *
-     * @param string $phone Nomor HP (format 08xxx atau 628xxx)
-     * @param string $message Isi pesan
-     * @return bool
-     */
     public function send(string $phone, string $message): bool
     {
         if (empty($this->token)) {
@@ -31,9 +24,13 @@ class WhatsAppService
             return false;
         }
 
-        // Bersihkan nomor (ubah 08 menjadi 628)
-        $phone = preg_replace('/^0/', '62', $phone);
-        $phone = preg_replace('/[^0-9]/', '', $phone); // Hapus spasi/tanda hubung
+        $phone = preg_replace('/^0/', '62', trim($phone));
+        $phone = preg_replace('/[^0-9]/', '', (string) $phone);
+
+        if ($phone === '') {
+            Log::warning('WhatsApp target phone is empty.');
+            return false;
+        }
 
         try {
             $response = Http::withHeaders([
@@ -45,20 +42,57 @@ class WhatsAppService
 
             $json = $response->json();
 
-            // ═══ CEK RESPONS ASLI DARI FONNTE ═══
-            // Fonnte mengembalikan {"status": true/false, ...}
             if ($response->successful() && isset($json['status']) && $json['status'] === true) {
-                Log::info("WA terkirim ke {$phone}: " . $response->body());
+                Log::info("WA sent to {$phone}: " . $response->body());
                 return true;
             }
 
-            // Jika Fonnte menolak (status false atau error)
-            Log::error("WA Send Gagal ke {$phone}. Respons Fonnte: " . $response->body());
+            Log::error("WA Send failed to {$phone}. Fonnte response: " . $response->body());
             return false;
-
         } catch (\Throwable $e) {
             Log::error('WA Error: ' . $e->getMessage());
             return false;
         }
+    }
+
+    /**
+     * Send a message to all users with the given roles (default: Super Admin and Admin).
+     *
+     * @return array{sent: int, failed: int, total: int}
+     */
+    public function sendToAdmins(string $message, array $roles = ['Super Admin', 'Admin']): array
+    {
+        // Using Spatie Laravel Permission
+        $users = User::role($roles)->get();
+
+        // If your project uses a direct `role` column on `users`, replace with:
+        // $users = User::whereIn('role', $roles)->get();
+
+        $phones = $users
+            ->map(function ($u) {
+                $raw = $u->whatsapp_number ?? $u->phone ?? $u->no_wa ?? '';
+                $clean = preg_replace('/^0/', '62', trim((string) $raw));
+                return preg_replace('/[^0-9]/', '', (string) $clean);
+            })
+            ->filter()
+            ->unique()
+            ->values();
+
+        $sent   = 0;
+        $failed = 0;
+
+        foreach ($phones as $phone) {
+            if ($this->send($phone, $message)) {
+                $sent++;
+            } else {
+                $failed++;
+            }
+        }
+
+        return [
+            'sent'   => $sent,
+            'failed' => $failed,
+            'total'  => $phones->count(),
+        ];
     }
 }
