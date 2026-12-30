@@ -142,7 +142,7 @@
 
                                     @if(!$isRoot && $dept->parent)
                                         <span class="text-xs text-gray-400">
-                                            Sub dari {{ $dept->parent->code }} — {{ $dept->parent->name }}
+                                            Sub from {{ $dept->parent->code }} — {{ $dept->parent->name }}
                                         </span>
                                     @endif
                                 </div>
@@ -258,7 +258,7 @@
                                 @endforeach
                             </select>
                             <p class="mt-1 text-xs text-gray-500">
-                                Kosongkan untuk departemen induk (Operations). Sub-divisi pilih <b>OPS</b>.
+                                Leave empty for the parent department (Operations). Select <b>OPS</b> for sub-divisions.
                             </p>
                         </div>
 
