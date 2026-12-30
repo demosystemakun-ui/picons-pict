@@ -13,9 +13,13 @@ use App\Models\Unit;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
@@ -381,6 +385,8 @@ class InventoryStockController extends Controller
             'item_name'   => 'required|string|max:255',
             'category_id' => 'required|exists:categories,id',
             'unit_id'     => 'required|exists:units,id',
+            'image'       => 'nullable|image|mimes:jpg,jpeg,png,webp,gif|max:2048',
+            'image_url'   => 'nullable|string|max:500',
         ], [
             'item_code.unique'     => 'This item code is already in use.',
             'item_code.required'   => 'Item code is required.',
@@ -389,13 +395,88 @@ class InventoryStockController extends Controller
             'unit_id.required'     => 'Please select a unit.',
         ]);
 
-        $item = Item::create($validated + ['minimum_stock' => 0, 'current_stock' => 0]);
+        $item = new Item();
+        $item->forceFill([
+            'item_code'     => trim($validated['item_code']),
+            'item_name'     => trim($validated['item_name']),
+            'category_id'   => (int) $validated['category_id'],
+            'unit_id'       => (int) $validated['unit_id'],
+            'minimum_stock' => 0,
+            'current_stock' => 0,
+            'image'         => $this->storeItemImageToR2($request->file('image'), $request->input('image_url')),
+            'status'        => 'active',
+        ])->save();
 
         return response()->json([
             'success' => true,
             'message' => 'New item added.',
-            'item'    => $item,
+            'id'      => $item->id,
+            'item'    => $item->load('unit'),
         ]);
+    }
+
+    /** Simpan gambar barang ke bucket R2. Mengembalikan path, URL asli, atau gambar lama. */
+    protected function storeItemImageToR2(?UploadedFile $file, ?string $imageUrl, ?string $oldPath = null): ?string
+    {
+        $prefix = 'attachments/consumable-items';
+
+        $save = function (string $ext, string $contents) use ($prefix): string {
+            $path = $prefix . '/' . now()->format('YmdHis') . '-' . Str::random(8) . '.' . $ext;
+
+            if (! Storage::disk('r2')->put($path, $contents)) {
+                throw ValidationException::withMessages(['image' => 'Image upload failed. Please try again.']);
+            }
+
+            return $path;
+        };
+
+        // 1. Upload file / paste / drag & drop
+        if ($file && $file->isValid()) {
+            $ext = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'png');
+
+            return $save($ext === 'jpeg' ? 'jpg' : $ext, file_get_contents($file->getRealPath()));
+        }
+
+        // 2. URL gambar
+        $url = trim((string) $imageUrl);
+        if ($url === '') {
+            return $oldPath;
+        }
+
+        if (str_contains($url, $prefix . '/')) {
+            $after = Str::after($url, $prefix . '/');
+
+            return $prefix . '/' . ltrim(parse_url($after, PHP_URL_PATH) ?? $after, '/');
+        }
+
+        if (! preg_match('/^https?:\/\//i', $url)) {
+            return $oldPath;
+        }
+
+        // Server hanya boleh mengunduh dari alamat publik, bukan localhost / jaringan internal
+        $ip = gethostbyname((string) parse_url($url, PHP_URL_HOST));
+
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            try {
+                $response = Http::timeout(10)->withoutRedirecting()->get($url);
+                $type     = strtolower((string) $response->header('Content-Type'));
+                $ext      = match (true) {
+                    str_starts_with($type, 'image/jpeg') => 'jpg',
+                    str_starts_with($type, 'image/png')  => 'png',
+                    str_starts_with($type, 'image/webp') => 'webp',
+                    str_starts_with($type, 'image/gif')  => 'gif',
+                    default                              => null,
+                };
+
+                if ($response->ok() && $ext) {
+                    return $save($ext, $response->body());
+                }
+            } catch (\Illuminate\Http\Client\ConnectionException $e) {
+                Log::warning('Item image download failed', ['url' => $url, 'error' => $e->getMessage()]);
+            }
+        }
+
+        return $url;
     }
 
     /** Barang masuk dari tombol "+ In" di tabel stok. */
@@ -443,6 +524,8 @@ class InventoryStockController extends Controller
             'unit_id'       => 'required|exists:units,id',
             'department_id' => 'required|exists:departments,id',
             'stock'         => 'required|integer|min:0',
+            'image'         => 'nullable|image|mimes:jpg,jpeg,png,webp,gif|max:2048',
+            'image_url'     => 'nullable|string|max:500',
         ], [
             'item_code.unique' => 'This item code is already in use.',
         ]);
@@ -457,12 +540,19 @@ class InventoryStockController extends Controller
             return back()->with('error', 'Stock can only be allocated to Office, Exim / International, or Domestic.');
         }
 
-        DB::transaction(function () use ($source, $target, $moved, $data) {
+        $image = $this->storeItemImageToR2(
+            $request->file('image'),
+            $request->input('image_url'),
+            $source->item->image
+        );
+
+        DB::transaction(function () use ($source, $target, $moved, $data, $image) {
             $source->item->forceFill([
                 'item_name'   => $data['item_name'],
                 'item_code'   => $data['item_code'],
                 'category_id' => $data['category_id'],
                 'unit_id'     => $data['unit_id'],
+                'image'       => $image,
             ])->save();
 
             $qty      = (int) $data['stock'];
@@ -518,32 +608,26 @@ class InventoryStockController extends Controller
         return back()->with('success', "Stock '{$itemName}' deleted.");
     }
 
- public function getItemsByDepartment(Request $request)
-{
-    $departmentId = (int) $request->get('department_id');
-    $usableIds    = $this->usableDepartmentIds();
+    public function getItemsByDepartment(Request $request)
+    {
+        $departmentId = (int) $request->get('department_id');
+        $usableIds    = $this->usableDepartmentIds();
 
-    if (! $departmentId || ($usableIds !== null && ! in_array($departmentId, $usableIds, true))) {
-        return response()->json([]);
-    }
+        if (! $departmentId || ($usableIds !== null && ! in_array($departmentId, $usableIds, true))) {
+            return response()->json([]);
+        }
 
-    if ($request->boolean('all_active')) {
         $items = Item::query()
             ->where('status', 'active')
+            ->when(! $request->boolean('all_active'), fn ($q) => $q->whereHas(
+                'departmentStocks',
+                fn ($d) => $d->where('department_id', $departmentId)
+            ))
             ->orderBy('item_name')
-            ->get(['id', 'item_code', 'item_name']);
-    } else {
-        $items = Item::whereHas('departmentStocks', fn ($q) => $q->where('department_id', $departmentId))
-            ->where('status', 'active')
-            ->orderBy('item_name')
-            ->get(['id', 'item_code', 'item_name']);
+            ->get(['id', 'item_code', 'item_name', 'image']);
+
+        return response()->json($items);
     }
-
-    return response()->json($items);
-}
-
-
-
 
     /* ═══════════════════════════════════════════════════════════════
        USAGE DETAIL
@@ -1352,3 +1436,5 @@ class InventoryStockController extends Controller
         );
     }
 }
+
+// adbahdbhd

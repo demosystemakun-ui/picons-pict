@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class Item extends Model
 {
@@ -17,6 +19,7 @@ class Item extends Model
         'minimum_stock',
         'current_stock',
         'description',
+        'image',
         'status',
     ];
 
@@ -28,10 +31,29 @@ class Item extends Model
         ];
     }
 
+    public function getImageUrlAttribute(): ?string
+    {
+        $raw = trim((string) ($this->image ?? ''));
+        if ($raw === '') {
+            return null;
+        }
+
+        if (Str::startsWith($raw, ['http://', 'https://', '/'])) {
+            return $raw;
+        }
+
+        $base = rtrim((string) (config('filesystems.disks.r2.url') ?: env('R2_PUBLIC_URL', '')), '/');
+        if ($base !== '') {
+            return $base . '/' . ltrim($raw, '/');
+        }
+
+        return Storage::disk('r2')->url($raw);
+    }
+
     public function departmentStocks()
-{
-    return $this->hasMany(DepartmentStock::class);
-}
+    {
+        return $this->hasMany(DepartmentStock::class);
+    }
 
     public function category()
     {
