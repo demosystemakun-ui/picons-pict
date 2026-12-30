@@ -108,6 +108,7 @@
                         <th class="{{ $th }} text-center">In</th>
                         <th class="{{ $th }} text-center">Used</th>
                         <th class="{{ $th }} text-center">Remaining</th>
+                        <th class="{{ $th }} text-center">Min. Stock</th>
                         <th class="{{ $th }} text-right">Last Updated</th>
                         <th class="{{ $th }} text-right">Actions</th>
                     </tr>
@@ -119,6 +120,7 @@
                             $in       = (int) ($stock->in_stock ?? 0);
                             $current  = (int) $stock->stock;
                             $initial  = max(0, $current + $used - $in);
+                            $minStock = (int) ($stock->item->minimum_stock ?? 0);
                             $isOffice = strtolower($stock->department->name ?? '') === 'office';
                             $canUse   = $current > 0 && ($isAdmin || $isOffice || (int) $stock->department_id === (int) $user->department_id);
                             $itemImg  = $stock->item?->image_url ?? '';
@@ -149,6 +151,9 @@
                             <td class="px-4 py-3 text-center font-medium {{ $in > 0 ? 'text-emerald-600' : 'text-gray-400' }}">{{ $in > 0 ? '+' . $in : 0 }}</td>
                             <td class="px-4 py-3 text-center font-medium text-amber-600">{{ $used }}</td>
                             <td class="px-4 py-3 text-center"><span class="rounded-md border px-2 py-0.5 text-xs font-semibold {{ $badge }}">{{ $current }}</span></td>
+                            <td class="px-4 py-3 text-center font-medium {{ $minStock > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-gray-400' }}">
+                                {{ $minStock }}
+                            </td>
                             <td class="px-4 py-3 text-right text-xs text-gray-500">{{ $stock->updated_at?->format('d/m/Y H:i') }}</td>
                             <td class="px-4 py-3">
                                 <div class="flex items-center justify-end gap-1">
@@ -170,7 +175,7 @@
                                                 data-stock="{{ $current }}"
                                                 data-used="{{ $used }}"
                                                 data-in="{{ $in }}"
-                                                data-min-stock="{{ $stock->item->minimum_stock ?? 0 }}">
+                                                data-min-stock="{{ $minStock }}">
                                             <i data-lucide="pencil" class="w-3.5 h-3.5 text-amber-500"></i> Edit
                                         </button>
                                         <form action="{{ route('inventory.stock.destroy', $stock->id) }}" method="POST" class="inline"
@@ -189,7 +194,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="8" class="px-4 py-12 text-center text-gray-500">No stock data yet.</td></tr>
+                        <tr><td colspan="9" class="px-4 py-12 text-center text-gray-500">No stock data yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -435,9 +440,6 @@
         el('editImgClearBtn')?.classList.add('hidden');
     }
 
-    // Will Be Order — sinkron dengan logika ReportController::inventoryStock()
-    //   minimum_stock > 0  → trigger saat remaining <= min + buffer (20%, min 2)
-    //   minimum_stock = 0  → trigger hanya saat benar-benar habis (remaining <= 0)
     function refreshReorderIndicator() {
         const minVal = Number(el('editMinStock')?.value || 0);
         const remVal = Number(el('editStock')?.value || 0);
@@ -536,7 +538,6 @@
         refreshReorderIndicator();
     });
 
-    // Pindah halaman tanpa reload
     el('stock-table')?.addEventListener('click', async e => {
         const link = e.target.closest('a[href]');
         if (!link || !new URL(link.href).searchParams.has('page')) return;
