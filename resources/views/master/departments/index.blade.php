@@ -298,7 +298,7 @@
                                 <input type="hidden" name="is_admin_only" value="0">
                                 <input type="checkbox" name="is_admin_only" id="f-is_admin_only" value="1"
                                        class="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500">
-                                <span>Admin Only (khusus Office/PIC)</span>
+                                <span>Admin Only (Office/PIC)</span>
                             </label>
                         </div>
                     </div>
