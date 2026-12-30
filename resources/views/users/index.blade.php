@@ -18,7 +18,7 @@
             <input type="text" name="search" value="{{ request('search') }}" placeholder="Cari nama / email..."
                    class="px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 dark:bg-gray-800 w-56">
             <select name="role" class="text-sm rounded-lg border border-gray-200 dark:border-gray-700 dark:bg-gray-800 px-3 py-2">
-                <option value="">Semua Role</option>
+                <option value="">All Role</option>
                 @foreach ($roles as $r)
                     <option value="{{ $r->name }}" @selected(request('role') == $r->name)>{{ $r->name }}</option>
                 @endforeach
