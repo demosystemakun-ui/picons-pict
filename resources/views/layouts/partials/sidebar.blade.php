@@ -1,41 +1,28 @@
 {{-- ═══════════════════════════════════════════════════════════════
-     SIDEBAR — PICONS (Collapsible on Mobile & Desktop)
+     SIDEBAR — PICONS (Collapsible on Mobile & Desktop, clean slide)
 ══════════════════════════════════════════════════════════════ --}}
 
 <style>
-    @media (min-width: 1024px) {
-        /* Saat sidebar tertutup di desktop: sisakan rail 64px, bukan 0 */
-        body.sidebar-collapsed [class*="lg:pl-64"],
-        body.sidebar-collapsed [class*="lg:ml-64"] {
-            padding-left: 4rem !important;
-            margin-left: 4rem !important;
-        }
-    }
-
     [class*="lg:pl-64"],
     [class*="lg:ml-64"] {
         transition: padding-left 200ms ease, margin-left 200ms ease;
     }
+
+    @media (min-width: 1024px) {
+        body.sidebar-collapsed [class*="lg:pl-64"],
+        body.sidebar-collapsed [class*="lg:ml-64"] {
+            padding-left: 0 !important;
+            margin-left: 0 !important;
+        }
+    }
 </style>
 
-{{-- Backdrop mobile saat sidebar terbuka --}}
+{{-- Backdrop saat sidebar terbuka (mobile) --}}
 <div x-show="sidebarOpen"
      x-cloak
      @click="sidebarOpen = false"
      class="fixed inset-0 z-20 bg-black/50 lg:hidden"
      aria-hidden="true"></div>
-
-{{-- Tombol mengambang khusus mobile (desktop pakai rail di dalam sidebar) --}}
-<button type="button"
-        x-show="!sidebarOpen"
-        x-cloak
-        @click="sidebarOpen = true"
-        class="lg:hidden fixed top-4 left-4 z-40 inline-flex items-center justify-center h-10 w-10 rounded-lg bg-blue-900 text-white shadow-lg hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-400 transition"
-        aria-label="Buka sidebar">
-    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2" aria-hidden="true">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
-    </svg>
-</button>
 
 <aside
     x-cloak
@@ -58,24 +45,19 @@
             document.body.classList.remove('sidebar-collapsed');
         }
     "
-    class="fixed inset-y-0 left-0 z-30 h-screen bg-blue-900 text-white
-           transform transition-all duration-200 ease-in-out
+    class="fixed inset-y-0 left-0 z-30 w-64 h-screen bg-blue-900 text-white
+           transform transition-transform duration-200 ease-in-out
            flex flex-col"
-    :class="sidebarOpen
-        ? 'w-64 translate-x-0 visible'
-        : 'w-64 lg:w-16 -translate-x-full lg:translate-x-0 invisible lg:visible'"
+    :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full'"
     aria-label="Sidebar navigation">
 
-    {{-- ═══ BRAND / LOGO + TOGGLE BUTTON ═══ --}}
-    <div class="relative flex items-center justify-center h-20 bg-white border-b border-gray-200 shrink-0 px-2">
-        {{-- Logo & tombol tutup saat terbuka --}}
-        <img x-show="sidebarOpen"
-             src="{{ asset('logo/pict.png') }}"
+    {{-- ═══ BRAND / LOGO + CLOSE BUTTON ═══ --}}
+    <div class="relative flex items-center justify-center h-20 px-5 bg-white border-b border-gray-200 shrink-0">
+        <img src="{{ asset('logo/pict.png') }}"
              alt="PICONS Logo"
              class="w-36 h-16 object-contain rounded-lg shrink-0">
 
         <button type="button"
-                x-show="sidebarOpen"
                 @click="sidebarOpen = false"
                 class="absolute right-3 p-1.5 rounded-lg text-gray-500 hover:text-gray-800 hover:bg-gray-100 transition"
                 title="Tutup sidebar"
@@ -84,23 +66,10 @@
                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
             </svg>
         </button>
-
-        {{-- Tombol buka saat collapsed (mini rail desktop) --}}
-        <button type="button"
-                x-show="!sidebarOpen"
-                @click="sidebarOpen = true"
-                class="hidden lg:inline-flex items-center justify-center h-10 w-10 rounded-lg bg-blue-900 text-white shadow-sm hover:bg-blue-800 transition"
-                title="Buka sidebar"
-                aria-label="Open sidebar">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
-            </svg>
-        </button>
     </div>
 
     {{-- ═══ NAVIGATION ═══ --}}
-    <nav x-show="sidebarOpen"
-         class="flex-1 px-3 py-4 space-y-1 overflow-y-auto text-sm"
+    <nav class="flex-1 px-3 py-4 space-y-1 overflow-y-auto text-sm"
          aria-label="Main navigation"
          id="sidebarNav">
 

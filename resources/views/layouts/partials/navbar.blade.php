@@ -7,12 +7,12 @@
         {{-- ═══ LEFT: BURGER + TITLE + BREADCRUMB ═══ --}}
         <div class="flex items-center gap-3 min-w-0">
 
-            {{-- Burger toggle — HANYA mobile --}}
+            {{-- Burger toggle — tampil saat sidebar tertutup (mobile & desktop) --}}
             <button type="button"
                     x-show="!sidebarOpen"
                     x-cloak
                     @click="sidebarOpen = true"
-                    class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg
+                    class="inline-flex items-center justify-center w-9 h-9 rounded-lg
                            text-gray-600 hover:text-gray-900 hover:bg-gray-100
                            transition shrink-0"
                     aria-label="Open sidebar">
