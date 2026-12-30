@@ -1,13 +1,65 @@
 {{-- ═══════════════════════════════════════════════════════════════
-     SIDEBAR — PICONS (Collapsible on Mobile, Fixed on Desktop)
+     SIDEBAR — PICONS (Collapsible on Mobile & Desktop)
 ══════════════════════════════════════════════════════════════ --}}
+
+<style>
+    /* Geser konten utama saat sidebar ditutup di desktop */
+    body.sidebar-collapsed [class*="lg:pl-64"],
+    body.sidebar-collapsed [class*="lg:ml-64"] {
+        padding-left: 0 !important;
+        margin-left: 0 !important;
+    }
+    [class*="lg:pl-64"],
+    [class*="lg:ml-64"] {
+        transition: padding-left 200ms ease, margin-left 200ms ease;
+    }
+</style>
+
+{{-- Backdrop mobile saat sidebar terbuka --}}
+<div x-show="sidebarOpen"
+     x-cloak
+     @click="sidebarOpen = false"
+     class="fixed inset-0 z-20 bg-black/50 lg:hidden"
+     aria-hidden="true"></div>
+
+{{-- Tombol mengambang untuk membuka sidebar saat tertutup --}}
+<button type="button"
+        x-show="!sidebarOpen"
+        x-cloak
+        @click="sidebarOpen = true"
+        class="fixed top-4 left-4 z-40 inline-flex items-center justify-center h-10 w-10 rounded-lg bg-blue-900 text-white shadow-lg hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-400 transition"
+        aria-label="Buka sidebar">
+    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
+    </svg>
+</button>
+
 <aside
-    x-show="sidebarOpen || window.innerWidth >= 1024"
+    x-show="sidebarOpen"
     x-cloak
-    class="fixed inset-y-0 left-0 z-30 w-64 h-screen bg-blue-900 text-white-300
+    x-init="
+        if (window.innerWidth >= 1024) {
+            const saved = localStorage.getItem('picons_sidebar_open');
+            sidebarOpen = saved === null ? true : saved === '1';
+        }
+        $watch('sidebarOpen', value => {
+            if (window.innerWidth >= 1024) {
+                localStorage.setItem('picons_sidebar_open', value ? '1' : '0');
+            }
+        });
+        window.setSidebarOpen = value => { sidebarOpen = !!value; };
+    "
+    x-effect="
+        if (window.innerWidth >= 1024) {
+            document.body.classList.toggle('sidebar-collapsed', !sidebarOpen);
+        } else {
+            document.body.classList.remove('sidebar-collapsed');
+        }
+    "
+    class="fixed inset-y-0 left-0 z-30 w-64 h-screen bg-blue-900 text-white
            transform transition-transform duration-200 ease-in-out
            flex flex-col"
-    :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
+    :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full'"
     aria-label="Sidebar navigation">
 
     {{-- ═══ BRAND / LOGO + CLOSE BUTTON ═══ --}}
@@ -18,7 +70,8 @@
 
         <button type="button"
                 @click="sidebarOpen = false"
-                class="lg:hidden absolute right-5 p-1.5 rounded-lg text-gray-500 hover:text-gray-800 hover:bg-gray-100 transition"
+                class="absolute right-3 p-1.5 rounded-lg text-gray-500 hover:text-gray-800 hover:bg-gray-100 transition"
+                title="Tutup sidebar"
                 aria-label="Close sidebar">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
@@ -33,7 +86,7 @@
 
         {{-- ─── Search Box ─── --}}
         <div class="relative mb-3">
-            <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white-500"
+            <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/60"
                  fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round"
                       d="M21 21l-4.35-4.35m1.35-5.65a7 7 0 11-14 0 7 7 0 0114 0z"/>
@@ -43,20 +96,20 @@
                    oninput="filterSidebarMenu(this.value)"
                    placeholder="Search..."
                    autocomplete="off"
-                   class="w-full bg-white-800 text-white-200 placeholder-white-500 text-sm
-                          rounded-lg pl-9 pr-8 py-2 border border-white-800
+                   class="w-full bg-white/10 text-white placeholder-white/50 text-sm
+                          rounded-lg pl-9 pr-8 py-2 border border-white/10
                           focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent">
             <button type="button"
                     id="sidebarSearchClear"
                     onclick="document.getElementById('sidebarSearch').value=''; filterSidebarMenu('');"
-                    class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-white-500 hover:text-white">
+                    class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-white/60 hover:text-white">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
                 </svg>
             </button>
         </div>
 
-        <p id="sidebarNoResult" class="hidden text-xs text-white-500 px-2 py-4 text-center">
+        <p id="sidebarNoResult" class="hidden text-xs text-white/60 px-2 py-4 text-center">
             Menu not found. Try a different keyword.
         </p>
 
@@ -143,9 +196,9 @@
             'icon'   => 'bar-chart-3',
             'active' => request()->routeIs('reports.*'),
             'links'  => [
-                ['route' => 'reports.index',              'label' => 'Purchase & Vendor Report'],
-                ['route' => 'reports.consumable-summary', 'label' => 'Consumable Summary'],
-                ['route' => 'reports.inventory-stock',    'label' => 'Inventory Stock Report'],
+                ['route' => 'reports.index',               'label' => 'Purchase & Vendor Report'],
+                ['route' => 'reports.consumable-summary',  'label' => 'Consumable Summary'],
+                ['route' => 'reports.inventory-stock',     'label' => 'Inventory Stock Report'],
                 ['route' => 'reports.outgoing-consumable', 'label' => 'Outgoing Consumable Report'],
             ],
         ])
@@ -162,7 +215,7 @@
             ])
         @endif
 
-                {{-- ─── Debug & JSON (Super Admin only) ─── --}}
+        {{-- ─── Debug & JSON (Super Admin only) ─── --}}
         @if(auth()->check() && auth()->user()->hasRole('Super Admin'))
             @include('layouts.partials.sidebar-group', [
                 'label'  => 'Debug & JSON',
@@ -177,7 +230,7 @@
     </nav>
 </aside>
 
-{{-- ═══ SIDEBAR SEARCH SCRIPT ═══ --}}
+{{-- ═══ SIDEBAR SEARCH & AUTO-CLOSE SCRIPT ═══ --}}
 <script>
     function filterSidebarMenu(query) {
         query = query.trim().toLowerCase();
@@ -225,4 +278,30 @@
 
         noResultEl.classList.toggle('hidden', anyVisible || query === '');
     }
+
+    // Tutup sidebar otomatis saat klik link di mobile
+    document.addEventListener('DOMContentLoaded', function () {
+        const nav = document.getElementById('sidebarNav');
+        if (!nav) return;
+
+        nav.addEventListener('click', function (e) {
+            if (window.innerWidth < 1024 && e.target.closest('a[href]')) {
+                if (typeof window.setSidebarOpen === 'function') {
+                    window.setSidebarOpen(false);
+                }
+            }
+        });
+
+        // Sinkronkan saat resize melewati breakpoint
+        window.addEventListener('resize', function () {
+            if (window.innerWidth >= 1024) {
+                const saved = localStorage.getItem('picons_sidebar_open');
+                if (saved !== null && typeof window.setSidebarOpen === 'function') {
+                    window.setSidebarOpen(saved === '1');
+                }
+            } else {
+                document.body.classList.remove('sidebar-collapsed');
+            }
+        });
+    });
 </script>

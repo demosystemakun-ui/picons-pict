@@ -19,6 +19,23 @@ use Illuminate\Support\Facades\Schema;
 
 class DashboardController extends Controller
 {
+    /**
+     * Aturan low stock / will be order — mengikuti items.minimum_stock.
+     * TIDAK ADA fallback wajib 5.
+     *
+     * - minimum_stock > 0  -> stock <= minimum_stock + buffer (20%, minimal 2)
+     * - minimum_stock <= 0 -> hanya dianggap low jika stock <= 0 (habis)
+     */
+    private function isLowStock(int $stock, int $minimumStock): bool
+    {
+        if ($minimumStock > 0) {
+            $buffer = max(2, (int) ceil($minimumStock * 0.2));
+            return $stock <= ($minimumStock + $buffer);
+        }
+
+        return $stock <= 0;
+    }
+
     private function resolveDivisionGroups(): array
     {
         $departments = Department::where('is_active', true)->get();
@@ -71,31 +88,26 @@ class DashboardController extends Controller
             ];
         }
 
-        // Logika low stock mengikuti items.minimum_stock (tanpa fallback wajib 5):
-        //   minimum_stock > 0  -> low jika stock <= minimum_stock + buffer (20%, min 2)
-        //   minimum_stock <= 0 -> low hanya jika stock <= 0 (habis)
-        $agg = DepartmentStock::query()
+        $rows = DepartmentStock::query()
             ->join('items', 'items.id', '=', 'department_stocks.item_id')
             ->whereIn('department_stocks.department_id', $ids)
-            ->selectRaw('
-                COUNT(DISTINCT department_stocks.item_id) as total_items,
-                COALESCE(SUM(department_stocks.stock), 0) as total_stock,
-                SUM(CASE
-                    WHEN COALESCE(items.minimum_stock, 0) > 0
-                         AND department_stocks.stock <= items.minimum_stock + GREATEST(2, CEIL(items.minimum_stock * 0.2))
-                    THEN 1
-                    WHEN COALESCE(items.minimum_stock, 0) <= 0
-                         AND department_stocks.stock <= 0
-                    THEN 1
-                    ELSE 0
-                END) as low_stock_count
-            ')
-            ->first();
+            ->get([
+                'department_stocks.item_id',
+                'department_stocks.stock',
+                'items.minimum_stock',
+            ]);
+
+        $lowStockCount = $rows->filter(function ($row) {
+            return $this->isLowStock(
+                (int) $row->stock,
+                (int) ($row->minimum_stock ?? 0)
+            );
+        })->count();
 
         return (object) [
-            'total_items'     => (int) ($agg->total_items ?? 0),
-            'total_stock'     => (int) ($agg->total_stock ?? 0),
-            'low_stock_count' => (int) ($agg->low_stock_count ?? 0),
+            'total_items'     => $rows->pluck('item_id')->unique()->count(),
+            'total_stock'     => (int) $rows->sum('stock'),
+            'low_stock_count' => $lowStockCount,
         ];
     }
 
@@ -247,25 +259,21 @@ class DashboardController extends Controller
             ];
         }
 
-        // Logika low stock / will be order mengikuti items.minimum_stock:
-        //   minimum_stock > 0  -> stock <= minimum_stock + buffer (20%, min 2)
-        //   minimum_stock <= 0 -> hanya stock <= 0 (habis)
+        // Low stock / will be order mengikuti items.minimum_stock (tanpa fallback 5)
         $lowStockDeptStocks = (clone $deptStockQuery)
             ->with(['item.category', 'item.unit', 'department'])
-            ->where(function ($q) {
-                $q->whereHas('item', function ($itemQ) {
-                    $itemQ->where('items.minimum_stock', '>', 0)
-                          ->whereRaw('department_stocks.stock <= items.minimum_stock + GREATEST(2, CEIL(items.minimum_stock * 0.2))');
-                })->orWhere(function ($q2) {
-                    $q2->whereHas('item', function ($itemQ) {
-                        $itemQ->where(function ($minQ) {
-                            $minQ->whereNull('items.minimum_stock')
-                                 ->orWhere('items.minimum_stock', '<=', 0);
-                        });
-                    })->where('department_stocks.stock', '<=', 0);
-                });
+            ->get()
+            ->filter(function ($ds) {
+                if (! $ds->item) {
+                    return false;
+                }
+
+                return $this->isLowStock(
+                    (int) $ds->stock,
+                    (int) ($ds->item->minimum_stock ?? 0)
+                );
             })
-            ->get();
+            ->values();
 
         $lowStockItems = $lowStockDeptStocks->map(function ($deptStock) use ($divisionGroups) {
             $item = $deptStock->item;
