@@ -414,7 +414,7 @@ class InventoryStockController extends Controller
             'message' => 'New item added.',
             'id'      => $item->id,
             'item'    => $item->load('unit'),
-        ]);
+        ], 201);
     }
 
     /** Simpan gambar barang ke bucket R2. Mengembalikan path, URL asli, atau gambar lama. */
@@ -553,7 +553,6 @@ class InventoryStockController extends Controller
         $minStock = (int) ($data['minimum_stock'] ?? 0);
 
         DB::transaction(function () use ($source, $item, $target, $moved, $data, $image, $minStock) {
-            // Pastikan minimum_stock tersimpan di Item (tidak kembali ke 0)
             $item->update([
                 'item_name'     => $data['item_name'],
                 'item_code'     => $data['item_code'],
@@ -572,7 +571,6 @@ class InventoryStockController extends Controller
                 : null;
 
             if ($existing) {
-                // Riwayat dipindah dulu sebelum baris lama dihapus
                 $existing->stock += $qty;
                 $existing->save();
                 StockUsage::where('department_stock_id', $source->id)->update(['department_stock_id' => $existing->id]);
@@ -625,13 +623,14 @@ class InventoryStockController extends Controller
         }
 
         $items = Item::query()
+            ->with(['unit:id,name,code'])
             ->where('status', 'active')
             ->when(! $request->boolean('all_active'), fn ($q) => $q->whereHas(
                 'departmentStocks',
                 fn ($d) => $d->where('department_id', $departmentId)
             ))
             ->orderBy('item_name')
-            ->get(['id', 'item_code', 'item_name', 'minimum_stock', 'image']);
+            ->get(['id', 'item_code', 'item_name', 'unit_id', 'minimum_stock', 'image']);
 
         return response()->json($items);
     }

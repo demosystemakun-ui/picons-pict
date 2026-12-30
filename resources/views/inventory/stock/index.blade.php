@@ -169,7 +169,8 @@
                                                 data-dept-name="{{ $stock->department->name ?? '-' }}"
                                                 data-stock="{{ $current }}"
                                                 data-used="{{ $used }}"
-                                                data-in="{{ $in }}">
+                                                data-in="{{ $in }}"
+                                                data-min-stock="{{ $stock->item->minimum_stock ?? 0 }}">
                                             <i data-lucide="pencil" class="w-3.5 h-3.5 text-amber-500"></i> Edit
                                         </button>
                                         <form action="{{ route('inventory.stock.destroy', $stock->id) }}" method="POST" class="inline"
@@ -225,121 +226,121 @@
         </div>
     </div>
 
-   {{-- MODAL EDIT (UPLOAD FILE, PASTE CTRL+V, DRAG & DROP, URL + MINIMUM STOCK) --}}
-<div id="editModal" class="{{ $overlay }}" role="dialog" aria-modal="true">
-    <div class="fixed inset-0 bg-gray-900/60" onclick="toggleModal('editModal', false)"></div>
-    <div class="relative z-10 flex items-center justify-center min-h-full p-4">
-        <div class="{{ $card }} max-w-lg">
-            <h3 class="text-base font-semibold mb-4">Edit Item & Stock</h3>
-            <form id="editForm" method="POST" enctype="multipart/form-data" class="space-y-4">
-                @csrf
-                @method('PATCH')
+    {{-- MODAL EDIT --}}
+    <div id="editModal" class="{{ $overlay }}" role="dialog" aria-modal="true">
+        <div class="fixed inset-0 bg-gray-900/60" onclick="toggleModal('editModal', false)"></div>
+        <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+            <div class="{{ $card }} max-w-lg">
+                <h3 class="text-base font-semibold mb-4">Edit Item & Stock</h3>
+                <form id="editForm" method="POST" enctype="multipart/form-data" class="space-y-4">
+                    @csrf
+                    @method('PATCH')
 
-                <div>
-                    <label class="{{ $label }}">Item Name</label>
-                    <input type="text" name="item_name" id="editName" required maxlength="255" class="w-full {{ $field }}">
-                </div>
-
-                <div>
-                    <label class="{{ $label }}">Item Code</label>
-                    <input type="text" name="item_code" id="editCode" required maxlength="50" class="w-full {{ $field }}">
-                </div>
-
-                <div class="grid grid-cols-2 gap-3">
                     <div>
-                        <label class="{{ $label }}">Category</label>
-                        <select name="category_id" id="editCategory" required class="w-full {{ $field }}">
-                            <option value="">-- Select --</option>
-                            @foreach($categories as $category)
-                                <option value="{{ $category->id }}">{{ $category->name }}</option>
-                            @endforeach
-                        </select>
+                        <label class="{{ $label }}">Item Name</label>
+                        <input type="text" name="item_name" id="editName" required maxlength="255" class="w-full {{ $field }}">
                     </div>
+
                     <div>
-                        <label class="{{ $label }}">Unit</label>
-                        <select name="unit_id" id="editUnit" required class="w-full {{ $field }}">
-                            <option value="">-- Select --</option>
-                            @foreach($units as $unit)
-                                <option value="{{ $unit->id }}">{{ $unit->name }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                </div>
-
-                {{-- MULTI-SOURCE IMAGE INPUT (UPLOAD / PASTE / DROP / URL) --}}
-                <div class="space-y-2">
-                    <div class="flex items-center justify-between">
-                        <label class="{{ $label }} mb-0">Item Photo (Upload / Paste Ctrl+V / Drag & Drop / URL)</label>
-                        <button type="button" id="editImgClearBtn" onclick="clearEditImage()" class="hidden text-[11px] font-medium text-red-600 hover:underline">
-                            Clear Photo
-                        </button>
+                        <label class="{{ $label }}">Item Code</label>
+                        <input type="text" name="item_code" id="editCode" required maxlength="50" class="w-full {{ $field }}">
                     </div>
 
-                    <div id="editDropZone"
-                         class="rounded-lg border border-dashed border-gray-300 dark:border-gray-600 bg-gray-50/70 dark:bg-gray-900/40 p-3 transition">
-                        <div class="flex items-center gap-3">
-                            <img id="editImagePreview" src="" alt="Item preview"
-                                 class="hidden h-16 w-16 rounded-lg object-cover border border-gray-200 dark:border-gray-700 shrink-0 bg-white">
-                            <div id="editImagePlaceholder"
-                                 class="h-16 w-16 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-[10px] text-gray-400 shrink-0 bg-white dark:bg-gray-900">
-                                No Photo
-                            </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="{{ $label }}">Category</label>
+                            <select name="category_id" id="editCategory" required class="w-full {{ $field }}">
+                                <option value="">-- Select --</option>
+                                @foreach($categories as $category)
+                                    <option value="{{ $category->id }}">{{ $category->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label class="{{ $label }}">Unit</label>
+                            <select name="unit_id" id="editUnit" required class="w-full {{ $field }}">
+                                <option value="">-- Select --</option>
+                                @foreach($units as $unit)
+                                    <option value="{{ $unit->id }}">{{ $unit->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    </div>
 
-                            <div class="flex-1 min-w-0 space-y-2">
-                                <input type="file" name="image" id="editImageInput" accept="image/png,image/jpeg,image/webp,image/gif"
-                                       class="block w-full text-xs text-gray-500 dark:text-gray-400 file:mr-2.5 file:rounded-md file:border file:border-gray-300 dark:file:border-gray-600 file:bg-white dark:file:bg-gray-800 file:px-2.5 file:py-1 text-xs font-medium file:text-gray-700 dark:file:text-gray-200 hover:file:bg-gray-100">
+                    {{-- MULTI-SOURCE IMAGE INPUT --}}
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <label class="{{ $label }} mb-0">Item Photo (Upload / Paste Ctrl+V / Drag & Drop / URL)</label>
+                            <button type="button" id="editImgClearBtn" onclick="clearEditImage()" class="hidden text-[11px] font-medium text-red-600 hover:underline">
+                                Clear Photo
+                            </button>
+                        </div>
 
-                                <input type="text" name="image_url" id="editImageUrl" placeholder="Atau paste / masukkan URL gambar (https://...)"
-                                       class="w-full {{ $field }} text-xs">
+                        <div id="editDropZone"
+                             class="rounded-lg border border-dashed border-gray-300 dark:border-gray-600 bg-gray-50/70 dark:bg-gray-900/40 p-3 transition">
+                            <div class="flex items-center gap-3">
+                                <img id="editImagePreview" src="" alt="Item preview"
+                                     class="hidden h-16 w-16 rounded-lg object-cover border border-gray-200 dark:border-gray-700 shrink-0 bg-white">
+                                <div id="editImagePlaceholder"
+                                     class="h-16 w-16 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-[10px] text-gray-400 shrink-0 bg-white dark:bg-gray-900">
+                                    No Photo
+                                </div>
 
-                                <div class="flex items-center justify-between text-[11px] text-gray-400">
-                                    <span>Klik di sini lalu tekan <kbd class="rounded border border-gray-300 dark:border-gray-600 px-1 py-0.5 font-mono text-[10px]">Ctrl+V</kbd> atau seret file</span>
-                                    <span id="editImgSourceBadge" class="font-mono text-[10px] text-slate-500"></span>
+                                <div class="flex-1 min-w-0 space-y-2">
+                                    <input type="file" name="image" id="editImageInput" accept="image/png,image/jpeg,image/webp,image/gif"
+                                           class="block w-full text-xs text-gray-500 dark:text-gray-400 file:mr-2.5 file:rounded-md file:border file:border-gray-300 dark:file:border-gray-600 file:bg-white dark:file:bg-gray-800 file:px-2.5 file:py-1 text-xs font-medium file:text-gray-700 dark:file:text-gray-200 hover:file:bg-gray-100">
+
+                                    <input type="text" name="image_url" id="editImageUrl" placeholder="Atau paste / masukkan URL gambar (https://...)"
+                                           class="w-full {{ $field }} text-xs">
+
+                                    <div class="flex items-center justify-between text-[11px] text-gray-400">
+                                        <span>Klik di sini lalu tekan <kbd class="rounded border border-gray-300 dark:border-gray-600 px-1 py-0.5 font-mono text-[10px]">Ctrl+V</kbd> atau seret file</span>
+                                        <span id="editImgSourceBadge" class="font-mono text-[10px] text-slate-500"></span>
+                                    </div>
                                 </div>
                             </div>
                         </div>
                     </div>
-                </div>
 
-                <p class="text-xs text-amber-600">Name, minimum stock, photo, code, category, and unit apply to all departments.</p>
+                    <p class="text-xs text-amber-600">Name, minimum stock, photo, code, category, and unit apply to all departments.</p>
 
-                <div>
-                    <label class="{{ $label }}">Inventory Allocation</label>
-                    <select name="department_id" id="editDept" required class="w-full {{ $field }}">
-                        @foreach($allocationDepartments ?? $departments as $dept)
-                            <option value="{{ $dept->id }}">{{ $dept->name }}</option>
-                        @endforeach
-                    </select>
-                </div>
-
-                {{-- MINIMUM STOCK & WILL BE ORDER INDICATOR --}}
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                        <label for="editMinStock" class="{{ $label }}">Minimum Stock (Will Be Order)</label>
-                        <input type="number" name="minimum_stock" id="editMinStock" min="0" value="0" class="w-full {{ $field }}">
-                        <p class="mt-1 text-[11px] text-gray-400">Isi 0 jika tanpa batas minimum khusus.</p>
+                        <label class="{{ $label }}">Inventory Allocation</label>
+                        <select name="department_id" id="editDept" required class="w-full {{ $field }}">
+                            @foreach($allocationDepartments ?? $departments as $dept)
+                                <option value="{{ $dept->id }}">{{ $dept->name }}</option>
+                            @endforeach
+                        </select>
                     </div>
-                    <div class="flex items-end">
-                        <div id="editReorderAlert" class="hidden w-full rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
-                            Status: <strong>Will Be Order</strong> (Remaining &le; Minimum Stock)
+
+                    {{-- MINIMUM STOCK & WILL BE ORDER INDICATOR --}}
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label for="editMinStock" class="{{ $label }}">Minimum Stock (Will Be Order)</label>
+                            <input type="number" name="minimum_stock" id="editMinStock" min="0" value="0" class="w-full {{ $field }}">
+                            <p class="mt-1 text-[11px] text-gray-400">Isi 0 jika tanpa batas minimum khusus.</p>
+                        </div>
+                        <div class="flex items-end">
+                            <div id="editReorderAlert" class="hidden w-full rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                                Status: <strong>Will Be Order</strong>
+                            </div>
                         </div>
                     </div>
-                </div>
 
-                <div class="grid grid-cols-3 gap-3">
-                    <div><label class="{{ $label }}">Initial Stock</label><input type="number" id="editInitial" min="0" required class="w-full {{ $field }}"></div>
-                    <div><label class="{{ $label }}">Used</label><input type="number" id="editUsed" readonly class="w-full opacity-60 {{ $field }}"></div>
-                    <div><label class="{{ $label }}">Remaining</label><input type="number" name="stock" id="editStock" min="0" required class="w-full {{ $field }}"></div>
-                </div>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div><label class="{{ $label }}">Initial Stock</label><input type="number" id="editInitial" min="0" required class="w-full {{ $field }}"></div>
+                        <div><label class="{{ $label }}">Used</label><input type="number" id="editUsed" readonly class="w-full opacity-60 {{ $field }}"></div>
+                        <div><label class="{{ $label }}">Remaining</label><input type="number" name="stock" id="editStock" min="0" required class="w-full {{ $field }}"></div>
+                    </div>
 
-                <div class="flex justify-end gap-2">
-                    <button type="button" onclick="toggleModal('editModal', false)" class="{{ $btn }}">Cancel</button>
-                    <button type="submit" class="{{ $primary }}">Save Changes</button>
-                </div>
-            </form>
+                    <div class="flex justify-end gap-2">
+                        <button type="button" onclick="toggleModal('editModal', false)" class="{{ $btn }}">Cancel</button>
+                        <button type="submit" class="{{ $primary }}">Save Changes</button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
-</div>
 
 @endif
 
@@ -392,7 +393,7 @@
         el('inQty').focus();
     }
 
-    let editIn = 0; // barang masuk pada baris yang sedang diedit
+    let editIn = 0;
     let currentImage = '';
 
     function renderEditImage(src) {
@@ -427,10 +428,43 @@
         useImageUrl('');
     }
 
+    function clearEditImage() {
+        if (el('editImageInput')) el('editImageInput').value = '';
+        if (el('editImageUrl')) el('editImageUrl').value = '';
+        renderEditImage('');
+        el('editImgClearBtn')?.classList.add('hidden');
+    }
+
+    // Will Be Order — sinkron dengan logika ReportController::inventoryStock()
+    //   minimum_stock > 0  → trigger saat remaining <= min + buffer (20%, min 2)
+    //   minimum_stock = 0  → trigger hanya saat benar-benar habis (remaining <= 0)
     function refreshReorderIndicator() {
         const minVal = Number(el('editMinStock')?.value || 0);
         const remVal = Number(el('editStock')?.value || 0);
-        el('editReorderAlert')?.classList.toggle('hidden', !(minVal > 0 && remVal <= minVal));
+
+        let willOrder = false;
+        let reason = '';
+
+        if (minVal > 0) {
+            const buffer = Math.max(2, Math.ceil(minVal * 0.2));
+            willOrder = remVal <= (minVal + buffer);
+            if (willOrder) {
+                reason = `Remaining ${remVal} ≤ Minimum ${minVal} + buffer ${buffer}`;
+            }
+        } else {
+            willOrder = remVal <= 0;
+            if (willOrder) {
+                reason = `Remaining ${remVal} (stok habis, tanpa batas minimum khusus)`;
+            }
+        }
+
+        const alert = el('editReorderAlert');
+        if (!alert) return;
+
+        alert.classList.toggle('hidden', !willOrder);
+        if (willOrder) {
+            alert.innerHTML = `Status: <strong>Will Be Order</strong> — ${reason}`;
+        }
     }
 
     el('editImageInput')?.addEventListener('change', e => useImageFile(e.target.files?.[0]));
@@ -451,7 +485,6 @@
             return;
         }
 
-        // Teks URL hanya ditangkap kalau tidak sedang mengetik di kolom lain
         const text = e.clipboardData?.getData('text')?.trim() || '';
         if (/^https?:\/\/\S+$/i.test(text) && !e.target.matches('input, textarea')) {
             e.preventDefault();
@@ -473,7 +506,6 @@
         el('editUnit').value = d.unit || '';
         if (el('editMinStock')) el('editMinStock').value = Number(d.minStock || 0);
 
-        // Departemen saat ini tetap tersedia walau bukan Office/Exim/Domestic
         const dept = el('editDept');
         dept.querySelectorAll('[data-temp]').forEach(o => o.remove());
         if (![...dept.options].some(o => o.value === d.dept)) {
@@ -504,7 +536,7 @@
         refreshReorderIndicator();
     });
 
-    // Pindah halaman tanpa reload: hanya isi tabel yang diganti, posisi scroll tetap
+    // Pindah halaman tanpa reload
     el('stock-table')?.addEventListener('click', async e => {
         const link = e.target.closest('a[href]');
         if (!link || !new URL(link.href).searchParams.has('page')) return;
@@ -516,7 +548,6 @@
         table.setAttribute('aria-busy', 'true');
         table.style.opacity = '0.5';
 
-        // Samakan protokol dengan halaman ini supaya tidak diblokir sebagai mixed content
         const url = new URL(link.href);
         url.protocol = location.protocol;
 
@@ -530,7 +561,7 @@
             history.pushState({ stockPage: true }, '', url);
             window.lucide?.createIcons();
         } catch (error) {
-            location.href = url; // cadangan: pindah halaman seperti biasa
+            location.href = url;
         } finally {
             table.removeAttribute('aria-busy');
             table.style.opacity = '';

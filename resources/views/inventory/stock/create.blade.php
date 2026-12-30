@@ -244,6 +244,23 @@
                         </select>
                     </div>
 
+                    <div>
+                        <label for="new_minimum_stock" class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
+                            Minimum Stock (Will Be Order)
+                        </label>
+                        <input type="number"
+                               id="new_minimum_stock"
+                               name="minimum_stock"
+                               min="0"
+                               step="1"
+                               value="0"
+                               placeholder="0"
+                               class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20">
+                        <p class="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
+                            Isi 0 jika tanpa batas minimum khusus. Report akan menandai "Will be order" saat sisa stok ≤ minimum + buffer 20%.
+                        </p>
+                    </div>
+
                     <div id="newItemDropZone" class="rounded-lg border border-dashed border-gray-300 dark:border-gray-600 bg-gray-50/70 dark:bg-gray-900/40 p-3 space-y-2">
                         <div class="flex items-center justify-between">
                             <label for="new_item_image" class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
@@ -316,6 +333,12 @@ document.addEventListener('DOMContentLoaded', function () {
     let activeIndex = -1;
     let isFilteringQuery = false;
 
+    function unitText(item) {
+        if (!item || !item.unit) return '';
+        if (typeof item.unit === 'object') return item.unit.name || item.unit.code || '';
+        return String(item.unit);
+    }
+
     function updateUnitLabel() {
         const selectedOption = itemSelect.options[itemSelect.selectedIndex];
         const unit = selectedOption ? selectedOption.getAttribute('data-unit') : null;
@@ -333,7 +356,9 @@ document.addEventListener('DOMContentLoaded', function () {
             const option = document.createElement('option');
             option.value = item.id;
             option.textContent = `${item.item_code} — ${item.item_name}`;
-            if (item.unit) option.setAttribute('data-unit', item.unit);
+            const u = unitText(item);
+            if (u) option.setAttribute('data-unit', u);
+            option.setAttribute('data-minimum-stock', item.minimum_stock ?? 0);
             itemSelect.appendChild(option);
         }
         itemSelect.value = String(item.id);
@@ -408,12 +433,26 @@ document.addEventListener('DOMContentLoaded', function () {
             labelSpan.textContent = `${item.item_code} — ${item.item_name}`;
             btn.appendChild(labelSpan);
 
-            if (item.unit) {
-                const unitBadge = document.createElement('span');
-                unitBadge.className = 'shrink-0 text-[11px] text-gray-400 dark:text-gray-500';
-                unitBadge.textContent = item.unit;
-                btn.appendChild(unitBadge);
+            const rightWrap = document.createElement('span');
+            rightWrap.className = 'flex items-center gap-1.5 shrink-0';
+
+            const minStock = Number(item.minimum_stock || 0);
+            if (minStock > 0) {
+                const minBadge = document.createElement('span');
+                minBadge.className = 'text-[10px] font-semibold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 px-1.5 py-0.5 rounded';
+                minBadge.textContent = `min ${minStock}`;
+                rightWrap.appendChild(minBadge);
             }
+
+            const u = unitText(item);
+            if (u) {
+                const unitBadge = document.createElement('span');
+                unitBadge.className = 'text-[11px] text-gray-400 dark:text-gray-500';
+                unitBadge.textContent = u;
+                rightWrap.appendChild(unitBadge);
+            }
+
+            btn.appendChild(rightWrap);
 
             btn.addEventListener('click', () => selectItem(item, true));
             itemDropdownList.appendChild(btn);
@@ -478,7 +517,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 const option = document.createElement('option');
                 option.value = item.id;
                 option.textContent = `${item.item_code} — ${item.item_name}`;
-                if (item.unit) option.setAttribute('data-unit', item.unit);
+                const u = unitText(item);
+                if (u) option.setAttribute('data-unit', u);
+                option.setAttribute('data-minimum-stock', item.minimum_stock ?? 0);
                 itemSelect.appendChild(option);
             });
 
@@ -665,6 +706,7 @@ document.addEventListener('DOMContentLoaded', function () {
     function closeModal() {
         modal.classList.add('hidden');
         newItemForm.reset();
+        document.getElementById('new_minimum_stock').value = '0';
         setNewItemPreview('', '');
     }
 
@@ -685,6 +727,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const unitVal = document.getElementById('new_unit_id').value;
         const imageUrlVal = newItemImageUrl ? newItemImageUrl.value.trim() : '';
         const selectedUnitText = document.getElementById('new_unit_id').selectedOptions[0]?.textContent?.trim() || 'Unit';
+        const minimumStockVal = document.getElementById('new_minimum_stock')?.value ?? '0';
 
         const formData = new FormData();
         formData.append('department_id', departmentSelect.value);
@@ -692,6 +735,7 @@ document.addEventListener('DOMContentLoaded', function () {
         formData.append('item_name', nameVal);
         formData.append('category_id', categoryVal);
         formData.append('unit_id', unitVal);
+        formData.append('minimum_stock', minimumStockVal || '0');
         if (imageUrlVal) formData.append('image_url', imageUrlVal);
         if (newItemImageInput?.files && newItemImageInput.files[0]) {
             formData.append('image', newItemImageInput.files[0]);
@@ -717,7 +761,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 id: data.id,
                 item_code: codeVal,
                 item_name: nameVal,
-                unit: selectedUnitText
+                unit: selectedUnitText,
+                minimum_stock: parseInt(minimumStockVal || '0', 10)
             };
 
             await loadItems(departmentSelect.value, createdItem.id, createdItem);
