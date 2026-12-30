@@ -48,6 +48,16 @@ Route::middleware(['throttle:60,1'])->group(function () {
     Route::post('/inventory/scan-item/{stock_id}', [InventoryStockController::class, 'processScanDepartment'])->name('inventory.scan.item');
 });
 
+/* ── GAMBAR BARANG (dipakai juga oleh halaman QR tanpa login) ── */
+Route::get('/item-image/{item}', function (\App\Models\Item $item) {
+    $path = $item->imagePath();
+    $disk = \Illuminate\Support\Facades\Storage::disk('r2');
+
+    abort_unless($path && $disk->exists($path), 404);
+
+    return $disk->response($path, null, ['Cache-Control' => 'public, max-age=86400']);
+})->name('items.image');
+
 /* ═══════════════════════════════════════════════════════════════════
    AUTHENTICATED ROUTES
 ═══════════════════════════════════════════════════════════════════ */

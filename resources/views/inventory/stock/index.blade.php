@@ -16,7 +16,6 @@
     $th          = 'px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider';
     $overlay     = 'fixed inset-0 z-50 hidden overflow-y-auto';
     $card        = 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white rounded-xl w-full p-6 shadow-xl border border-gray-200 dark:border-gray-700';
-    $r2Base      = rtrim((string) (config('filesystems.disks.r2.url') ?: env('R2_PUBLIC_URL', '')), '/');
 @endphp
 
 <div class="max-w-7xl mx-auto space-y-6 pb-12">
@@ -122,13 +121,9 @@
                             $initial  = max(0, $current + $used - $in);
                             $isOffice = strtolower($stock->department->name ?? '') === 'office';
                             $canUse   = $current > 0 && ($isAdmin || $isOffice || (int) $stock->department_id === (int) $user->department_id);
+                            $itemImg  = $stock->item?->image_url ?? '';
                             $badge    = $current <= 2 ? 'bg-red-50 text-red-700 border-red-200'
                                       : ($current <= 5 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200');
-                            $rawImg   = trim((string) ($stock->item->image ?? $stock->item->image_path ?? $stock->item->image_url ?? ''));
-                            $itemImg  = $rawImg === '' ? ''
-                                      : (\Illuminate\Support\Str::startsWith($rawImg, ['http://', 'https://', '/'])
-                                          ? $rawImg
-                                          : ($r2Base !== '' ? $r2Base . '/' . ltrim($rawImg, '/') : \Illuminate\Support\Facades\Storage::disk('r2')->url($rawImg)));
                         @endphp
                         <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50">
                             <td class="px-4 py-3">
@@ -140,12 +135,9 @@
                             <td class="px-4 py-3">
                                 <div class="flex items-center gap-3">
                                     @if($itemImg)
-                                        <img src="{{ $itemImg }}" alt="{{ $stock->item->item_name ?? '' }}"
-                                             class="h-9 w-9 rounded-md object-cover border border-gray-200 dark:border-gray-700 shrink-0">
+                                        <img src="{{ $itemImg }}" alt="{{ $stock->item->item_name ?? '' }}" loading="lazy" class="h-9 w-9 shrink-0 rounded-md border border-gray-200 dark:border-gray-700 object-cover">
                                     @else
-                                        <div class="h-9 w-9 rounded-md border border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-[10px] text-gray-400 shrink-0">
-                                            IMG
-                                        </div>
+                                        <div class="h-9 w-9 shrink-0 rounded-md border border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-[10px] text-gray-400">IMG</div>
                                     @endif
                                     <div class="min-w-0">
                                         <div class="font-medium max-w-[220px] truncate">{{ $stock->item->item_name ?? '-' }}</div>
@@ -264,37 +256,17 @@
                             </select>
                         </div>
                     </div>
-
-                    <div class="space-y-2">
-                        <div class="flex items-center justify-between">
-                            <label class="{{ $label }} mb-0">Item Photo (Upload / Paste Ctrl+V / Drag & Drop / URL)</label>
-                            <button type="button" id="editImgClearBtn" onclick="clearEditImage()" class="hidden text-[11px] font-medium text-red-600 hover:underline">
-                                Clear Photo
-                            </button>
+                    <div id="editDropZone" class="rounded-lg border border-dashed border-gray-300 dark:border-gray-600 p-3">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="{{ $label }}">Item Photo (upload, paste Ctrl+V, drag & drop, or URL)</span>
+                            <button type="button" id="editImgUndo" onclick="undoEditImage()" class="hidden text-[11px] font-medium text-red-600 hover:underline">Undo new photo</button>
                         </div>
-
-                        <div id="editDropZone"
-                             class="rounded-lg border border-dashed border-gray-300 dark:border-gray-600 bg-gray-50/70 dark:bg-gray-900/40 p-3 transition">
-                            <div class="flex items-center gap-3">
-                                <img id="editImagePreview" src="" alt="Item preview"
-                                     class="hidden h-16 w-16 rounded-lg object-cover border border-gray-200 dark:border-gray-700 shrink-0 bg-white">
-                                <div id="editImagePlaceholder"
-                                     class="h-16 w-16 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-[10px] text-gray-400 shrink-0 bg-white dark:bg-gray-900">
-                                    No Photo
-                                </div>
-
-                                <div class="flex-1 min-w-0 space-y-2">
-                                    <input type="file" name="image" id="editImageInput" accept="image/png,image/jpeg,image/webp,image/gif"
-                                           class="block w-full text-xs text-gray-500 dark:text-gray-400 file:mr-2.5 file:rounded-md file:border file:border-gray-300 dark:file:border-gray-600 file:bg-white dark:file:bg-gray-800 file:px-2.5 file:py-1 text-xs font-medium file:text-gray-700 dark:file:text-gray-200 hover:file:bg-gray-100">
-
-                                    <input type="text" name="image_url" id="editImageUrl" placeholder="Atau paste / masukkan URL gambar (https://...)"
-                                           class="w-full {{ $field }} text-xs">
-
-                                    <div class="flex items-center justify-between text-[11px] text-gray-400">
-                                        <span>Klik di sini lalu tekan <kbd class="rounded border border-gray-300 dark:border-gray-600 px-1 py-0.5 font-mono text-[10px]">Ctrl+V</kbd> atau seret file</span>
-                                        <span id="editImgSourceBadge" class="font-mono text-[10px] text-slate-500"></span>
-                                    </div>
-                                </div>
+                        <div class="flex items-center gap-3">
+                            <img id="editImagePreview" src="" alt="Item preview" class="hidden h-16 w-16 shrink-0 rounded-lg border border-gray-200 dark:border-gray-700 object-cover">
+                            <div id="editImagePlaceholder" class="h-16 w-16 shrink-0 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-[10px] text-gray-400">No photo</div>
+                            <div class="flex-1 min-w-0 space-y-2">
+                                <input type="file" name="image" id="editImageInput" accept="image/png,image/jpeg,image/webp,image/gif" class="block w-full text-xs text-gray-500">
+                                <input type="text" name="image_url" id="editImageUrl" placeholder="Image URL (https://...)" class="w-full {{ $field }}">
                             </div>
                         </div>
                     </div>
@@ -372,71 +344,80 @@
         el('inQty').focus();
     }
 
-    let editIn = 0;
+    let editIn = 0; // barang masuk pada baris yang sedang diedit
 
-    function renderEditImage(src, badgeText = '') {
+    let currentImage = '';
+
+    function renderEditImage(src) {
         const img = el('editImagePreview');
-        const placeholder = el('editImagePlaceholder');
-        const clearBtn = el('editImgClearBtn');
-        const badge = el('editImgSourceBadge');
-
-        if (badge) badge.textContent = badgeText;
-
-        if (src) {
-            if (img) {
-                img.src = src;
-                img.classList.remove('hidden');
-            }
-            placeholder?.classList.add('hidden');
-            clearBtn?.classList.remove('hidden');
-        } else {
-            if (img) {
-                img.removeAttribute('src');
-                img.classList.add('hidden');
-            }
-            placeholder?.classList.remove('hidden');
-            clearBtn?.classList.add('hidden');
-        }
+        src ? img.src = src : img.removeAttribute('src');
+        img.classList.toggle('hidden', !src);
+        el('editImagePlaceholder').classList.toggle('hidden', !!src);
+        el('editImgUndo').classList.toggle('hidden', src === currentImage);
     }
 
-    function applyFileToEditInput(file, sourceLabel = 'FILE') {
-        if (!file || !file.type.startsWith('image/')) return false;
-        const fileInput = el('editImageInput');
-        if (fileInput && typeof DataTransfer !== 'undefined') {
-            const dt = new DataTransfer();
-            dt.items.add(file);
-            fileInput.files = dt.files;
-        }
-        if (el('editImageUrl')) el('editImageUrl').value = '';
+    function useImageFile(file) {
+        if (!file || !file.type.startsWith('image/')) return;
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        el('editImageInput').files = transfer.files;
+        el('editImageUrl').value = '';
 
         const reader = new FileReader();
-        reader.onload = ev => renderEditImage(ev.target?.result || '', sourceLabel);
+        reader.onload = e => renderEditImage(e.target.result);
         reader.readAsDataURL(file);
-        return true;
     }
 
-    function clearEditImage() {
-        if (el('editImageInput')) el('editImageInput').value = '';
-        if (el('editImageUrl')) el('editImageUrl').value = '';
-        renderEditImage('', '');
+    function useImageUrl(url) {
+        el('editImageInput').value = '';
+        renderEditImage(url || currentImage);
     }
+
+    function undoEditImage() {
+        el('editImageUrl').value = '';
+        useImageUrl('');
+    }
+
+    el('editImageInput')?.addEventListener('change', e => useImageFile(e.target.files[0]));
+    el('editImageUrl')?.addEventListener('input', e => useImageUrl(e.target.value.trim()));
+    el('editDropZone')?.addEventListener('dragover', e => e.preventDefault());
+    el('editDropZone')?.addEventListener('drop', e => {
+        e.preventDefault();
+        useImageFile(e.dataTransfer.files[0]);
+    });
+
+    document.addEventListener('paste', e => {
+        if (!el('editModal') || el('editModal').classList.contains('hidden')) return;
+
+        const item = [...e.clipboardData.items].find(i => i.type.startsWith('image/'));
+        if (item) {
+            e.preventDefault();
+            useImageFile(item.getAsFile());
+            return;
+        }
+
+        // Teks URL hanya ditangkap kalau tidak sedang mengetik di kolom lain
+        const text = e.clipboardData.getData('text').trim();
+        if (/^https?:\/\/\S+$/i.test(text) && !e.target.matches('input, textarea')) {
+            e.preventDefault();
+            el('editImageUrl').value = text;
+            useImageUrl(text);
+        }
+    });
 
     function openEditStockModal(button) {
         const d = button.dataset;
-        editIn = Number(d.in || 0);
+        editIn = Number(d.in);
         el('editForm').reset();
+        currentImage = d.image || '';
+        renderEditImage(currentImage);
         el('editForm').action = d.action;
-        el('editName').value = d.name || '';
-        el('editCode').value = d.code || '';
-        el('editCategory').value = d.category || '';
-        el('editUnit').value = d.unit || '';
+        el('editName').value = d.name;
+        el('editCode').value = d.code;
+        el('editCategory').value = d.category;
+        el('editUnit').value = d.unit;
 
-        const existingImg = d.image || '';
-        if (el('editImageUrl')) {
-            el('editImageUrl').value = /^https?:\/\//i.test(existingImg) ? existingImg : '';
-        }
-        renderEditImage(existingImg, existingImg ? 'CURRENT' : '');
-
+        // Departemen saat ini tetap tersedia walau bukan Office/Exim/Domestic
         const dept = el('editDept');
         dept.querySelectorAll('[data-temp]').forEach(o => o.remove());
         if (![...dept.options].some(o => o.value === d.dept)) {
@@ -446,76 +427,17 @@
         }
         dept.value = d.dept;
 
-        el('editStock').value = d.stock ?? 0;
-        el('editUsed').value = d.used ?? 0;
-        el('editInitial').value = Math.max(0, Number(d.stock || 0) + Number(d.used || 0) - editIn);
-        el('editInitial').min = Math.max(0, Number(d.used || 0) - editIn);
+        el('editStock').value = d.stock;
+        el('editUsed').value = d.used;
+        el('editInitial').value = Math.max(0, Number(d.stock) + Number(d.used) - editIn);
+        el('editInitial').min = Math.max(0, Number(d.used) - editIn);
         toggleModal('editModal', true);
     }
-
-    el('editImageInput')?.addEventListener('change', function () {
-        const file = this.files && this.files[0];
-        if (file) applyFileToEditInput(file, 'UPLOAD');
-    });
-
-    el('editImageUrl')?.addEventListener('input', function () {
-        const url = this.value.trim();
-        if (!url) {
-            renderEditImage('', '');
-            return;
-        }
-        if (el('editImageInput')) el('editImageInput').value = '';
-        renderEditImage(url, 'URL');
-    });
-
-    const dropZone = el('editDropZone');
-    ['dragenter', 'dragover'].forEach(evt => {
-        dropZone?.addEventListener(evt, e => {
-            e.preventDefault();
-            dropZone.classList.add('border-slate-900', 'dark:border-white');
-        });
-    });
-    ['dragleave', 'drop'].forEach(evt => {
-        dropZone?.addEventListener(evt, e => {
-            e.preventDefault();
-            dropZone.classList.remove('border-slate-900', 'dark:border-white');
-        });
-    });
-    dropZone?.addEventListener('drop', e => {
-        const file = e.dataTransfer?.files?.[0];
-        if (file) applyFileToEditInput(file, 'DROP');
-    });
-
-    document.addEventListener('paste', function (e) {
-        const modalVisible = el('editModal') && !el('editModal').classList.contains('hidden');
-        if (!modalVisible) return;
-
-        const items = e.clipboardData?.items || [];
-        for (const item of items) {
-            if (item.kind === 'file' && item.type.startsWith('image/')) {
-                const rawFile = item.getAsFile();
-                if (rawFile) {
-                    const ext = (item.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
-                    const namedFile = new File([rawFile], `pasted-item-${Date.now()}.${ext}`, { type: item.type });
-                    applyFileToEditInput(namedFile, 'PASTED');
-                    e.preventDefault();
-                    return;
-                }
-            }
-        }
-
-        const text = e.clipboardData?.getData('text')?.trim() || '';
-        if (/^https?:\/\/\S+/i.test(text) && document.activeElement !== el('editImageUrl') && el('editImageUrl')) {
-            el('editImageUrl').value = text;
-            if (el('editImageInput')) el('editImageInput').value = '';
-            renderEditImage(text, 'PASTED URL');
-            e.preventDefault();
-        }
-    });
 
     el('editInitial')?.addEventListener('input', e => el('editStock').value = Number(e.target.value) + editIn - Number(el('editUsed').value));
     el('editStock')?.addEventListener('input', e => el('editInitial').value = Math.max(0, Number(e.target.value) + Number(el('editUsed').value) - editIn));
 
+    // Pindah halaman tanpa reload: hanya isi tabel yang diganti, posisi scroll tetap
     el('stock-table')?.addEventListener('click', async e => {
         const link = e.target.closest('a[href]');
         if (!link || !new URL(link.href).searchParams.has('page')) return;
@@ -527,6 +449,7 @@
         table.setAttribute('aria-busy', 'true');
         table.style.opacity = '0.5';
 
+        // Samakan protokol dengan halaman ini supaya tidak diblokir sebagai mixed content
         const url = new URL(link.href);
         url.protocol = location.protocol;
 
@@ -540,7 +463,7 @@
             history.pushState({ stockPage: true }, '', url);
             window.lucide?.createIcons();
         } catch (error) {
-            location.href = url;
+            location.href = url; // cadangan: pindah halaman seperti biasa
         } finally {
             table.removeAttribute('aria-busy');
             table.style.opacity = '';

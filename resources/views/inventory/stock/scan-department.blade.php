@@ -55,12 +55,21 @@
 
         <div id="grid" class="flex-1 min-h-0 overflow-y-auto grid grid-cols-2 gap-2 p-2 content-start">
             @foreach($stocks as $stock)
+                @php($image = $stock->item->image_url)
                 <article class="item-card bg-white rounded-xl border border-slate-200 p-3 flex flex-col"
                          data-search="{{ strtolower($stock->item->item_name . ' ' . $stock->item->item_code) }}"
                          data-id="{{ $stock->id }}"
                          data-name="{{ $stock->item->item_name }}"
                          data-max="{{ $stock->stock }}"
+                         data-image="{{ $image }}"
                          data-unit="{{ $stock->item->unit->name ?? '' }}">
+                    @if($image)
+                        <button type="button" class="photo-btn shrink-0 mb-2" aria-label="View photo of {{ $stock->item->item_name }}">
+                            <img src="{{ $image }}" alt="" loading="lazy" class="w-full aspect-square rounded-lg object-contain bg-slate-50">
+                        </button>
+                    @else
+                        <div class="w-full aspect-square shrink-0 mb-2 rounded-lg bg-slate-100 flex items-center justify-center text-xs text-slate-400">No photo</div>
+                    @endif
                     <h2 class="text-sm font-bold leading-snug line-clamp-2 break-words">{{ $stock->item->item_name }}</h2>
                     <p class="text-[11px] text-slate-400 truncate">{{ $stock->item->item_code }}</p>
                     <p class="mt-auto py-1.5 text-xs font-semibold truncate {{ $stock->stock <= 2 ? 'text-red-700' : ($stock->stock <= 5 ? 'text-[#8A6A24]' : 'text-slate-600') }}">
@@ -75,6 +84,12 @@
     <footer class="shrink-0 w-full max-w-md mx-auto px-4 pt-2 safe-bottom">
         <button type="button" id="openSheet" class="w-full h-14 rounded-2xl bg-[#0E1B33] text-white text-base font-bold disabled:bg-slate-300"></button>
     </footer>
+    </div>
+
+    {{-- Foto ukuran penuh --}}
+    <div id="photoModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-[#0E1B33]/90 p-4" role="dialog" aria-modal="true" aria-label="Item photo">
+        <img id="photoFull" src="" alt="" class="max-h-full max-w-full rounded-xl bg-white object-contain">
+        <button type="button" class="absolute top-4 right-4 w-11 h-11 rounded-full bg-white text-xl font-bold" aria-label="Close photo">×</button>
     </div>
 
     <div id="takeModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
@@ -142,14 +157,38 @@
             return node;
         }
 
+        // Lihat foto ukuran penuh
+        const photoModal = document.getElementById('photoModal');
+        const showPhoto = src => {
+            document.getElementById('photoFull').src = src;
+            photoModal.classList.replace('hidden', 'flex');
+        };
+        photoModal.addEventListener('click', e => {
+            if (e.target.id !== 'photoFull') photoModal.classList.replace('flex', 'hidden');
+        });
+        cards.forEach(card => card.querySelector('.photo-btn')?.addEventListener('click', () => showPhoto(card.dataset.image)));
+
         function render() {
             list.replaceChildren();
 
             cart.forEach((qty, id) => {
-                const { name, max, unit } = cardById(id).dataset;
+                const { name, max, unit, image } = cardById(id).dataset;
                 const row = el('li', 'py-4');
-                row.append(el('p', 'text-sm font-bold break-words', name));
-                row.append(el('p', 'text-xs text-slate-500 mb-2', `${max} ${unit} available`));
+                const head = el('div', 'flex items-center gap-3 mb-2');
+
+                if (image) {
+                    const thumb = el('img', 'w-14 h-14 shrink-0 rounded-lg object-contain bg-slate-50 cursor-pointer');
+                    thumb.src = image;
+                    thumb.alt = name;
+                    thumb.addEventListener('click', () => showPhoto(image));
+                    head.append(thumb);
+                }
+
+                const info = el('div', 'min-w-0');
+                info.append(el('p', 'text-sm font-bold break-words', name));
+                info.append(el('p', 'text-xs text-slate-500', `${max} ${unit} available`));
+                head.append(info);
+                row.append(head);
 
                 const controls = el('div', 'flex items-center gap-2');
                 const input = el('input', 'w-20 h-11 rounded-xl border border-slate-200 text-center text-lg font-bold');
