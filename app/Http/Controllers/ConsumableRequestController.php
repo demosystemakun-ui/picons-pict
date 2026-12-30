@@ -27,13 +27,18 @@ class ConsumableRequestController extends Controller
     private function notifyAdminsNewRequest(ConsumableRequest $consumableRequest, bool $isResubmission = false): void
     {
         try {
-            $consumableRequest->loadMissing(['items', 'user.department']);
+            $requester = $consumableRequest->user;
+            $deptName  = '-';
 
-            $requester   = $consumableRequest->user;
-            $department  = optional($requester?->department)->name ?? '-';
-            $itemsCount  = $consumableRequest->items->count();
-            $date        = \Carbon\Carbon::parse($consumableRequest->date)->format('d M Y');
-            $url         = route('consumable-requests.show', $consumableRequest);
+            if ($requester && !empty($requester->department_id)) {
+                $deptName = optional(Department::find($requester->department_id))->name ?? '-';
+            }
+
+            $itemsCount = $consumableRequest->items()->count();
+            $date       = $consumableRequest->date
+                ? \Carbon\Carbon::parse($consumableRequest->date)->format('d M Y')
+                : '-';
+            $url        = route('consumable-requests.show', $consumableRequest->id);
 
             $title = $isResubmission
                 ? '*Consumable Request Resubmitted (Revision)*'
@@ -50,7 +55,7 @@ class ConsumableRequestController extends Controller
                 '• Request No  : #' . $consumableRequest->id,
                 '• Date        : ' . $date,
                 '• Request By  : ' . ($requester->name ?? $consumableRequest->request_by ?? '-'),
-                '• Department  : ' . $department,
+                '• Department  : ' . $deptName,
                 '• Subject     : ' . ($consumableRequest->subject ?? '-'),
                 '• Total Items : ' . $itemsCount,
                 '',
@@ -58,9 +63,17 @@ class ConsumableRequestController extends Controller
                 $url,
             ]);
 
-            app(WhatsAppService::class)->sendToAdmins($message, ['Super Admin', 'Admin']);
+            $result = app(WhatsAppService::class)->sendToAdmins($message, ['Super Admin', 'Admin']);
+
+            Log::info('Consumable Request WhatsApp notification result', [
+                'request_id' => $consumableRequest->id,
+                'result'     => $result,
+            ]);
         } catch (\Throwable $e) {
-            Log::warning('Failed to send WhatsApp notification to admins: ' . $e->getMessage());
+            Log::error('Failed to send WhatsApp notification for Consumable Request: ' . $e->getMessage(), [
+                'request_id' => $consumableRequest->id ?? null,
+                'exception'  => $e,
+            ]);
         }
     }
 
@@ -71,7 +84,7 @@ class ConsumableRequestController extends Controller
         $query = ConsumableRequest::with(['items', 'user']);
 
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin')) {
-            // Super Admin & Admin see all requests
+            // see all
         } elseif ($user->hasRole('Admin Departemen')) {
             $query->whereHas('user', function ($q) use ($user) {
                 $q->where('department_id', $user->department_id);
@@ -237,7 +250,6 @@ class ConsumableRequestController extends Controller
                 return $createdRequest;
             });
 
-            // Notify Super Admin & Admin via WhatsApp
             $this->notifyAdminsNewRequest($consumableRequest, false);
 
             if ($request->expectsJson() || $request->ajax()) {
@@ -252,9 +264,7 @@ class ConsumableRequestController extends Controller
                 ->route('consumable-requests.show', $consumableRequest)
                 ->with('success', 'Consumable Request created successfully.');
         } catch (\Throwable $e) {
-            Log::error('Failed to save Consumable Request to R2/DB: ' . $e->getMessage(), [
-                'exception' => $e,
-            ]);
+            Log::error('Failed to save Consumable Request to R2/DB: ' . $e->getMessage(), ['exception' => $e]);
 
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
@@ -263,8 +273,7 @@ class ConsumableRequestController extends Controller
                 ], 500);
             }
 
-            return back()
-                ->withInput()
+            return back()->withInput()
                 ->with('error', 'An error occurred while saving data or uploading the file to R2.');
         }
     }
@@ -274,7 +283,7 @@ class ConsumableRequestController extends Controller
         $user = auth()->user();
 
         if ($user->hasRole('Super Admin') || $user->hasRole('Admin')) {
-            // Allowed
+            // allowed
         } elseif ($user->hasRole('Admin Departemen')) {
             if (optional($consumableRequest->user)->department_id !== $user->department_id) {
                 abort(403, 'Unauthorized action.');
@@ -411,7 +420,6 @@ class ConsumableRequestController extends Controller
                 }
             });
 
-            // Notify admins when a regular user resubmits a revised request
             if (!$isAdmin) {
                 $this->notifyAdminsNewRequest($consumableRequest, true);
             }
@@ -422,12 +430,9 @@ class ConsumableRequestController extends Controller
                     ? 'Consumable Request updated successfully.'
                     : 'Consumable Request updated and resubmitted successfully.');
         } catch (\Throwable $e) {
-            Log::error('Failed to update Consumable Request to R2/DB: ' . $e->getMessage(), [
-                'exception' => $e,
-            ]);
+            Log::error('Failed to update Consumable Request to R2/DB: ' . $e->getMessage(), ['exception' => $e]);
 
-            return back()
-                ->withInput()
+            return back()->withInput()
                 ->with('error', 'An error occurred while updating data or uploading the file to R2.');
         }
     }
@@ -456,7 +461,7 @@ class ConsumableRequestController extends Controller
         $user = auth()->user();
 
         if ($user->hasRole('Super Admin|Admin')) {
-            // Allowed
+            // allowed
         } elseif ($user->hasRole('Admin Departemen')) {
             if (optional($consumableRequest->user)->department_id !== $user->department_id) {
                 abort(403, 'Unauthorized action.');
@@ -474,7 +479,7 @@ class ConsumableRequestController extends Controller
         $user = auth()->user();
 
         if ($user->hasRole('Super Admin|Admin')) {
-            // Allowed
+            // allowed
         } elseif ($user->hasRole('Admin Departemen')) {
             if (optional($consumableRequest->user)->department_id !== $user->department_id) {
                 abort(403, 'Unauthorized action.');
@@ -535,6 +540,18 @@ class ConsumableRequestController extends Controller
         ];
 
         return back()->with('success', $messages[$validated['status']] ?? 'Status successfully updated.');
+    }
+
+    public function approve(Request $request, ConsumableRequest $consumableRequest)
+    {
+        $request->merge(['status' => 'approved']);
+        return $this->updateStatus($request, $consumableRequest);
+    }
+
+    public function reject(Request $request, ConsumableRequest $consumableRequest)
+    {
+        $request->merge(['status' => 'rejected']);
+        return $this->updateStatus($request, $consumableRequest);
     }
 
     public function myRequests()

@@ -56,27 +56,105 @@ class WhatsAppService
     }
 
     /**
-     * Send a message to all users with the given roles (default: Super Admin and Admin).
+     * Ambil nomor WA dari user dengan mencoba semua kolom yang mungkin.
+     */
+    protected function extractPhone($user): string
+    {
+        if (!$user) return '';
+
+        $candidates = [
+            $user->whatsapp_number ?? null,
+            $user->whatsapp ?? null,
+            $user->wa ?? null,
+            $user->no_wa ?? null,
+            $user->nomor_wa ?? null,
+            $user->wa_number ?? null,
+            $user->phone ?? null,
+            $user->phone_number ?? null,
+            $user->no_hp ?? null,
+            $user->no_telp ?? null,
+            $user->telepon ?? null,
+            $user->telp ?? null,
+            $user->kontak ?? null,
+            $user->mobile ?? null,
+        ];
+
+        $raw = '';
+        foreach ($candidates as $c) {
+            if (!empty($c)) {
+                $raw = (string) $c;
+                break;
+            }
+        }
+
+        // Fallback: scan semua attribute user cari key yang mirip phone/wa/hp/telp
+        if ($raw === '' && method_exists($user, 'getAttributes')) {
+            foreach ($user->getAttributes() as $key => $val) {
+                if (!empty($val) && preg_match('/phone|whatsapp|wa|hp|telp|kontak|mobile/i', (string) $key)) {
+                    $raw = (string) $val;
+                    break;
+                }
+            }
+        }
+
+        $clean = preg_replace('/^0/', '62', trim($raw));
+        return preg_replace('/[^0-9]/', '', (string) $clean);
+    }
+
+    /**
+     * Kirim pesan ke seluruh user dengan role tertentu (default: Super Admin & Admin).
      *
      * @return array{sent: int, failed: int, total: int}
      */
     public function sendToAdmins(string $message, array $roles = ['Super Admin', 'Admin']): array
     {
-        // Using Spatie Laravel Permission
-        $users = User::role($roles)->get();
+        $users = collect();
 
-        // If your project uses a direct `role` column on `users`, replace with:
-        // $users = User::whereIn('role', $roles)->get();
+        // Cara 1: Spatie scope
+        try {
+            if (method_exists(User::class, 'scopeRole')) {
+                $users = User::role($roles)->get();
+            }
+        } catch (\Throwable $e) {
+            Log::warning('WA sendToAdmins scopeRole failed: ' . $e->getMessage());
+        }
+
+        // Cara 2: fallback via relasi roles
+        if ($users->isEmpty()) {
+            try {
+                $users = User::whereHas('roles', function ($q) use ($roles) {
+                    $q->whereIn('name', $roles);
+                })->get();
+            } catch (\Throwable $e) {
+                Log::warning('WA sendToAdmins whereHas roles failed: ' . $e->getMessage());
+            }
+        }
+
+        // Cara 3: fallback scan semua user + hasAnyRole
+        if ($users->isEmpty()) {
+            try {
+                $users = User::all()->filter(function ($u) use ($roles) {
+                    return method_exists($u, 'hasAnyRole') && $u->hasAnyRole($roles);
+                })->values();
+            } catch (\Throwable $e) {
+                Log::warning('WA sendToAdmins fallback all failed: ' . $e->getMessage());
+            }
+        }
 
         $phones = $users
-            ->map(function ($u) {
-                $raw = $u->whatsapp_number ?? $u->phone ?? $u->no_wa ?? '';
-                $clean = preg_replace('/^0/', '62', trim((string) $raw));
-                return preg_replace('/[^0-9]/', '', (string) $clean);
-            })
+            ->map(fn ($u) => $this->extractPhone($u))
             ->filter()
             ->unique()
             ->values();
+
+        if ($phones->isEmpty()) {
+            Log::warning('No admin phone numbers found for WhatsApp notification.', [
+                'roles' => $roles,
+                'users_found' => $users->count(),
+                'user_names'  => $users->pluck('name')->all(),
+                'user_attrs_sample' => $users->first()?->getAttributes(),
+            ]);
+        }
 
         $sent   = 0;
         $failed = 0;

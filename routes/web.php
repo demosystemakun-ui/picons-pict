@@ -48,7 +48,7 @@ Route::middleware(['throttle:60,1'])->group(function () {
     Route::post('/inventory/scan-item/{stock_id}', [InventoryStockController::class, 'processScanDepartment'])->name('inventory.scan.item');
 });
 
-/* ── GAMBAR BARANG (dipakai juga oleh halaman QR tanpa login) ── */
+/* ── GAMBAR BARANG ── */
 Route::get('/item-image/{item}', function (\App\Models\Item $item) {
     $path = $item->imagePath();
     $disk = \Illuminate\Support\Facades\Storage::disk('r2');
@@ -142,7 +142,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/inventory/stock/import-process', [InventoryStockController::class, 'importProcess'])->name('inventory.stock.import-process');
     });
 
-    /* ── SCAN PER BARANG (TETAP WAJIB LOGIN) ── */
+    /* ── SCAN PER BARANG ── */
     Route::get('/inventory/scan/{id}', [InventoryStockController::class, 'scanForm'])->name('inventory.scan.form');
     Route::post('/inventory/scan/{id}', [InventoryStockController::class, 'processScan'])->name('inventory.scan.submit');
 
@@ -152,7 +152,6 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/consumable-requests/create', [ConsumableRequestController::class, 'create'])->name('consumable-requests.create');
     Route::post('/consumable-requests', [ConsumableRequestController::class, 'store'])->name('consumable-requests.store');
 
-    // Harus di atas rute {consumableRequest}, kalau tidak "consolidation" dianggap ID
     Route::middleware(['role:Super Admin|Admin'])->group(function () {
         Route::get('/consumable-requests', [ConsumableRequestController::class, 'index'])->name('consumable-requests.index');
         Route::get('/consumable-requests/consolidation', [ConsumableRequestController::class, 'consolidationIndex'])->name('consumable-requests.consolidation');
@@ -212,7 +211,6 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/print-evidence', [VendorComparisonController::class, 'printEvidence'])->name('print-evidence');
             Route::post('/evidence-order', [VendorComparisonController::class, 'reorderEvidence'])->name('evidence-order');
 
-            /* Simpan & scan: redirect diubah jadi JSON untuk overlay progres */
             Route::middleware(ScanProgressRedirect::class)->group(function () {
                 Route::post('/', [VendorComparisonController::class, 'store'])->name('store');
                 Route::post('/scan',          [VendorComparisonController::class, 'scanImage'])->name('scan');
@@ -274,7 +272,6 @@ Route::middleware(['auth'])->group(function () {
         ->name('reports.inventory-stock')
         ->middleware('role:Super Admin|Admin');
 
-    // Data manual mengubah stok, jadi hanya Admin
     Route::middleware(['role:Super Admin|Admin'])->group(function () {
         Route::post('/reports/consumable-summary/manual', [ReportController::class, 'storeManualConsumableSummary'])
             ->name('reports.consumable-summary.manual.store');
@@ -287,7 +284,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/reports/outgoing-consumable', [ReportController::class, 'outgoingConsumable'])
         ->name('reports.outgoing-consumable');
 
-    /* ── ALAT BANTU (HANYA SUPER ADMIN) ── */
+    /* ── ALAT BANTU ── */
     Route::middleware(['role:Super Admin'])->group(function () {
         Route::prefix('debug-inspector')->name('debug.')->group(function () {
             Route::get('/', [DebugInspectorController::class, 'index'])->name('inspector');
@@ -300,7 +297,7 @@ Route::middleware(['auth'])->group(function () {
             \Illuminate\Support\Facades\Artisan::call('config:clear');
             \Illuminate\Support\Facades\Artisan::call('view:clear');
 
-            return 'Cache berhasil dibersihkan!';
+            return 'Cache cleared successfully!';
         });
     });
 });
