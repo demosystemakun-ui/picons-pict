@@ -39,7 +39,6 @@
         'HRGA'         => $findDefaultSigner(['hrga', 'hr & ga', 'hrd', 'general affair', 'ga']),
         'PIC'          => $initialRequestBy,
         'Ops Manager'  => $findDefaultSigner(['manager operational', 'operational manager', 'ops manager', 'ops. mgr', 'ops mgr']),
-        'FEM Manager'  => $findDefaultSigner(['fem. mgr', 'fem mgr', 'fem manager', 'fem']),
         'COO'          => $findDefaultSigner(['coo', 'chief operating officer']),
         'Accounting'   => $findDefaultSigner(['accounting', 'finance', 'akuntansi']),
         'CFO'          => $findDefaultSigner(['cfo', 'chief financial officer']),
@@ -74,13 +73,12 @@
     } else {
         $presetRoles = $isConsumablePrefill
             ? ['HRGA', 'PIC', 'Ops Manager']
-            : ['PIC', 'Ops Manager', 'FEM Manager', 'COO'];
+            : ['PIC', 'Ops Manager', 'COO'];
 
         foreach ($presetRoles as $role) {
             $prefillKey = match ($role) {
                 'PIC'         => 'pic_name',
                 'Ops Manager' => 'ops_manager_name',
-                'FEM Manager' => 'fem_manager_name',
                 'COO'         => 'coo_name',
                 default       => null,
             };
