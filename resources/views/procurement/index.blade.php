@@ -4,7 +4,7 @@
 @section('page-title', 'Procurement Requests')
 
 @section('content')
-<div class="max-w-7xl mx-auto space-y-6 pb-12">
+<div class="w-full px-4 sm:px-6 space-y-6 pb-12">
     @if(session('success'))
         <div class="flex items-center gap-3 p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-800/50 dark:text-emerald-300 shadow-sm transition">
             <div class="p-1 rounded-md bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400">
