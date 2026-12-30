@@ -518,21 +518,30 @@ class InventoryStockController extends Controller
         return back()->with('success', "Stock '{$itemName}' deleted.");
     }
 
-    public function getItemsByDepartment(Request $request)
-    {
-        $departmentId = (int) $request->get('department_id');
-        $usableIds    = $this->usableDepartmentIds();
+ public function getItemsByDepartment(Request $request)
+{
+    $departmentId = (int)$request->get('department_id');
+    $usableIds    =$this->usableDepartmentIds();
 
-        if (! $departmentId || ($usableIds !== null && ! in_array($departmentId, $usableIds, true))) {
-            return response()->json([]);
-        }
+    if (! $departmentId \vert{}\vert{} ($usableIds !== null && ! in_array($departmentId,$usableIds, true))) {
+        return response()->json([]);
+    }
 
-        $items = Item::whereHas('departmentStocks', fn ($q) => $q->where('department_id', $departmentId))
+    if ($request->boolean('all_active')) {$items = Item::query()
+            ->where('status', 'active')
             ->orderBy('item_name')
             ->get(['id', 'item_code', 'item_name']);
-
-        return response()->json($items);
+    } else {
+        $items = Item::whereHas('departmentStocks', fn ($q) => $q->where('department_id',$departmentId))
+            ->where('status', 'active')
+            ->orderBy('item_name')
+            ->get(['id', 'item_code', 'item_name']);
     }
+
+    return response()->json($items);
+}
+
+
 
     /* ═══════════════════════════════════════════════════════════════
        USAGE DETAIL

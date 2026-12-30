@@ -47,7 +47,7 @@
     @endif
 
     {{-- FORM CARD --}}
-    <form action="{{ route('inventory.stock.store') }}" method="POST"
+    <form id="stockCreateForm" action="{{ route('inventory.stock.store') }}" method="POST"
           class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
         @csrf
 
@@ -93,10 +93,10 @@
                 @enderror
             </div>
 
-            {{-- Item --}}
+            {{-- Item (Searchable Select) --}}
             <div>
                 <div class="flex items-center justify-between mb-2">
-                    <label for="item_id" class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    <label for="itemSearchInput" class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                         Pilih Barang / Item <span class="text-red-500">*</span>
                     </label>
                     <button type="button" id="btnOpenNewItemModal"
@@ -107,15 +107,39 @@
                         Tambah Barang Baru
                     </button>
                 </div>
-                <div class="relative">
-                    <select name="item_id" id="item_id" required disabled
-                            class="appearance-none w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 pl-3 pr-9 py-2.5 text-sm text-gray-900 dark:text-white shadow-sm focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+
+                <div id="itemSearchWrapper" class="relative">
+                    <select name="item_id" id="item_id" required disabled class="sr-only" tabindex="-1" aria-hidden="true">
                         <option value="">— Pilih Departemen Terlebih Dahulu —</option>
                     </select>
-                    <svg class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
-                    </svg>
+
+                    <div class="relative">
+                        <input type="text"
+                               id="itemSearchInput"
+                               autocomplete="off"
+                               disabled
+                               placeholder="— Pilih Departemen Terlebih Dahulu —"
+                               class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 pl-3 pr-16 py-2.5 text-sm text-gray-900 dark:text-white shadow-sm placeholder:text-gray-400 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition disabled:opacity-50 disabled:cursor-not-allowed">
+
+                        <button type="button"
+                                id="btnClearItemSearch"
+                                title="Hapus pilihan"
+                                class="hidden absolute right-8 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-1">
+                            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+
+                        <svg class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                        </svg>
+                    </div>
+
+                    <div id="itemDropdownList"
+                         class="hidden absolute z-30 mt-1.5 max-h-60 w-full overflow-y-auto rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg py-1 text-sm">
+                    </div>
                 </div>
+
                 @error('item_id')
                     <p class="mt-1.5 text-xs text-red-600 dark:text-red-400">{{ $message }}</p>
                 @enderror
@@ -164,10 +188,8 @@
 {{-- MODAL TAMBAH BARANG BARU --}}
 <div id="newItemModal" class="fixed inset-0 z-50 hidden overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
     <div class="flex min-h-screen items-center justify-center p-4 text-center sm:p-0">
-        {{-- Backdrop --}}
         <div id="newItemModalBackdrop" class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity"></div>
 
-        {{-- Modal Panel --}}
         <div class="relative w-full max-w-md transform overflow-hidden rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-left shadow-xl transition-all">
             <form id="newItemForm">
                 <div class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
@@ -246,14 +268,19 @@
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    const stockCreateForm = document.getElementById('stockCreateForm');
     const departmentSelect = document.getElementById('department_id');
     const itemSelect = document.getElementById('item_id');
+    const itemSearchWrapper = document.getElementById('itemSearchWrapper');
+    const itemSearchInput = document.getElementById('itemSearchInput');
+    const itemDropdownList = document.getElementById('itemDropdownList');
+    const btnClearItemSearch = document.getElementById('btnClearItemSearch');
     const unitLabel = document.getElementById('unitLabel');
+
     const itemsUrl = "{{ route('inventory.stock.items-by-department') }}";
     const storeItemUrl = "{{ route('inventory.stock.quick-store-item') }}";
     const oldItemId = "{{ old('item_id') }}";
 
-    // Modal elements
     const modal = document.getElementById('newItemModal');
     const btnOpen = document.getElementById('btnOpenNewItemModal');
     const btnClose = document.getElementById('btnCloseNewItemModal');
@@ -263,68 +290,269 @@ document.addEventListener('DOMContentLoaded', function () {
     const newItemError = document.getElementById('newItemError');
     const btnSubmit = document.getElementById('btnSubmitNewItem');
 
+    let availableItems = [];
+    let filteredItems = [];
+    let activeIndex = -1;
+    let isFilteringQuery = false;
+
     function updateUnitLabel() {
         const selectedOption = itemSelect.options[itemSelect.selectedIndex];
         const unit = selectedOption ? selectedOption.getAttribute('data-unit') : null;
         unitLabel.textContent = unit || 'Unit';
     }
 
-    function loadItems(departmentId, selectedItemId = null) {
-        itemSelect.innerHTML = '<option value="">— Memuat barang... —</option>';
-        itemSelect.disabled = true;
-        unitLabel.textContent = 'Unit';
+    function syncNativeSelect(item) {
+        if (!item || !item.id) {
+            itemSelect.value = '';
+            updateUnitLabel();
+            return;
+        }
+        const exists = Array.from(itemSelect.options).some(opt => String(opt.value) === String(item.id));
+        if (!exists) {
+            const option = document.createElement('option');
+            option.value = item.id;
+            option.textContent = `${item.item_code} — ${item.item_name}`;
+            if (item.unit) option.setAttribute('data-unit', item.unit);
+            itemSelect.appendChild(option);
+        }
+        itemSelect.value = String(item.id);
+        updateUnitLabel();
+    }
 
-        if (!departmentId) {
-            itemSelect.innerHTML = '<option value="">— Pilih Departemen Terlebih Dahulu —</option>';
+    function selectItem(item, closeAfter = true) {
+        if (!item) return;
+        syncNativeSelect(item);
+        itemSearchInput.value = `${item.item_code} — ${item.item_name}`;
+        isFilteringQuery = false;
+        btnClearItemSearch.classList.remove('hidden');
+        if (closeAfter) {
+            closeDropdown();
+        }
+    }
+
+    function clearSelectedItem(focusInput = true) {
+        itemSelect.value = '';
+        itemSearchInput.value = '';
+        isFilteringQuery = false;
+        btnClearItemSearch.classList.add('hidden');
+        updateUnitLabel();
+        renderDropdown('');
+        openDropdown();
+        if (focusInput) itemSearchInput.focus();
+    }
+
+    function openDropdown() {
+        if (itemSearchInput.disabled) return;
+        const query = isFilteringQuery ? itemSearchInput.value.trim() : '';
+        renderDropdown(query);
+        itemDropdownList.classList.remove('hidden');
+    }
+
+    function closeDropdown() {
+        itemDropdownList.classList.add('hidden');
+        activeIndex = -1;
+    }
+
+    function renderDropdown(query = '') {
+        const q = query.toLowerCase();
+        filteredItems = !q
+            ? availableItems.slice()
+            : availableItems.filter(it =>
+                String(it.item_code || '').toLowerCase().includes(q) ||
+                String(it.item_name || '').toLowerCase().includes(q)
+            );
+
+        activeIndex = filteredItems.length > 0 ? 0 : -1;
+        itemDropdownList.innerHTML = '';
+
+        if (filteredItems.length === 0) {
+            const emptyDiv = document.createElement('div');
+            emptyDiv.className = 'px-3.5 py-2.5 text-xs text-gray-500 dark:text-gray-400';
+            emptyDiv.textContent = 'Barang tidak ditemukan.';
+            itemDropdownList.appendChild(emptyDiv);
             return;
         }
 
-        fetch(`${itemsUrl}?department_id=${departmentId}`, {
-            headers: {
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest'
+        filteredItems.forEach((item, idx) => {
+            const isSelected = String(item.id) === String(itemSelect.value);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.dataset.index = idx;
+            btn.className = `w-full text-left px-3.5 py-2 flex items-center justify-between gap-2 transition ${
+                isSelected
+                    ? 'bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 font-medium'
+                    : 'text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/60'
+            }`;
+
+            const labelSpan = document.createElement('span');
+            labelSpan.className = 'truncate';
+            labelSpan.textContent = `${item.item_code} — ${item.item_name}`;
+            btn.appendChild(labelSpan);
+
+            if (item.unit) {
+                const unitBadge = document.createElement('span');
+                unitBadge.className = 'shrink-0 text-[11px] text-gray-400 dark:text-gray-500';
+                unitBadge.textContent = item.unit;
+                btn.appendChild(unitBadge);
             }
-        })
-            .then(response => {
-                if (!response.ok) throw new Error('Network response was not ok');
-                return response.json();
-            })
-            .then(items => {
-                itemSelect.innerHTML = '<option value="">— Pilih Barang —</option>';
 
-                if (items.length === 0) {
-                    itemSelect.innerHTML = '<option value="">— Tidak ada barang tersedia —</option>';
-                    itemSelect.disabled = false;
-                    return;
-                }
-
-                items.forEach(item => {
-                    const option = document.createElement('option');
-                    option.value = item.id;
-                    option.textContent = `${item.item_code} — ${item.item_name}`;
-                    if (item.unit) option.setAttribute('data-unit', item.unit);
-
-                    if (selectedItemId && selectedItemId == item.id) {
-                        option.selected = true;
-                    }
-
-                    itemSelect.appendChild(option);
-                });
-
-                itemSelect.disabled = false;
-                updateUnitLabel();
-            })
-            .catch(error => {
-                console.error('Error loading items:', error);
-                itemSelect.innerHTML = '<option value="">— Gagal memuat barang —</option>';
+            btn.addEventListener('click', function () {
+                selectItem(item, true);
             });
+
+            itemDropdownList.appendChild(btn);
+        });
+
+        highlightActiveOption();
     }
+
+    function highlightActiveOption() {
+        const buttons = itemDropdownList.querySelectorAll('button[data-index]');
+        buttons.forEach((b, i) => {
+            if (i === activeIndex) {
+                b.classList.add('ring-1', 'ring-inset', 'ring-primary-500/40', 'bg-gray-50', 'dark:bg-gray-700/40');
+                b.scrollIntoView({ block: 'nearest' });
+            } else {
+                b.classList.remove('ring-1', 'ring-inset', 'ring-primary-500/40', 'bg-gray-50', 'dark:bg-gray-700/40');
+            }
+        });
+    }
+
+    async function loadItems(departmentId, selectedItemId = null, fallbackItem = null) {
+        availableItems = [];
+        filteredItems = [];
+        itemSelect.innerHTML = '<option value="">— Memuat barang... —</option>';
+        itemSelect.value = '';
+        itemSelect.disabled = true;
+        itemSearchInput.value = '';
+        itemSearchInput.placeholder = '— Memuat barang... —';
+        itemSearchInput.disabled = true;
+        btnClearItemSearch.classList.add('hidden');
+        unitLabel.textContent = 'Unit';
+        closeDropdown();
+
+        if (!departmentId) {
+            itemSelect.innerHTML = '<option value="">— Pilih Departemen Terlebih Dahulu —</option>';
+            itemSearchInput.placeholder = '— Pilih Departemen Terlebih Dahulu —';
+            return;
+        }
+
+        try {
+            const separator = itemsUrl.includes('?') ? '&' : '?';
+            const response = await fetch(`${itemsUrl}${separator}department_id=${encodeURIComponent(departmentId)}&all_active=1&_t=${Date.now()}`, {
+                cache: 'no-store',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
+            });
+
+            if (!response.ok) throw new Error('Network response was not ok');
+            const payload = await response.json();
+            const items = Array.isArray(payload) ? payload : (payload.items || payload.data || []);
+
+            itemSelect.innerHTML = '<option value="">— Pilih Barang —</option>';
+            availableItems = items.slice();
+
+            if (fallbackItem && fallbackItem.id && !availableItems.some(it => String(it.id) === String(fallbackItem.id))) {
+                availableItems.unshift(fallbackItem);
+            }
+
+            availableItems.forEach(item => {
+                const option = document.createElement('option');
+                option.value = item.id;
+                option.textContent = `${item.item_code} — ${item.item_name}`;
+                if (item.unit) option.setAttribute('data-unit', item.unit);
+                itemSelect.appendChild(option);
+            });
+
+            itemSelect.disabled = false;
+            itemSearchInput.disabled = false;
+            itemSearchInput.placeholder = availableItems.length
+                ? 'Ketik kode atau nama barang untuk mencari...'
+                : '— Tidak ada barang tersedia —';
+
+            if (selectedItemId) {
+                const matched = availableItems.find(it => String(it.id) === String(selectedItemId));
+                if (matched) {
+                    selectItem(matched, true);
+                }
+            }
+        } catch (error) {
+            console.error('Error loading items:', error);
+            itemSearchInput.placeholder = '— Gagal memuat barang —';
+            if (fallbackItem && fallbackItem.id) {
+                availableItems = [fallbackItem];
+                itemSelect.disabled = false;
+                itemSearchInput.disabled = false;
+                selectItem(fallbackItem, true);
+            }
+        }
+    }
+
+    stockCreateForm.addEventListener('submit', function (e) {
+        if (!itemSearchInput.disabled && !itemSelect.value) {
+            e.preventDefault();
+            openDropdown();
+            itemSearchInput.focus();
+        }
+    });
+
+    itemSearchInput.addEventListener('focus', function () {
+        if (this.disabled) return;
+        isFilteringQuery = false;
+        openDropdown();
+    });
+
+    itemSearchInput.addEventListener('input', function () {
+        if (this.disabled) return;
+        isFilteringQuery = true;
+        itemSelect.value = '';
+        updateUnitLabel();
+        btnClearItemSearch.classList.toggle('hidden', this.value.length === 0);
+        renderDropdown(this.value);
+        itemDropdownList.classList.remove('hidden');
+    });
+
+    itemSearchInput.addEventListener('keydown', function (e) {
+        if (this.disabled) return;
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (itemDropdownList.classList.contains('hidden')) {
+                openDropdown();
+            } else if (filteredItems.length > 0) {
+                activeIndex = (activeIndex + 1) % filteredItems.length;
+                highlightActiveOption();
+            }
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!itemDropdownList.classList.contains('hidden') && filteredItems.length > 0) {
+                activeIndex = (activeIndex - 1 + filteredItems.length) % filteredItems.length;
+                highlightActiveOption();
+            }
+        } else if (e.key === 'Enter') {
+            if (!itemDropdownList.classList.contains('hidden') && activeIndex >= 0 && filteredItems[activeIndex]) {
+                e.preventDefault();
+                selectItem(filteredItems[activeIndex], true);
+            }
+        } else if (e.key === 'Escape') {
+            closeDropdown();
+        }
+    });
+
+    btnClearItemSearch.addEventListener('click', function () {
+        clearSelectedItem(true);
+    });
+
+    document.addEventListener('click', function (e) {
+        if (!itemSearchWrapper.contains(e.target)) {
+            closeDropdown();
+        }
+    });
 
     departmentSelect.addEventListener('change', function () {
         loadItems(this.value);
     });
-
-    itemSelect.addEventListener('change', updateUnitLabel);
 
     if (departmentSelect.value) {
         loadItems(departmentSelect.value, oldItemId);
@@ -336,6 +564,7 @@ document.addEventListener('DOMContentLoaded', function () {
             departmentSelect.focus();
             return;
         }
+        closeDropdown();
         newItemError.classList.add('hidden');
         newItemError.textContent = '';
         modal.classList.remove('hidden');
@@ -352,12 +581,13 @@ document.addEventListener('DOMContentLoaded', function () {
     btnCancel.addEventListener('click', closeModal);
     backdrop.addEventListener('click', closeModal);
 
-    newItemForm.addEventListener('submit', function (e) {
+    newItemForm.addEventListener('submit', async function (e) {
         e.preventDefault();
         newItemError.classList.add('hidden');
         btnSubmit.disabled = true;
         btnSubmit.textContent = 'Menyimpan...';
 
+        const selectedUnitText = document.getElementById('new_unit_id').selectedOptions[0]?.textContent?.trim() || 'Unit';
         const payload = {
             department_id: departmentSelect.value,
             item_code: document.getElementById('new_item_code').value.trim(),
@@ -366,36 +596,39 @@ document.addEventListener('DOMContentLoaded', function () {
             unit_id: document.getElementById('new_unit_id').value,
         };
 
-        fetch(storeItemUrl, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                'X-Requested-With': 'XMLHttpRequest'
-            },
-            body: JSON.stringify(payload)
-        })
-            .then(async response => {
-                const data = await response.json();
-                if (!response.ok) {
-                    throw new Error(data.message || 'Gagal menyimpan barang baru.');
-                }
-                return data;
-            })
-            .then(data => {
-                const newItemId = data.item ? data.item.id : data.id;
-                loadItems(departmentSelect.value, newItemId);
-                closeModal();
-            })
-            .catch(err => {
-                newItemError.textContent = err.message;
-                newItemError.classList.remove('hidden');
-            })
-            .finally(() => {
-                btnSubmit.disabled = false;
-                btnSubmit.textContent = 'Simpan Barang';
+        try {
+            const response = await fetch(storeItemUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: JSON.stringify(payload)
             });
+
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.message || 'Gagal menyimpan barang baru.');
+            }
+
+            const createdItem = data.item || data.data || {
+                id: data.id,
+                item_code: payload.item_code,
+                item_name: payload.item_name,
+                unit: selectedUnitText
+            };
+
+            await loadItems(departmentSelect.value, createdItem.id, createdItem);
+            closeModal();
+        } catch (err) {
+            newItemError.textContent = err.message;
+            newItemError.classList.remove('hidden');
+        } finally {
+            btnSubmit.disabled = false;
+            btnSubmit.textContent = 'Simpan Barang';
+        }
     });
 });
 </script>
