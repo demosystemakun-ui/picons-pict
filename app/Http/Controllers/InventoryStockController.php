@@ -478,6 +478,33 @@ class InventoryStockController extends Controller
         return back()->with('success', "Stock '{$itemName}' deleted.");
     }
 
+    class InventoryStockInController extends Controller
+{
+    public function store(Request $request, $id)
+    {
+        abort_unless($request->user()->hasAnyRole(['Super Admin', 'Admin']), 403);
+
+        $data = $request->validate([
+            'quantity'      => ['required', 'integer', 'min:1'],
+            'received_date' => ['required', 'date', 'before_or_equal:today'],
+            'note'          => ['nullable', 'string', 'max:255'],
+        ]);
+
+        DB::transaction(function () use ($request, $id, $data) {
+            $stock = InventoryStock::lockForUpdate()->findOrFail($id);
+            $stock->increment('stock', $data['quantity']);
+
+            DB::table('inventory_stock_ins')->insert($data + [
+                'inventory_stock_id' => $stock->id,
+                'user_id'            => $request->user()->id,
+                'created_at'         => now(),
+                'updated_at'         => now(),
+            ]);
+        });
+
+        return back()->with('success', 'Incoming stock added.');
+    }
+
     public function getItemsByDepartment(Request $request)
     {
         $departmentId = (int) $request->get('department_id');

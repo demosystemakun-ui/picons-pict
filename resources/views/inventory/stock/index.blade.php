@@ -16,6 +16,25 @@
     $th          = 'px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider';
     $overlay     = 'fixed inset-0 z-50 hidden overflow-y-auto';
     $card        = 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white rounded-xl w-full p-6 shadow-xl border border-gray-200 dark:border-gray-700';
+
+    // Total barang masuk per baris stok, mengikuti filter periode
+    $periodType  = request('period_type', 'all');
+    $periodValue = request('period_value');
+    $inQuery     = \Illuminate\Support\Facades\DB::table('inventory_stock_ins')
+                    ->whereIn('inventory_stock_id', $stocks->pluck('id'));
+
+    if ($periodType === 'daily') {
+        $inQuery->whereDate('received_date', $periodValue ?: now()->toDateString());
+    } elseif ($periodType === 'monthly') {
+        [$year, $month] = explode('-', $periodValue ?: now()->format('Y-m'));
+        $inQuery->whereYear('received_date', $year)->whereMonth('received_date', $month);
+    } elseif ($periodType === 'yearly') {
+        $inQuery->whereYear('received_date', $periodValue ?: now()->year);
+    }
+
+    $stockIns = $inQuery->selectRaw('inventory_stock_id, SUM(quantity) as total')
+                        ->groupBy('inventory_stock_id')
+                        ->pluck('total', 'inventory_stock_id');
 @endphp
 
 <div class="max-w-7xl mx-auto space-y-6 pb-12">
@@ -105,6 +124,7 @@
                         <th class="{{ $th }}">Department</th>
                         <th class="{{ $th }}">Item Name</th>
                         <th class="{{ $th }} text-center">Initial Stock</th>
+                        <th class="{{ $th }} text-center">In</th>
                         <th class="{{ $th }} text-center">Used</th>
                         <th class="{{ $th }} text-center">Remaining</th>
                         <th class="{{ $th }} text-right">Last Updated</th>
@@ -115,7 +135,9 @@
                     @forelse($stocks as $stock)
                         @php
                             $used     = (int) ($stock->used_stock ?? 0);
+                            $in       = (int) ($stockIns[$stock->id] ?? 0);
                             $current  = (int) $stock->stock;
+                            $initial  = max(0, $current + $used - $in);
                             $isOffice = strtolower($stock->department->name ?? '') === 'office';
                             $canUse   = $current > 0 && ($isAdmin || $isOffice || (int) $stock->department_id === (int) $user->department_id);
                             $badge    = $current <= 2 ? 'bg-red-50 text-red-700 border-red-200'
@@ -132,13 +154,19 @@
                                 <div class="font-medium max-w-[250px] truncate">{{ $stock->item->item_name ?? '-' }}</div>
                                 <div class="text-xs text-gray-500 font-mono mt-0.5">{{ $stock->item->item_code ?? '-' }}</div>
                             </td>
-                            <td class="px-4 py-3 text-center font-medium">{{ $current + $used }}</td>
+                            <td class="px-4 py-3 text-center font-medium">{{ $initial }}</td>
+                            <td class="px-4 py-3 text-center font-medium {{ $in > 0 ? 'text-emerald-600' : 'text-gray-400' }}">{{ $in > 0 ? '+' . $in : 0 }}</td>
                             <td class="px-4 py-3 text-center font-medium text-amber-600">{{ $used }}</td>
                             <td class="px-4 py-3 text-center"><span class="rounded-md border px-2 py-0.5 text-xs font-semibold {{ $badge }}">{{ $current }}</span></td>
                             <td class="px-4 py-3 text-right text-xs text-gray-500">{{ $stock->updated_at?->format('d/m/Y H:i') }}</td>
                             <td class="px-4 py-3">
                                 <div class="flex items-center justify-end gap-1">
                                     @if($isAdmin)
+                                        <button type="button" onclick="openInModal(this)" class="{{ $small }}"
+                                                data-action="{{ route('inventory.stock.in', $stock->id) }}"
+                                                data-name="{{ $stock->item->item_name ?? '' }}">
+                                            <i data-lucide="plus" class="w-3.5 h-3.5 text-emerald-500"></i> In
+                                        </button>
                                         <button type="button" onclick="openEditStockModal(this)" class="{{ $small }}"
                                                 data-action="{{ route('inventory.stock.update-allocation', $stock->id) }}"
                                                 data-name="{{ $stock->item->item_name ?? '' }}"
@@ -148,7 +176,8 @@
                                                 data-dept="{{ $stock->department_id }}"
                                                 data-dept-name="{{ $stock->department->name ?? '-' }}"
                                                 data-stock="{{ $current }}"
-                                                data-used="{{ $used }}">
+                                                data-used="{{ $used }}"
+                                                data-in="{{ $in }}">
                                             <i data-lucide="pencil" class="w-3.5 h-3.5 text-amber-500"></i> Edit
                                         </button>
                                         <form action="{{ route('inventory.stock.destroy', $stock->id) }}" method="POST" class="inline"
@@ -167,7 +196,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="px-4 py-12 text-center text-gray-500">No stock data yet.</td></tr>
+                        <tr><td colspan="8" class="px-4 py-12 text-center text-gray-500">No stock data yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -180,6 +209,29 @@
 
 @if($isAdmin)
     @include('inventory.stock._import-modal')
+
+    {{-- MODAL BARANG MASUK --}}
+    <div id="inModal" class="{{ $overlay }}" role="dialog" aria-modal="true">
+        <div class="fixed inset-0 bg-gray-900/60" onclick="toggleModal('inModal', false)"></div>
+        <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+            <div class="{{ $card }} max-w-md">
+                <h3 class="text-base font-semibold">Add Incoming Stock</h3>
+                <p id="inName" class="text-xs text-gray-500 mb-4"></p>
+                <form id="inForm" method="POST" class="space-y-4">
+                    @csrf
+                    <div class="grid grid-cols-2 gap-3">
+                        <div><label class="{{ $label }}">Quantity</label><input type="number" name="quantity" id="inQty" min="1" required class="w-full {{ $field }}"></div>
+                        <div><label class="{{ $label }}">Received Date</label><input type="date" name="received_date" value="{{ now()->format('Y-m-d') }}" required class="w-full {{ $field }}"></div>
+                    </div>
+                    <div><label class="{{ $label }}">Note (optional)</label><input type="text" name="note" maxlength="255" class="w-full {{ $field }}"></div>
+                    <div class="flex justify-end gap-2">
+                        <button type="button" onclick="toggleModal('inModal', false)" class="{{ $btn }}">Cancel</button>
+                        <button type="submit" class="{{ $primary }}">Add Stock</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
 
     {{-- MODAL EDIT --}}
     <div id="editModal" class="{{ $overlay }}" role="dialog" aria-modal="true">
@@ -277,8 +329,19 @@
         document.body.style.overflow = show ? 'hidden' : '';
     }
 
+    function openInModal(button) {
+        el('inForm').reset();
+        el('inForm').action = button.dataset.action;
+        el('inName').textContent = button.dataset.name;
+        toggleModal('inModal', true);
+        el('inQty').focus();
+    }
+
+    let editIn = 0; // barang masuk pada baris yang sedang diedit
+
     function openEditStockModal(button) {
         const d = button.dataset;
+        editIn = Number(d.in);
         el('editForm').action = d.action;
         el('editName').value = d.name;
         el('editCode').value = d.code;
@@ -297,13 +360,13 @@
 
         el('editStock').value = d.stock;
         el('editUsed').value = d.used;
-        el('editInitial').value = Number(d.stock) + Number(d.used);
-        el('editInitial').min = d.used;
+        el('editInitial').value = Math.max(0, Number(d.stock) + Number(d.used) - editIn);
+        el('editInitial').min = Math.max(0, Number(d.used) - editIn);
         toggleModal('editModal', true);
     }
 
-    el('editInitial')?.addEventListener('input', e => el('editStock').value = e.target.value - el('editUsed').value);
-    el('editStock')?.addEventListener('input', e => el('editInitial').value = Number(e.target.value) + Number(el('editUsed').value));
+    el('editInitial')?.addEventListener('input', e => el('editStock').value = Number(e.target.value) + editIn - Number(el('editUsed').value));
+    el('editStock')?.addEventListener('input', e => el('editInitial').value = Math.max(0, Number(e.target.value) + Number(el('editUsed').value) - editIn));
 
     // Pindah halaman tanpa reload: hanya isi tabel yang diganti, posisi scroll tetap
     el('stock-table')?.addEventListener('click', async e => {
@@ -342,6 +405,7 @@
 
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
+            toggleModal('inModal', false);
             toggleModal('editModal', false);
             toggleModal('exportModal', false);
         }
