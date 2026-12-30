@@ -18,7 +18,6 @@
             ?? (!$isAdminUser ? auth()->id() : '')
     );
 
-    // Helper pencari nama default dari Master Signers berdasarkan jabatan
     $findDefaultSigner = function (array $keywords) use ($signerList): string {
         $matched = $signerList->first(function ($signer) use ($keywords) {
             $pos = mb_strtolower(trim((string) ($signer->position ?? $signer->title ?? $signer->role ?? '')));
@@ -105,7 +104,7 @@
 @endphp
 
 @section('content')
-<div class="max-w-5xl mx-auto pb-24">
+<div class="w-full px-4 sm:px-6 pb-24">
 
     {{-- PAGE HEADER --}}
     <div class="flex items-start justify-between gap-4 mb-5">
@@ -195,7 +194,7 @@
                         @else
                             <input type="text" value="AUTO-GENERATED" disabled
                                    class="w-full h-9 rounded-md border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 text-sm px-3 cursor-not-allowed">
-                            <p class="mt-1 text-[11px] text-gray-500">Nomor PR akan diisi oleh Admin saat proses review.</p>
+                            <p class="mt-1 text-[11px] text-gray-500">PR number will be assigned by Admin during review.</p>
                         @endif
                     </div>
                     <div class="sm:col-span-5">
@@ -220,7 +219,7 @@
                         <div class="relative">
                             <input type="text" id="request_by_search"
                                    value="{{ $initialRequestBy }}"
-                                   placeholder="Cari nama user..."
+                                   placeholder="Search user name..."
                                    autocomplete="off" required
                                    class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 pr-7 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
                             <button type="button" id="request_by_clear" title="Clear"
@@ -247,11 +246,11 @@
                                 </button>
                             @endforeach
                             <div id="request_by_empty" class="hidden px-3 py-2 text-[11px] text-gray-500 dark:text-gray-400">
-                                User tidak ditemukan. Nama yang diketik tetap dipakai.
+                                User not found. The typed name will still be used.
                             </div>
                         </div>
                         <p class="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
-                            History otomatis masuk ke akun user terpilih.
+                            History will automatically be recorded under the selected user account.
                         </p>
                     </div>
 
@@ -370,42 +369,42 @@
                     </div>
                 </div>
 
-                {{-- REQUIRED SPEC: dropdown label + nilai, bisa tambah baris --}}
+                {{-- REQUIRED SPEC: dropdown label + value, add row --}}
                 <div id="requiredSpecSection">
                     <div class="flex items-center justify-between mb-1.5">
                         <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
-                            Required Spec <span class="text-gray-400 font-normal">(opsional)</span>
+                            Required Spec <span class="text-gray-400 font-normal">(optional)</span>
                         </label>
                         <button type="button" onclick="addSpecRow()"
                                 class="inline-flex items-center gap-1 text-xs font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400">
                             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                            Tambah Baris
+                            Add Row
                         </button>
                     </div>
 
                     <div id="specRows" class="space-y-2"></div>
 
                     <p class="mt-1.5 text-[11px] text-gray-500">
-                        Pilih label lalu isi nilainya. Label yang sudah dipakai otomatis hilang dari pilihan. Pilih "Lainnya" untuk menulis label sendiri.
+                        Select a label and enter its value. Used labels will automatically disappear from the options. Choose "Custom" to type your own label.
                     </p>
 
                     <textarea id="required_spec" name="required_spec" style="display:none">{{ old('required_spec', $prefill['required_spec'] ?? '') }}</textarea>
                 </div>
 
-                {{-- FIELD BARU: Usulan Vendor --}}
+                {{-- Vendor Suggestion --}}
                 <div>
                     <label for="vendor_suggestion" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-                        Usulan Vendor / Link Referensi (Opsional)
+                        Vendor Suggestion / Reference Link (Optional)
                     </label>
                     <textarea id="vendor_suggestion" name="vendor_suggestion" rows="3"
-                              placeholder="Example: PT XYZ Indonesia, Monotaro, Link Shopee, etc."
+                              placeholder="Example: PT XYZ Indonesia, Monotaro, Shopee link, etc."
                               class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-y focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('vendor_suggestion') }}</textarea>
                     <p class="mt-1 text-[11px] text-gray-500">You can suggest a store name or paste a product link you found as a reference for the Admin.</p>
                 </div>
             </div>
         </section>
 
-                {{-- =========================================================
+        {{-- =========================================================
              SECTION 3 — ITEM REQUEST
         ========================================================== --}}
         <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
@@ -417,7 +416,7 @@
             </div>
 
             <div class="p-5 space-y-4">
-                {{-- Item dari Consumable Request. Nomor mulai 1000 agar tidak bentrok dengan item tambahan --}}
+                {{-- Items from Consumable Request. Index starts at 1000 to avoid collision with manual items --}}
                 @if(!empty($prefill['items']))
                     <div class="space-y-2">
                         @foreach($prefill['items'] as $item)
@@ -454,7 +453,7 @@
                     </div>
                 @endif
 
-                {{-- Input item: manual, atau tambahan di luar consumable --}}
+                {{-- Manual item input --}}
                 <div id="manualItemContainer" class="space-y-3">
                     @if(empty($prefill['items']))
                         <div class="item-row grid grid-cols-12 gap-3 items-end p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30">
@@ -492,36 +491,37 @@
                 </div>
             </div>
         </section>
+
         {{-- =========================================================
-             SECTION 4 — CUSTOM SIGNERS (PILIH SIAPA SAJA YANG IKUT TTD)
+             SECTION 4 — CUSTOM SIGNERS
         ========================================================== --}}
         <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
             <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                        Signers / TTD (Custom)
+                        Signers / Signatures (Custom)
                     </h2>
                     <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-                        Centang peran yang perlu ikut TTD pada dokumen ini (mis. <strong>HRGA</strong> untuk konsolidasi Consumable).
+                        Check the roles required to sign this document (e.g., <strong>HRGA</strong> for Consumable consolidation).
                     </p>
                 </div>
                 <div class="flex items-center gap-1.5">
                     <button type="button" onclick="applySignerPreset('consumable')"
                             class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                        Preset Consumable (HRGA)
+                        Consumable Preset (HRGA)
                     </button>
                     <button type="button" onclick="applySignerPreset('standard')"
                             class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                        Preset Standar
+                        Standard Preset
                     </button>
                 </div>
             </div>
 
             <div class="p-5 space-y-4">
-                {{-- Checkbox pilihan peran --}}
+                {{-- Role chips --}}
                 <div>
                     <span class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-2">
-                        Sertakan Penandatangan
+                        Include Signers
                     </span>
                     <div class="flex flex-wrap gap-2" id="signerRoleChips">
                         @foreach ($availableSignatureRoles as $role)
@@ -536,21 +536,21 @@
                     </div>
                 </div>
 
-                {{-- Daftar baris TTD aktif --}}
+                {{-- Active signer rows --}}
                 <div id="customSignerRows" class="space-y-2.5"></div>
 
-                {{-- Tambah peran custom di luar daftar --}}
+                {{-- Add custom role outside the list --}}
                 <div class="flex flex-wrap items-center gap-2 pt-1">
                     <input type="text" id="customRoleInput"
-                           placeholder="Tambah peran lain (mis. Dept Head, Legal, Warehouse)..."
+                           placeholder="Add another role (e.g., Dept Head, Legal, Warehouse)..."
                            class="h-9 flex-1 min-w-[220px] rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
                     <button type="button" onclick="addCustomRoleRow()"
                             class="h-9 px-3.5 rounded-md border border-primary-500 text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 text-xs font-semibold transition">
-                        + Tambah Peran
+                        + Add Role
                     </button>
                 </div>
 
-                {{-- Payload tersembunyi untuk controller --}}
+                {{-- Hidden payload for controller --}}
                 <input type="hidden" id="custom_signatures_json" name="custom_signatures_json" value="{{ $initialSignatureJson }}">
                 <input type="hidden" id="pic_name" name="pic_name" value="{{ old('pic_name', $prefill['pic_name'] ?? '') }}">
                 <input type="hidden" id="ops_manager_name" name="ops_manager_name" value="{{ old('ops_manager_name', $prefill['ops_manager_name'] ?? '') }}">
@@ -678,7 +678,7 @@
         if (signerRows.length === 0) {
             container.innerHTML = `
                 <div class="rounded-md border border-dashed border-gray-300 dark:border-gray-600 p-3 text-xs text-gray-500 dark:text-gray-400 text-center">
-                    Belum ada penandatangan dipilih. Klik chip peran di atas atau gunakan tombol preset.
+                    No signers selected yet. Click a role chip above or use a preset button.
                 </div>
             `;
             renderSignerChips();
@@ -699,13 +699,13 @@
                         <input type="text"
                                value="${escapeHtml(row.role)}"
                                oninput="updateSignerRow(${idx}, 'role', this.value)"
-                               placeholder="Peran / Jabatan"
+                               placeholder="Role / Position"
                                class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs font-semibold px-2.5">
                     </div>
                     <div class="col-span-12 sm:col-span-4">
                         <select onchange="if (this.value) updateSignerRow(${idx}, 'name', this.value)"
                                 class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5">
-                            <option value="">— Pilih Master Signer —</option>
+                            <option value="">— Select Master Signer —</option>
                             ${optionsHtml}
                         </select>
                     </div>
@@ -713,12 +713,12 @@
                         <input type="text"
                                value="${escapeHtml(row.name)}"
                                oninput="updateSignerRow(${idx}, 'name', this.value)"
-                               placeholder="Nama penandatangan"
+                               placeholder="Signer name"
                                class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3">
                     </div>
                     <div class="col-span-2 sm:col-span-1 flex justify-center">
                         <button type="button" onclick="removeSignerRow(${idx})"
-                                class="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-md transition" title="Hapus">
+                                class="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-md transition" title="Remove">
                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
                             </svg>
@@ -931,7 +931,7 @@
                 <input type="text" name="items[${manualItemIndex}][unit]" value="Pcs" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
             <div class="col-span-4 sm:col-span-1 flex justify-center pb-1">
-                <button type="button" onclick="this.closest('.item-row').remove(); toggleRequiredSpec();" class="p-2 text-rose-500 hover:bg-rose-50 rounded-md transition" title="Hapus Baris">
+                <button type="button" onclick="this.closest('.item-row').remove(); toggleRequiredSpec();" class="p-2 text-rose-500 hover:bg-rose-50 rounded-md transition" title="Remove Row">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                 </button>
             </div>
@@ -948,7 +948,7 @@
         'Color', 'Power', 'Voltage', 'Current', 'Weight', 'Size', 'Length', 'Width',
         'Height', 'Thickness', 'Warranty', 'Standard / Certification', 'Origin / Country'
     ];
-    const SPEC_CUSTOM = 'Lainnya (ketik sendiri)';
+    const SPEC_CUSTOM = 'Custom (type manually)';
 
     function specInputClass() {
         return 'w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none';
@@ -1003,7 +1003,7 @@
             row.dataset.label = '';
             custom.classList.remove('hidden');
             if (label) custom.value = label;
-            text.textContent = 'Lainnya';
+            text.textContent = 'Custom';
             text.classList.remove('text-gray-400');
             if (!label) custom.focus();
         } else {
@@ -1011,7 +1011,7 @@
             row.dataset.label = label || '';
             custom.classList.add('hidden');
             custom.value = '';
-            text.textContent = label || '-- Pilih Label --';
+            text.textContent = label || '-- Select Label --';
             text.classList.toggle('text-gray-400', !label);
         }
         syncRequiredSpec();
@@ -1033,22 +1033,22 @@
         row.innerHTML = `
             <div class="col-span-12 sm:col-span-4 relative">
                 <button type="button" class="spec-label-btn w-full h-9 flex items-center justify-between gap-2 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 text-gray-900 dark:text-gray-100 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
-                    <span class="spec-label-text truncate text-gray-400">-- Pilih Label --</span>
+                    <span class="spec-label-text truncate text-gray-400">-- Select Label --</span>
                     <svg class="w-4 h-4 flex-shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
                 </button>
-                <input type="text" placeholder="Tulis nama label..." class="spec-custom-label hidden mt-1.5 ${specInputClass()}">
+                <input type="text" placeholder="Type label name..." class="spec-custom-label hidden mt-1.5 ${specInputClass()}">
                 <div class="spec-panel hidden absolute z-30 left-0 top-10 w-64 max-w-[85vw] rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 shadow-lg">
                     <div class="p-2">
-                        <input type="text" placeholder="Cari label..." class="spec-search w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2.5 focus:outline-none focus:border-primary-500">
+                        <input type="text" placeholder="Search label..." class="spec-search w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2.5 focus:outline-none focus:border-primary-500">
                     </div>
                     <ul class="spec-list max-h-52 overflow-y-auto pb-1"></ul>
                 </div>
             </div>
             <div class="col-span-10 sm:col-span-7">
-                <input type="text" placeholder="Nilai (contoh: 220V)" class="spec-value ${specInputClass()}">
+                <input type="text" placeholder="Value (e.g., 220V)" class="spec-value ${specInputClass()}">
             </div>
             <div class="col-span-2 sm:col-span-1 flex justify-center pt-1">
-                <button type="button" class="spec-remove p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-md transition" title="Hapus baris">
+                <button type="button" class="spec-remove p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-md transition" title="Remove row">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
