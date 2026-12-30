@@ -71,11 +71,24 @@ class DashboardController extends Controller
             ];
         }
 
-        $agg = DepartmentStock::whereIn('department_id', $ids)
+        // Logika low stock mengikuti items.minimum_stock (tanpa fallback wajib 5):
+        //   minimum_stock > 0  -> low jika stock <= minimum_stock + buffer (20%, min 2)
+        //   minimum_stock <= 0 -> low hanya jika stock <= 0 (habis)
+        $agg = DepartmentStock::query()
+            ->join('items', 'items.id', '=', 'department_stocks.item_id')
+            ->whereIn('department_stocks.department_id', $ids)
             ->selectRaw('
-                COUNT(DISTINCT item_id) as total_items,
-                COALESCE(SUM(stock), 0) as total_stock,
-                SUM(CASE WHEN stock <= 5 THEN 1 ELSE 0 END) as low_stock_count
+                COUNT(DISTINCT department_stocks.item_id) as total_items,
+                COALESCE(SUM(department_stocks.stock), 0) as total_stock,
+                SUM(CASE
+                    WHEN COALESCE(items.minimum_stock, 0) > 0
+                         AND department_stocks.stock <= items.minimum_stock + GREATEST(2, CEIL(items.minimum_stock * 0.2))
+                    THEN 1
+                    WHEN COALESCE(items.minimum_stock, 0) <= 0
+                         AND department_stocks.stock <= 0
+                    THEN 1
+                    ELSE 0
+                END) as low_stock_count
             ')
             ->first();
 
@@ -234,9 +247,24 @@ class DashboardController extends Controller
             ];
         }
 
+        // Logika low stock / will be order mengikuti items.minimum_stock:
+        //   minimum_stock > 0  -> stock <= minimum_stock + buffer (20%, min 2)
+        //   minimum_stock <= 0 -> hanya stock <= 0 (habis)
         $lowStockDeptStocks = (clone $deptStockQuery)
             ->with(['item.category', 'item.unit', 'department'])
-            ->where('stock', '<=', 5)
+            ->where(function ($q) {
+                $q->whereHas('item', function ($itemQ) {
+                    $itemQ->where('items.minimum_stock', '>', 0)
+                          ->whereRaw('department_stocks.stock <= items.minimum_stock + GREATEST(2, CEIL(items.minimum_stock * 0.2))');
+                })->orWhere(function ($q2) {
+                    $q2->whereHas('item', function ($itemQ) {
+                        $itemQ->where(function ($minQ) {
+                            $minQ->whereNull('items.minimum_stock')
+                                 ->orWhere('items.minimum_stock', '<=', 0);
+                        });
+                    })->where('department_stocks.stock', '<=', 0);
+                });
+            })
             ->get();
 
         $lowStockItems = $lowStockDeptStocks->map(function ($deptStock) use ($divisionGroups) {
