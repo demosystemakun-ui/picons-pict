@@ -28,7 +28,7 @@
 
         <a href="{{ route('users.create') }}"
            class="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-2 rounded-lg">
-            <i data-lucide="plus" class="w-4 h-4"></i> Tambah User
+            <i data-lucide="plus" class="w-4 h-4"></i> Add User
         </a>
     </div>
 
@@ -37,12 +37,12 @@
             <table class="w-full text-sm">
                <thead class="bg-gray-50 dark:bg-gray-700/50 text-gray-500 dark:text-gray-400 text-xs uppercase">
     <tr>
-        <th class="text-left px-5 py-3">Nama</th>
+        <th class="text-left px-5 py-3">Name</th>
         <th class="text-left px-5 py-3">Email</th>
-        <th class="text-left px-5 py-3">Departemen</th>
-        <th class="text-left px-5 py-3">Divisi</th>
+        <th class="text-left px-5 py-3">Department</th>
+        <th class="text-left px-5 py-3">Division</th>
         <th class="text-left px-5 py-3">Role</th>
-        <th class="text-right px-5 py-3">Aksi</th>
+        <th class="text-right px-5 py-3">Actions</th>
     </tr>
 </thead>
 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
