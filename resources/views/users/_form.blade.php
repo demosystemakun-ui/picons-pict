@@ -23,7 +23,7 @@
     {{-- ═══ FIELD NOMOR WHATSAPP ═══ --}}
     <div>
         <label class="block text-sm font-medium mb-1">
-            Nomor WhatsApp
+            WhatsApp Number
             <span class="text-gray-400 font-normal text-xs">(format: 628xxxxxxxxx)</span>
         </label>
         <input type="text" name="phone_number" value="{{ old('phone_number', $user->phone_number) }}"
@@ -41,14 +41,14 @@
     </div>
 
     <div>
-        <label class="block text-sm font-medium mb-1">Konfirmasi Password</label>
+        <label class="block text-sm font-medium mb-1">Confirm Password</label>
         <input type="password" name="password_confirmation" class="{{ $input }}" autocomplete="new-password" @if(!$isEdit) required @endif>
     </div>
 
     <div>
         <label class="block text-sm font-medium mb-1">Role</label>
         <select name="role" class="{{ $input }}" required>
-            <option value="">-- Pilih Role --</option>
+            <option value="">-- Select Role --</option>
             @foreach ($roles as $r)
                 <option value="{{ $r->name }}" @selected($currentRole == $r->name)>{{ $r->name }}</option>
             @endforeach
@@ -57,9 +57,9 @@
     </div>
 
     <div>
-        <label class="block text-sm font-medium mb-1">Departemen</label>
+        <label class="block text-sm font-medium mb-1">Department</label>
         <select name="department_id" class="{{ $input }}">
-            <option value="">-- Tanpa Departemen --</option>
+            <option value="">-- No Department --</option>
             @foreach ($departments as $d)
                 <option value="{{ $d->id }}" @selected(old('department_id', $user->department_id) == $d->id)>{{ $d->name }}</option>
             @endforeach
