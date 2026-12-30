@@ -51,7 +51,6 @@
           class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
         @csrf
 
-        {{-- Card Header --}}
         <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50">
             <div class="flex items-center gap-3">
                 <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400">
@@ -66,9 +65,7 @@
             </div>
         </header>
 
-        {{-- Card Body --}}
         <div class="p-6 space-y-5">
-
             {{-- Departemen --}}
             <div>
                 <label for="department_id" class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
@@ -168,7 +165,6 @@
             </div>
         </div>
 
-        {{-- Card Footer --}}
         <footer class="px-6 py-4 border-t border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 flex items-center justify-end gap-3">
             <a href="{{ route('inventory.stock.index') }}"
                class="inline-flex items-center justify-center rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition">
@@ -191,7 +187,7 @@
         <div id="newItemModalBackdrop" class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity"></div>
 
         <div class="relative w-full max-w-md transform overflow-hidden rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-left shadow-xl transition-all">
-            <form id="newItemForm">
+            <form id="newItemForm" enctype="multipart/form-data">
                 <div class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
                     <h3 class="text-base font-semibold text-gray-900 dark:text-white" id="modal-title">
                         Tambah Barang Baru
@@ -247,6 +243,25 @@
                             @endforeach
                         </select>
                     </div>
+
+                    <div id="newItemDropZone" class="rounded-lg border border-dashed border-gray-300 dark:border-gray-600 bg-gray-50/70 dark:bg-gray-900/40 p-3 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <label for="new_item_image" class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                                Foto Barang (Upload / Paste Ctrl+V / Drop / URL)
+                            </label>
+                            <span id="newItemImgBadge" class="font-mono text-[10px] text-gray-400"></span>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <img id="newItemImagePreview" src="" alt="Preview barang"
+                                 class="hidden h-12 w-12 rounded-lg object-cover border border-gray-200 dark:border-gray-700 shrink-0 bg-white">
+                            <div class="flex-1 min-w-0 space-y-1.5">
+                                <input type="file" id="new_item_image" name="image" accept="image/png,image/jpeg,image/webp,image/gif"
+                                       class="block w-full text-xs text-gray-500 dark:text-gray-400 file:mr-2 file:rounded-md file:border file:border-gray-300 dark:file:border-gray-600 file:bg-white dark:file:bg-gray-800 file:px-2 file:py-1 file:text-xs file:font-medium">
+                                <input type="text" id="new_item_image_url" name="image_url" placeholder="Atau URL gambar (https://...)"
+                                       class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2.5 py-1.5 text-xs text-gray-900 dark:text-white">
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="px-6 py-4 border-t border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 flex justify-end gap-2">
@@ -290,6 +305,12 @@ document.addEventListener('DOMContentLoaded', function () {
     const newItemError = document.getElementById('newItemError');
     const btnSubmit = document.getElementById('btnSubmitNewItem');
 
+    const newItemDropZone = document.getElementById('newItemDropZone');
+    const newItemImageInput = document.getElementById('new_item_image');
+    const newItemImageUrl = document.getElementById('new_item_image_url');
+    const newItemImagePreview = document.getElementById('newItemImagePreview');
+    const newItemImgBadge = document.getElementById('newItemImgBadge');
+
     let availableItems = [];
     let filteredItems = [];
     let activeIndex = -1;
@@ -325,9 +346,7 @@ document.addEventListener('DOMContentLoaded', function () {
         itemSearchInput.value = `${item.item_code} — ${item.item_name}`;
         isFilteringQuery = false;
         btnClearItemSearch.classList.remove('hidden');
-        if (closeAfter) {
-            closeDropdown();
-        }
+        if (closeAfter) closeDropdown();
     }
 
     function clearSelectedItem(focusInput = true) {
@@ -396,10 +415,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 btn.appendChild(unitBadge);
             }
 
-            btn.addEventListener('click', function () {
-                selectItem(item, true);
-            });
-
+            btn.addEventListener('click', () => selectItem(item, true));
             itemDropdownList.appendChild(btn);
         });
 
@@ -474,9 +490,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
             if (selectedItemId) {
                 const matched = availableItems.find(it => String(it.id) === String(selectedItemId));
-                if (matched) {
-                    selectItem(matched, true);
-                }
+                if (matched) selectItem(matched, true);
             }
         } catch (error) {
             console.error('Error loading items:', error);
@@ -489,6 +503,86 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         }
     }
+
+    function setNewItemPreview(src, label = '') {
+        if (newItemImgBadge) newItemImgBadge.textContent = label;
+        if (src) {
+            newItemImagePreview.src = src;
+            newItemImagePreview.classList.remove('hidden');
+        } else {
+            newItemImagePreview.removeAttribute('src');
+            newItemImagePreview.classList.add('hidden');
+        }
+    }
+
+    function applyFileToNewItem(file, label = 'FILE') {
+        if (!file || !file.type.startsWith('image/')) return;
+        if (newItemImageInput && typeof DataTransfer !== 'undefined') {
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            newItemImageInput.files = dt.files;
+        }
+        if (newItemImageUrl) newItemImageUrl.value = '';
+        const reader = new FileReader();
+        reader.onload = ev => setNewItemPreview(ev.target?.result || '', label);
+        reader.readAsDataURL(file);
+    }
+
+    newItemImageInput?.addEventListener('change', function () {
+        const f = this.files && this.files[0];
+        if (f) applyFileToNewItem(f, 'UPLOAD');
+    });
+
+    newItemImageUrl?.addEventListener('input', function () {
+        const val = this.value.trim();
+        if (!val) {
+            setNewItemPreview('', '');
+            return;
+        }
+        if (newItemImageInput) newItemImageInput.value = '';
+        setNewItemPreview(val, 'URL');
+    });
+
+    ['dragenter', 'dragover'].forEach(evt => {
+        newItemDropZone?.addEventListener(evt, e => {
+            e.preventDefault();
+            newItemDropZone.classList.add('border-primary-500');
+        });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+        newItemDropZone?.addEventListener(evt, e => {
+            e.preventDefault();
+            newItemDropZone.classList.remove('border-primary-500');
+        });
+    });
+    newItemDropZone?.addEventListener('drop', e => {
+        const f = e.dataTransfer?.files?.[0];
+        if (f) applyFileToNewItem(f, 'DROP');
+    });
+
+    document.addEventListener('paste', function (e) {
+        if (!modal || modal.classList.contains('hidden')) return;
+        const items = e.clipboardData?.items || [];
+        for (const item of items) {
+            if (item.kind === 'file' && item.type.startsWith('image/')) {
+                const raw = item.getAsFile();
+                if (raw) {
+                    const ext = (item.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+                    const file = new File([raw], `pasted-item-${Date.now()}.${ext}`, { type: item.type });
+                    applyFileToNewItem(file, 'PASTED');
+                    e.preventDefault();
+                    return;
+                }
+            }
+        }
+        const text = e.clipboardData?.getData('text')?.trim() || '';
+        if (/^https?:\/\/\S+/i.test(text) && document.activeElement !== newItemImageUrl && newItemImageUrl) {
+            newItemImageUrl.value = text;
+            if (newItemImageInput) newItemImageInput.value = '';
+            setNewItemPreview(text, 'PASTED URL');
+            e.preventDefault();
+        }
+    });
 
     stockCreateForm.addEventListener('submit', function (e) {
         if (!itemSearchInput.disabled && !itemSelect.value) {
@@ -540,14 +634,10 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 
-    btnClearItemSearch.addEventListener('click', function () {
-        clearSelectedItem(true);
-    });
+    btnClearItemSearch.addEventListener('click', () => clearSelectedItem(true));
 
-    document.addEventListener('click', function (e) {
-        if (!itemSearchWrapper.contains(e.target)) {
-            closeDropdown();
-        }
+    document.addEventListener('click', e => {
+        if (!itemSearchWrapper.contains(e.target)) closeDropdown();
     });
 
     departmentSelect.addEventListener('change', function () {
@@ -567,6 +657,7 @@ document.addEventListener('DOMContentLoaded', function () {
         closeDropdown();
         newItemError.classList.add('hidden');
         newItemError.textContent = '';
+        setNewItemPreview('', '');
         modal.classList.remove('hidden');
         document.getElementById('new_item_code').focus();
     }
@@ -574,6 +665,7 @@ document.addEventListener('DOMContentLoaded', function () {
     function closeModal() {
         modal.classList.add('hidden');
         newItemForm.reset();
+        setNewItemPreview('', '');
     }
 
     btnOpen.addEventListener('click', openModal);
@@ -587,25 +679,33 @@ document.addEventListener('DOMContentLoaded', function () {
         btnSubmit.disabled = true;
         btnSubmit.textContent = 'Menyimpan...';
 
+        const codeVal = document.getElementById('new_item_code').value.trim();
+        const nameVal = document.getElementById('new_item_name').value.trim();
+        const categoryVal = document.getElementById('new_category_id').value;
+        const unitVal = document.getElementById('new_unit_id').value;
+        const imageUrlVal = newItemImageUrl ? newItemImageUrl.value.trim() : '';
         const selectedUnitText = document.getElementById('new_unit_id').selectedOptions[0]?.textContent?.trim() || 'Unit';
-        const payload = {
-            department_id: departmentSelect.value,
-            item_code: document.getElementById('new_item_code').value.trim(),
-            item_name: document.getElementById('new_item_name').value.trim(),
-            category_id: document.getElementById('new_category_id').value,
-            unit_id: document.getElementById('new_unit_id').value,
-        };
+
+        const formData = new FormData();
+        formData.append('department_id', departmentSelect.value);
+        formData.append('item_code', codeVal);
+        formData.append('item_name', nameVal);
+        formData.append('category_id', categoryVal);
+        formData.append('unit_id', unitVal);
+        if (imageUrlVal) formData.append('image_url', imageUrlVal);
+        if (newItemImageInput?.files && newItemImageInput.files[0]) {
+            formData.append('image', newItemImageInput.files[0]);
+        }
 
         try {
             const response = await fetch(storeItemUrl, {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json',
                     'Accept': 'application/json',
                     'X-CSRF-TOKEN': '{{ csrf_token() }}',
                     'X-Requested-With': 'XMLHttpRequest'
                 },
-                body: JSON.stringify(payload)
+                body: formData
             });
 
             const data = await response.json();
@@ -615,8 +715,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
             const createdItem = data.item || data.data || {
                 id: data.id,
-                item_code: payload.item_code,
-                item_name: payload.item_name,
+                item_code: codeVal,
+                item_name: nameVal,
                 unit: selectedUnitText
             };
 

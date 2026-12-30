@@ -16,6 +16,7 @@
     $th          = 'px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider';
     $overlay     = 'fixed inset-0 z-50 hidden overflow-y-auto';
     $card        = 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white rounded-xl w-full p-6 shadow-xl border border-gray-200 dark:border-gray-700';
+    $r2Base      = rtrim((string) (config('filesystems.disks.r2.url') ?: env('R2_PUBLIC_URL', '')), '/');
 @endphp
 
 <div class="max-w-7xl mx-auto space-y-6 pb-12">
@@ -123,6 +124,11 @@
                             $canUse   = $current > 0 && ($isAdmin || $isOffice || (int) $stock->department_id === (int) $user->department_id);
                             $badge    = $current <= 2 ? 'bg-red-50 text-red-700 border-red-200'
                                       : ($current <= 5 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200');
+                            $rawImg   = trim((string) ($stock->item->image ?? $stock->item->image_path ?? $stock->item->image_url ?? ''));
+                            $itemImg  = $rawImg === '' ? ''
+                                      : (\Illuminate\Support\Str::startsWith($rawImg, ['http://', 'https://', '/'])
+                                          ? $rawImg
+                                          : ($r2Base !== '' ? $r2Base . '/' . ltrim($rawImg, '/') : \Illuminate\Support\Facades\Storage::disk('r2')->url($rawImg)));
                         @endphp
                         <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50">
                             <td class="px-4 py-3">
@@ -132,8 +138,20 @@
                                 @endif
                             </td>
                             <td class="px-4 py-3">
-                                <div class="font-medium max-w-[250px] truncate">{{ $stock->item->item_name ?? '-' }}</div>
-                                <div class="text-xs text-gray-500 font-mono mt-0.5">{{ $stock->item->item_code ?? '-' }}</div>
+                                <div class="flex items-center gap-3">
+                                    @if($itemImg)
+                                        <img src="{{ $itemImg }}" alt="{{ $stock->item->item_name ?? '' }}"
+                                             class="h-9 w-9 rounded-md object-cover border border-gray-200 dark:border-gray-700 shrink-0">
+                                    @else
+                                        <div class="h-9 w-9 rounded-md border border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-[10px] text-gray-400 shrink-0">
+                                            IMG
+                                        </div>
+                                    @endif
+                                    <div class="min-w-0">
+                                        <div class="font-medium max-w-[220px] truncate">{{ $stock->item->item_name ?? '-' }}</div>
+                                        <div class="text-xs text-gray-500 font-mono mt-0.5">{{ $stock->item->item_code ?? '-' }}</div>
+                                    </div>
+                                </div>
                             </td>
                             <td class="px-4 py-3 text-center font-medium">{{ $initial }}</td>
                             <td class="px-4 py-3 text-center font-medium {{ $in > 0 ? 'text-emerald-600' : 'text-gray-400' }}">{{ $in > 0 ? '+' . $in : 0 }}</td>
@@ -154,6 +172,7 @@
                                                 data-code="{{ $stock->item->item_code ?? '' }}"
                                                 data-category="{{ $stock->item->category_id ?? '' }}"
                                                 data-unit="{{ $stock->item->unit_id ?? '' }}"
+                                                data-image="{{ $itemImg }}"
                                                 data-dept="{{ $stock->department_id }}"
                                                 data-dept-name="{{ $stock->department->name ?? '-' }}"
                                                 data-stock="{{ $current }}"
@@ -220,7 +239,7 @@
         <div class="relative z-10 flex items-center justify-center min-h-full p-4">
             <div class="{{ $card }} max-w-lg">
                 <h3 class="text-base font-semibold mb-4">Edit Item & Stock</h3>
-                <form id="editForm" method="POST" class="space-y-4">
+                <form id="editForm" method="POST" enctype="multipart/form-data" class="space-y-4">
                     @csrf
                     @method('PATCH')
                     <div><label class="{{ $label }}">Item Name</label><input type="text" name="item_name" id="editName" required maxlength="255" class="w-full {{ $field }}"></div>
@@ -245,7 +264,42 @@
                             </select>
                         </div>
                     </div>
-                    <p class="text-xs text-amber-600">Name, code, category, and unit apply to all departments.</p>
+
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <label class="{{ $label }} mb-0">Item Photo (Upload / Paste Ctrl+V / Drag & Drop / URL)</label>
+                            <button type="button" id="editImgClearBtn" onclick="clearEditImage()" class="hidden text-[11px] font-medium text-red-600 hover:underline">
+                                Clear Photo
+                            </button>
+                        </div>
+
+                        <div id="editDropZone"
+                             class="rounded-lg border border-dashed border-gray-300 dark:border-gray-600 bg-gray-50/70 dark:bg-gray-900/40 p-3 transition">
+                            <div class="flex items-center gap-3">
+                                <img id="editImagePreview" src="" alt="Item preview"
+                                     class="hidden h-16 w-16 rounded-lg object-cover border border-gray-200 dark:border-gray-700 shrink-0 bg-white">
+                                <div id="editImagePlaceholder"
+                                     class="h-16 w-16 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-[10px] text-gray-400 shrink-0 bg-white dark:bg-gray-900">
+                                    No Photo
+                                </div>
+
+                                <div class="flex-1 min-w-0 space-y-2">
+                                    <input type="file" name="image" id="editImageInput" accept="image/png,image/jpeg,image/webp,image/gif"
+                                           class="block w-full text-xs text-gray-500 dark:text-gray-400 file:mr-2.5 file:rounded-md file:border file:border-gray-300 dark:file:border-gray-600 file:bg-white dark:file:bg-gray-800 file:px-2.5 file:py-1 text-xs font-medium file:text-gray-700 dark:file:text-gray-200 hover:file:bg-gray-100">
+
+                                    <input type="text" name="image_url" id="editImageUrl" placeholder="Atau paste / masukkan URL gambar (https://...)"
+                                           class="w-full {{ $field }} text-xs">
+
+                                    <div class="flex items-center justify-between text-[11px] text-gray-400">
+                                        <span>Klik di sini lalu tekan <kbd class="rounded border border-gray-300 dark:border-gray-600 px-1 py-0.5 font-mono text-[10px]">Ctrl+V</kbd> atau seret file</span>
+                                        <span id="editImgSourceBadge" class="font-mono text-[10px] text-slate-500"></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <p class="text-xs text-amber-600">Name, photo, code, category, and unit apply to all departments.</p>
                     <div>
                         <label class="{{ $label }}">Inventory Allocation</label>
                         <select name="department_id" id="editDept" required class="w-full {{ $field }}">
@@ -318,18 +372,71 @@
         el('inQty').focus();
     }
 
-    let editIn = 0; // barang masuk pada baris yang sedang diedit
+    let editIn = 0;
+
+    function renderEditImage(src, badgeText = '') {
+        const img = el('editImagePreview');
+        const placeholder = el('editImagePlaceholder');
+        const clearBtn = el('editImgClearBtn');
+        const badge = el('editImgSourceBadge');
+
+        if (badge) badge.textContent = badgeText;
+
+        if (src) {
+            if (img) {
+                img.src = src;
+                img.classList.remove('hidden');
+            }
+            placeholder?.classList.add('hidden');
+            clearBtn?.classList.remove('hidden');
+        } else {
+            if (img) {
+                img.removeAttribute('src');
+                img.classList.add('hidden');
+            }
+            placeholder?.classList.remove('hidden');
+            clearBtn?.classList.add('hidden');
+        }
+    }
+
+    function applyFileToEditInput(file, sourceLabel = 'FILE') {
+        if (!file || !file.type.startsWith('image/')) return false;
+        const fileInput = el('editImageInput');
+        if (fileInput && typeof DataTransfer !== 'undefined') {
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            fileInput.files = dt.files;
+        }
+        if (el('editImageUrl')) el('editImageUrl').value = '';
+
+        const reader = new FileReader();
+        reader.onload = ev => renderEditImage(ev.target?.result || '', sourceLabel);
+        reader.readAsDataURL(file);
+        return true;
+    }
+
+    function clearEditImage() {
+        if (el('editImageInput')) el('editImageInput').value = '';
+        if (el('editImageUrl')) el('editImageUrl').value = '';
+        renderEditImage('', '');
+    }
 
     function openEditStockModal(button) {
         const d = button.dataset;
-        editIn = Number(d.in);
+        editIn = Number(d.in || 0);
+        el('editForm').reset();
         el('editForm').action = d.action;
-        el('editName').value = d.name;
-        el('editCode').value = d.code;
-        el('editCategory').value = d.category;
-        el('editUnit').value = d.unit;
+        el('editName').value = d.name || '';
+        el('editCode').value = d.code || '';
+        el('editCategory').value = d.category || '';
+        el('editUnit').value = d.unit || '';
 
-        // Departemen saat ini tetap tersedia walau bukan Office/Exim/Domestic
+        const existingImg = d.image || '';
+        if (el('editImageUrl')) {
+            el('editImageUrl').value = /^https?:\/\//i.test(existingImg) ? existingImg : '';
+        }
+        renderEditImage(existingImg, existingImg ? 'CURRENT' : '');
+
         const dept = el('editDept');
         dept.querySelectorAll('[data-temp]').forEach(o => o.remove());
         if (![...dept.options].some(o => o.value === d.dept)) {
@@ -339,17 +446,76 @@
         }
         dept.value = d.dept;
 
-        el('editStock').value = d.stock;
-        el('editUsed').value = d.used;
-        el('editInitial').value = Math.max(0, Number(d.stock) + Number(d.used) - editIn);
-        el('editInitial').min = Math.max(0, Number(d.used) - editIn);
+        el('editStock').value = d.stock ?? 0;
+        el('editUsed').value = d.used ?? 0;
+        el('editInitial').value = Math.max(0, Number(d.stock || 0) + Number(d.used || 0) - editIn);
+        el('editInitial').min = Math.max(0, Number(d.used || 0) - editIn);
         toggleModal('editModal', true);
     }
+
+    el('editImageInput')?.addEventListener('change', function () {
+        const file = this.files && this.files[0];
+        if (file) applyFileToEditInput(file, 'UPLOAD');
+    });
+
+    el('editImageUrl')?.addEventListener('input', function () {
+        const url = this.value.trim();
+        if (!url) {
+            renderEditImage('', '');
+            return;
+        }
+        if (el('editImageInput')) el('editImageInput').value = '';
+        renderEditImage(url, 'URL');
+    });
+
+    const dropZone = el('editDropZone');
+    ['dragenter', 'dragover'].forEach(evt => {
+        dropZone?.addEventListener(evt, e => {
+            e.preventDefault();
+            dropZone.classList.add('border-slate-900', 'dark:border-white');
+        });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+        dropZone?.addEventListener(evt, e => {
+            e.preventDefault();
+            dropZone.classList.remove('border-slate-900', 'dark:border-white');
+        });
+    });
+    dropZone?.addEventListener('drop', e => {
+        const file = e.dataTransfer?.files?.[0];
+        if (file) applyFileToEditInput(file, 'DROP');
+    });
+
+    document.addEventListener('paste', function (e) {
+        const modalVisible = el('editModal') && !el('editModal').classList.contains('hidden');
+        if (!modalVisible) return;
+
+        const items = e.clipboardData?.items || [];
+        for (const item of items) {
+            if (item.kind === 'file' && item.type.startsWith('image/')) {
+                const rawFile = item.getAsFile();
+                if (rawFile) {
+                    const ext = (item.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+                    const namedFile = new File([rawFile], `pasted-item-${Date.now()}.${ext}`, { type: item.type });
+                    applyFileToEditInput(namedFile, 'PASTED');
+                    e.preventDefault();
+                    return;
+                }
+            }
+        }
+
+        const text = e.clipboardData?.getData('text')?.trim() || '';
+        if (/^https?:\/\/\S+/i.test(text) && document.activeElement !== el('editImageUrl') && el('editImageUrl')) {
+            el('editImageUrl').value = text;
+            if (el('editImageInput')) el('editImageInput').value = '';
+            renderEditImage(text, 'PASTED URL');
+            e.preventDefault();
+        }
+    });
 
     el('editInitial')?.addEventListener('input', e => el('editStock').value = Number(e.target.value) + editIn - Number(el('editUsed').value));
     el('editStock')?.addEventListener('input', e => el('editInitial').value = Math.max(0, Number(e.target.value) + Number(el('editUsed').value) - editIn));
 
-    // Pindah halaman tanpa reload: hanya isi tabel yang diganti, posisi scroll tetap
     el('stock-table')?.addEventListener('click', async e => {
         const link = e.target.closest('a[href]');
         if (!link || !new URL(link.href).searchParams.has('page')) return;
@@ -361,7 +527,6 @@
         table.setAttribute('aria-busy', 'true');
         table.style.opacity = '0.5';
 
-        // Samakan protokol dengan halaman ini supaya tidak diblokir sebagai mixed content
         const url = new URL(link.href);
         url.protocol = location.protocol;
 
@@ -375,7 +540,7 @@
             history.pushState({ stockPage: true }, '', url);
             window.lucide?.createIcons();
         } catch (error) {
-            location.href = url; // cadangan: pindah halaman seperti biasa
+            location.href = url;
         } finally {
             table.removeAttribute('aria-busy');
             table.style.opacity = '';
