@@ -520,19 +520,20 @@ class InventoryStockController extends Controller
 
  public function getItemsByDepartment(Request $request)
 {
-    $departmentId = (int)$request->get('department_id');
-    $usableIds    =$this->usableDepartmentIds();
+    $departmentId = (int) $request->get('department_id');
+    $usableIds    = $this->usableDepartmentIds();
 
-    if (! $departmentId \vert{}\vert{} ($usableIds !== null && ! in_array($departmentId,$usableIds, true))) {
+    if (! $departmentId || ($usableIds !== null && ! in_array($departmentId, $usableIds, true))) {
         return response()->json([]);
     }
 
-    if ($request->boolean('all_active')) {$items = Item::query()
+    if ($request->boolean('all_active')) {
+        $items = Item::query()
             ->where('status', 'active')
             ->orderBy('item_name')
             ->get(['id', 'item_code', 'item_name']);
     } else {
-        $items = Item::whereHas('departmentStocks', fn ($q) => $q->where('department_id',$departmentId))
+        $items = Item::whereHas('departmentStocks', fn ($q) => $q->where('department_id', $departmentId))
             ->where('status', 'active')
             ->orderBy('item_name')
             ->get(['id', 'item_code', 'item_name']);
@@ -540,6 +541,7 @@ class InventoryStockController extends Controller
 
     return response()->json($items);
 }
+
 
 
 
