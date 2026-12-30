@@ -550,17 +550,17 @@ class ReportController extends Controller
                 $unitLabel = $item->unit->name ?? ($item->unit->code ?? 'Pcs');
 
                 // ── Ambang batas "Will be order" ───────────────────────────
-                // 1. Habis            : remaining <= 0
-                // 2. Mencapai batas   : remaining <= minimum_stock
-                // 3. Mendekati batas  : remaining <= threshold + buffer
-                // Jika minimum_stock belum di-set (0/null), pakai default 5.
-                $minStock  = (float) ($item->minimum_stock ?? 0);
-                $threshold = $minStock > 0 ? $minStock : 5;
+                // TIDAK ADA fallback wajib 5.
+                // minimum_stock = 0  → tanpa batas minimum khusus → hanya trigger jika habis (remaining <= 0).
+                // minimum_stock > 0  → trigger saat mencapai batas atau mendekati (buffer 20%, minimal 2).
+                $minStock = (float) ($item->minimum_stock ?? 0);
 
-                // Buffer 20% dari threshold, minimal 2 unit
-                $buffer = max(2, (int) ceil($threshold * 0.2));
-
-                $remark = ($remaining <= ($threshold + $buffer)) ? 'Will be order' : '';
+                if ($minStock > 0) {
+                    $buffer = max(2, (int) ceil($minStock * 0.2));
+                    $remark = ($remaining <= ($minStock + $buffer)) ? 'Will be order' : '';
+                } else {
+                    $remark = ($remaining <= 0) ? 'Will be order' : '';
+                }
 
                 $rows[] = [
                     'no'           => $no++,
