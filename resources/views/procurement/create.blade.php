@@ -39,7 +39,11 @@
         'HRGA'         => $findDefaultSigner(['hrga', 'hr & ga', 'hrd', 'general affair', 'ga']),
         'PIC'          => $initialRequestBy,
         'Ops Manager'  => $findDefaultSigner(['manager operational', 'operational manager', 'ops manager', 'ops. mgr', 'ops mgr']),
+        'FEM Manager'  => $findDefaultSigner(['fem. mgr', 'fem mgr', 'fem manager', 'fem']),
         'COO'          => $findDefaultSigner(['coo', 'chief operating officer']),
+        'Accounting'   => $findDefaultSigner(['accounting', 'finance', 'akuntansi']),
+        'CFO'          => $findDefaultSigner(['cfo', 'chief financial officer']),
+        'CEO'          => $findDefaultSigner(['ceo', 'director', 'direktur']),
     ];
 
     $availableSignatureRoles = array_keys($defaultRoleNames);
@@ -70,12 +74,13 @@
     } else {
         $presetRoles = $isConsumablePrefill
             ? ['HRGA', 'PIC', 'Ops Manager']
-            : ['PIC', 'Ops Manager', 'COO'];
+            : ['PIC', 'Ops Manager', 'FEM Manager', 'COO'];
 
         foreach ($presetRoles as $role) {
             $prefillKey = match ($role) {
                 'PIC'         => 'pic_name',
                 'Ops Manager' => 'ops_manager_name',
+                'FEM Manager' => 'fem_manager_name',
                 'COO'         => 'coo_name',
                 default       => null,
             };
@@ -101,7 +106,7 @@
 @section('content')
 <div class="w-full px-4 sm:px-6 pb-12">
 
-    {{-- PAGE HEADER (tanpa tombol submit duplikat) --}}
+    {{-- PAGE HEADER --}}
     <div class="mb-4">
         <div class="flex items-center gap-2 flex-wrap">
             <h1 class="text-base font-semibold text-gray-900 dark:text-white">
@@ -537,11 +542,12 @@
                 <input type="hidden" id="custom_signatures_json" name="custom_signatures_json" value="{{ $initialSignatureJson }}">
                 <input type="hidden" id="pic_name" name="pic_name" value="{{ old('pic_name', $prefill['pic_name'] ?? '') }}">
                 <input type="hidden" id="ops_manager_name" name="ops_manager_name" value="{{ old('ops_manager_name', $prefill['ops_manager_name'] ?? '') }}">
+                <input type="hidden" id="fem_manager_name" name="fem_manager_name" value="{{ old('fem_manager_name', $prefill['fem_manager_name'] ?? '') }}">
                 <input type="hidden" id="coo_name" name="coo_name" value="{{ old('coo_name', $prefill['coo_name'] ?? '') }}">
             </div>
         </section>
 
-        {{-- SUBMIT ACTIONS (satu-satunya tombol) --}}
+        {{-- SUBMIT ACTIONS --}}
         <div class="flex items-center justify-end gap-2 pt-1">
             <a href="{{ route('procurement.index') }}"
                class="px-3.5 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition">
@@ -666,7 +672,42 @@
             return;
         }
 
+        const requesterName = document.getElementById('request_by')?.value || '';
+
         container.innerHTML = signerRows.map((row, idx) => {
+            const isPic = row.role.trim().toLowerCase() === 'pic';
+
+            // Untuk role PIC: tidak ada dropdown Master Signer, nama otomatis dari Request By
+            if (isPic) {
+                const picName = requesterName || row.name || '';
+                return `
+                    <div class="grid grid-cols-12 gap-2 items-center rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/30 p-2">
+                        <div class="col-span-12 sm:col-span-3">
+                            <input type="text"
+                                   value="${escapeHtml(row.role)}"
+                                   readonly
+                                   class="w-full h-8 rounded-md border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 text-xs font-semibold px-2 cursor-not-allowed">
+                        </div>
+                        <div class="col-span-12 sm:col-span-8">
+                            <input type="text"
+                                   value="${escapeHtml(picName)}"
+                                   readonly
+                                   title="Automatically follows Request By"
+                                   placeholder="Auto from Request By"
+                                   class="w-full h-8 rounded-md border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 text-xs px-2 cursor-not-allowed">
+                        </div>
+                        <div class="col-span-2 sm:col-span-1 flex justify-center">
+                            <button type="button" onclick="removeSignerRow(${idx})"
+                                    class="p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded transition" title="Remove">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }
+
             const optionsHtml = MASTER_SIGNERS.map((s) => {
                 const selected = s.name.toLowerCase() === (row.name || '').toLowerCase() ? 'selected' : '';
                 const label = s.position ? `${s.name} — ${s.position}` : s.name;
@@ -733,7 +774,11 @@
             return;
         }
         if (!signerRows.some((r) => r.role.toLowerCase() === role.toLowerCase())) {
-            signerRows.push({ role, name: '' });
+            const reqName = document.getElementById('request_by')?.value || '';
+            signerRows.push({
+                role,
+                name: role.toLowerCase() === 'pic' ? reqName : ''
+            });
         }
         input.value = '';
         renderSignerRows();
@@ -741,7 +786,21 @@
 
     function updateSignerRow(index, field, value) {
         if (!signerRows[index]) return;
+
+        // PIC tidak boleh diganti manual namanya
+        if (signerRows[index].role.trim().toLowerCase() === 'pic' && field === 'name') {
+            return;
+        }
+
         signerRows[index][field] = value;
+
+        // Jika role diubah menjadi PIC, langsung ikuti Request By
+        if (field === 'role' && value.trim().toLowerCase() === 'pic') {
+            signerRows[index].name = document.getElementById('request_by')?.value || '';
+            renderSignerRows();
+            return;
+        }
+
         syncSignerStateToInputs();
     }
 
@@ -758,15 +817,16 @@
 
         signerRows = roles.map((role) => ({
             role,
-            name: role === 'PIC' && reqName ? reqName : (DEFAULT_ROLE_NAMES[role] || ''),
+            name: role === 'PIC' ? reqName : (DEFAULT_ROLE_NAMES[role] || ''),
         }));
         renderSignerRows();
     }
 
+    // PIC selalu mengikuti Request By
     function syncPicWithRequester(newName) {
-        const picRow = signerRows.find((r) => r.role.toLowerCase() === 'pic');
-        if (picRow && (!picRow.name || picRow.name === DEFAULT_ROLE_NAMES['PIC'])) {
-            picRow.name = newName;
+        const picRow = signerRows.find((r) => r.role.trim().toLowerCase() === 'pic');
+        if (picRow) {
+            picRow.name = newName || '';
             renderSignerRows();
         } else {
             syncSignerStateToInputs();
