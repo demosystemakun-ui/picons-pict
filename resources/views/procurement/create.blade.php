@@ -104,34 +104,47 @@
 @endphp
 
 @section('content')
-<div class="w-full px-4 sm:px-6 pb-24">
+<div class="w-full px-4 sm:px-6 pb-12">
 
     {{-- PAGE HEADER --}}
-    <div class="flex items-start justify-between gap-4 mb-5">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
             <div class="flex items-center gap-2 flex-wrap">
-                <h1 class="text-lg font-semibold text-gray-900 dark:text-white">
+                <h1 class="text-base font-semibold text-gray-900 dark:text-white">
                     Procurement Request
                 </h1>
                 <span class="text-[11px] font-medium px-2 py-0.5 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400">
                     {{ isset($prefill) ? 'Merged Draft' : 'New Draft' }}
                 </span>
+                <span class="text-[11px] text-gray-400 dark:text-gray-500">
+                    Fields marked <span class="text-red-500 font-bold">*</span> are required
+                </span>
             </div>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
                 Submit a procurement request for goods or services with complete and structured details.
             </p>
+        </div>
+        <div class="flex items-center gap-2">
+            <a href="{{ route('procurement.index') }}"
+               class="px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                Cancel
+            </a>
+            <button type="submit" form="prCreateForm"
+                    class="px-4 py-1.5 text-xs font-semibold text-white bg-primary-600 hover:bg-primary-700 rounded-md shadow-sm transition">
+                Submit Procurement Request
+            </button>
         </div>
     </div>
 
     {{-- PREFILL NOTICE --}}
     @if(isset($prefill))
-        <div class="mb-4 flex items-start gap-2.5 rounded-md border border-blue-200 dark:border-blue-800/60 bg-blue-50 dark:bg-blue-900/20 px-3.5 py-2.5">
+        <div class="mb-3 flex items-start gap-2 rounded-md border border-blue-200 dark:border-blue-800/60 bg-blue-50 dark:bg-blue-900/20 px-3 py-2">
             <svg class="h-4 w-4 text-blue-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
             </svg>
             <div class="text-xs">
                 <p class="font-semibold text-blue-800 dark:text-blue-300">Data loaded automatically</p>
-                <p class="text-blue-700 dark:text-blue-400 mt-0.5">
+                <p class="text-blue-700 dark:text-blue-400">
                     This form was prefilled from a <strong>Consolidated Consumable Request</strong>. Review the items, custom signers (including HRGA), and details before saving.
                 </p>
             </div>
@@ -140,14 +153,14 @@
 
     {{-- ERROR ALERT --}}
     @if ($errors->any())
-        <div class="mb-4 rounded-md border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-900/20 px-3.5 py-2.5">
-            <div class="flex items-start gap-2.5">
+        <div class="mb-3 rounded-md border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-900/20 px-3 py-2">
+            <div class="flex items-start gap-2">
                 <svg class="h-4 w-4 flex-shrink-0 text-red-500 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
                     <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.28 7.22a.75.75 0 00-1.06 1.06L8.94 10l-1.72 1.72a.75.75 0 101.06 1.06L10 11.06l1.72 1.72a.75.75 0 101.06-1.06L11.06 10l1.72-1.72a.75.75 0 00-1.06-1.06L10 8.94 8.28 7.22z" clip-rule="evenodd"/>
                 </svg>
                 <div class="text-xs">
                     <p class="font-semibold text-red-800 dark:text-red-300">{{ $errors->count() }} validation {{ $errors->count() === 1 ? 'error' : 'errors' }}</p>
-                    <ul class="mt-1 list-disc list-inside space-y-0.5 text-red-700 dark:text-red-300/90">
+                    <ul class="mt-0.5 list-disc list-inside space-y-0.5 text-red-700 dark:text-red-300/90">
                         @foreach ($errors->all() as $error)
                             <li>{{ $error }}</li>
                         @endforeach
@@ -157,7 +170,7 @@
         </div>
     @endif
 
-    <form method="POST" action="{{ route('procurement.store') }}" class="space-y-6">
+    <form id="prCreateForm" method="POST" action="{{ route('procurement.store') }}" class="space-y-4">
         @csrf
 
         @if(isset($prefill['request_ids']))
@@ -170,47 +183,72 @@
              SECTION 1 — GENERAL INFORMATION
         ========================================================== --}}
         <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
-            <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700">
-                <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+            <div class="px-4 py-2 border-b border-gray-100 dark:border-gray-700">
+                <h2 class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                     General Information
                 </h2>
             </div>
 
-            <div class="p-5 space-y-4">
-                {{-- Row 1: no + date --}}
-                <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
-                    <div class="sm:col-span-7">
-                        <label for="no" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+            <div class="p-4 space-y-3">
+                {{-- Row 1: Ref No + Date + Prepared By + Division --}}
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                    <div class="sm:col-span-4">
+                        <label for="no" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
                             Reference No.
-                            @if($isAdminUser)
-                                <span class="text-red-500">*</span>
-                            @endif
+                            @if($isAdminUser)<span class="text-red-500">*</span>@endif
                         </label>
-
                         @if($isAdminUser)
                             <input type="text" id="no" name="no"
                                    value="{{ old('no', $prefill['no'] ?? $suggestedNo) }}" required
-                                   class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                                   class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
                         @else
                             <input type="text" value="AUTO-GENERATED" disabled
-                                   class="w-full h-9 rounded-md border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 text-sm px-3 cursor-not-allowed">
-                            <p class="mt-1 text-[11px] text-gray-500">PR number will be assigned by Admin during review.</p>
+                                   class="w-full h-8 rounded-md border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 text-xs px-2.5 cursor-not-allowed">
+                            <p class="mt-0.5 text-[10px] text-gray-500">PR number will be assigned by Admin during review.</p>
                         @endif
                     </div>
-                    <div class="sm:col-span-5">
-                        <label for="date" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+
+                    <div class="sm:col-span-2">
+                        <label for="date" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
                             Date <span class="text-red-500">*</span>
                         </label>
                         <input type="date" id="date" name="date"
                                value="{{ old('date', date('Y-m-d')) }}" required
-                               class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                               class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                    </div>
+
+                    <div class="sm:col-span-3">
+                        <label for="department_id" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
+                            Division / Department <span class="text-red-500">*</span>
+                        </label>
+                        <select name="department_id" id="department_id" required
+                                class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none @error('department_id') border-red-500 @enderror">
+                            <option value="" disabled {{ old('department_id', auth()->user()->department_id ?? '') ? '' : 'selected' }}>— Select Department —</option>
+                            @foreach($departments as $dept)
+                                <option value="{{ $dept->id }}" {{ old('department_id', auth()->user()->department_id ?? '') == $dept->id ? 'selected' : '' }}>
+                                    {{ $dept->name }} ({{ $dept->code ?? '-' }})
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('department_id')
+                            <p class="mt-0.5 text-[10px] text-red-500">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div class="sm:col-span-3">
+                        <label for="prepared_by" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
+                            Prepared By <span class="text-red-500">*</span>
+                        </label>
+                        <input type="text" id="prepared_by" name="prepared_by"
+                               value="{{ old('prepared_by', auth()->user()->name) }}" required
+                               class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
                     </div>
                 </div>
 
-                {{-- Row 2: request_by (searchable select) + department + prepared_by --}}
-                <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                {{-- Row 2: Request By + Description --}}
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
                     <div class="sm:col-span-4 relative" id="requesterSearchWrapper">
-                        <label for="request_by_search" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                        <label for="request_by_search" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
                             Request By <span class="text-red-500">*</span>
                         </label>
                         <input type="hidden" id="requester_user_id" name="requester_user_id" value="{{ $initialRequesterUserId }}">
@@ -221,18 +259,18 @@
                                    value="{{ $initialRequestBy }}"
                                    placeholder="Search user name..."
                                    autocomplete="off" required
-                                   class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 pr-7 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                                   class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 pr-6 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
                             <button type="button" id="request_by_clear" title="Clear"
-                                    class="hidden absolute inset-y-0 right-2 flex items-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-xs">
+                                    class="hidden absolute inset-y-0 right-1.5 flex items-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-xs">
                                 &times;
                             </button>
                         </div>
 
                         <div id="request_by_dropdown"
-                             class="hidden absolute z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 shadow-lg">
+                             class="hidden absolute z-30 mt-1 max-h-52 w-full overflow-y-auto rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 shadow-lg">
                             @foreach($userList as $u)
                                 <button type="button"
-                                        class="requester-option w-full px-3 py-2 text-left text-xs hover:bg-primary-50 dark:hover:bg-gray-700 flex items-center justify-between gap-2 border-b border-gray-100 dark:border-gray-700/60 last:border-b-0"
+                                        class="requester-option w-full px-2.5 py-1.5 text-left text-xs hover:bg-primary-50 dark:hover:bg-gray-700 flex items-center justify-between gap-2 border-b border-gray-100 dark:border-gray-700/60 last:border-b-0"
                                         data-id="{{ $u->id }}"
                                         data-name="{{ $u->name }}"
                                         data-dept-id="{{ $u->department_id ?? '' }}"
@@ -245,92 +283,61 @@
                                     @endif
                                 </button>
                             @endforeach
-                            <div id="request_by_empty" class="hidden px-3 py-2 text-[11px] text-gray-500 dark:text-gray-400">
+                            <div id="request_by_empty" class="hidden px-2.5 py-1.5 text-[11px] text-gray-500 dark:text-gray-400">
                                 User not found. The typed name will still be used.
                             </div>
                         </div>
-                        <p class="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
-                            History will automatically be recorded under the selected user account.
-                        </p>
                     </div>
 
-                    <div class="sm:col-span-4">
-                        <label for="department_id" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-                            Division / Department <span class="text-red-500">*</span>
+                    <div class="sm:col-span-8">
+                        <label for="description" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
+                            Description <span class="text-red-500">*</span>
                         </label>
-                        <select name="department_id" id="department_id" required
-                                class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none @error('department_id') border-red-500 @enderror">
-                            <option value="" disabled {{ old('department_id', auth()->user()->department_id ?? '') ? '' : 'selected' }}>— Select Department —</option>
-                            @foreach($departments as $dept)
-                                <option value="{{ $dept->id }}" {{ old('department_id', auth()->user()->department_id ?? '') == $dept->id ? 'selected' : '' }}>
-                                    {{ $dept->name }} ({{ $dept->code ?? '-' }})
-                                </option>
-                            @endforeach
-                        </select>
-                        @error('department_id')
-                            <p class="mt-1 text-[11px] text-red-500">{{ $message }}</p>
-                        @enderror
-                    </div>
-
-                    <div class="sm:col-span-4">
-                        <label for="prepared_by" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-                            Prepared By <span class="text-red-500">*</span>
-                        </label>
-                        <input type="text" id="prepared_by" name="prepared_by"
-                               value="{{ old('prepared_by', auth()->user()->name) }}" required
-                               class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                        <input type="text" id="description" name="description"
+                               value="{{ old('description', isset($prefill) ? 'Consolidation of Consumable Requests' : '') }}" required
+                               placeholder="A short summary of this procurement request"
+                               class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
                     </div>
                 </div>
 
-                {{-- Row 3: description --}}
-                <div>
-                    <label for="description" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-                        Description <span class="text-red-500">*</span>
-                    </label>
-                    <input type="text" id="description" name="description"
-                           value="{{ old('description', isset($prefill) ? 'Consolidation of Consumable Requests' : '') }}" required
-                           placeholder="A short summary of this procurement request"
-                           class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
-                </div>
-
-                {{-- Row 4: order type + procurement method (side by side) --}}
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-                    <div>
+                {{-- Row 3: Order Type + Procurement Method (compact checklist radios) --}}
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-3 pt-1 border-t border-gray-100 dark:border-gray-700/60">
+                    <div class="md:col-span-5">
                         <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
                             Order Type <span class="text-red-500">*</span>
                         </label>
-                        <div class="grid grid-cols-2 gap-2">
+                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                             @foreach ([
                                 'new_order'    => 'New Order',
                                 'repeat_order' => 'Repeat Order',
                                 'goods'        => 'Goods',
                                 'services'     => 'Services',
                             ] as $value => $text)
-                                <label class="flex cursor-pointer items-center justify-center rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 transition hover:border-primary-400 has-[:checked]:border-primary-500 has-[:checked]:bg-primary-50 has-[:checked]:text-primary-700 dark:has-[:checked]:bg-primary-900/30 dark:has-[:checked]:text-primary-300">
+                                <label class="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 cursor-pointer">
                                     <input type="radio" name="order_type" value="{{ $value }}"
                                            {{ old('order_type', 'goods') === $value ? 'checked' : '' }}
-                                           class="sr-only">
-                                    {{ $text }}
+                                           class="h-3.5 w-3.5 text-primary-600 border-gray-300 focus:ring-primary-500">
+                                    <span>{{ $text }}</span>
                                 </label>
                             @endforeach
                         </div>
                     </div>
 
-                    <div>
+                    <div class="md:col-span-7">
                         <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
                             Procurement Method <span class="text-red-500">*</span>
                         </label>
-                        <div class="grid grid-cols-1 gap-2">
+                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                             @foreach ([
                                 'po'            => 'Purchase Order (PO)',
                                 'cash_advance'  => 'Cash Advance',
                                 'reimbursement' => 'Reimbursement',
                             ] as $value => $text)
-                                <label class="flex cursor-pointer items-center rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 transition hover:border-primary-400 has-[:checked]:border-primary-500 has-[:checked]:bg-primary-50 has-[:checked]:text-primary-700 dark:has-[:checked]:bg-primary-900/30 dark:has-[:checked]:text-primary-300">
+                                <label class="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 cursor-pointer">
                                     <input type="radio" name="procurement_method" value="{{ $value }}"
                                            {{ old('procurement_method', 'po') === $value ? 'checked' : '' }}
-                                           class="sr-only">
-                                    {{ $text }}
+                                           class="h-3.5 w-3.5 text-primary-600 border-gray-300 focus:ring-primary-500">
+                                    <span>{{ $text }}</span>
                                 </label>
                             @endforeach
                         </div>
@@ -343,63 +350,61 @@
              SECTION 2 — JUSTIFICATION
         ========================================================== --}}
         <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
-            <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700">
-                <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+            <div class="px-4 py-2 border-b border-gray-100 dark:border-gray-700">
+                <h2 class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                     Justification
                 </h2>
             </div>
 
-            <div class="p-5 space-y-4">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="p-4 space-y-3">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
-                        <label for="background" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                        <label for="background" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
                             Background
                         </label>
-                        <textarea id="background" name="background" rows="3"
+                        <textarea id="background" name="background" rows="2"
                                   placeholder="Why do you want to purchase this?"
-                                  class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('background', $prefill['background'] ?? '') }}</textarea>
+                                  class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('background', $prefill['background'] ?? '') }}</textarea>
                     </div>
                     <div>
-                        <label for="purpose" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                        <label for="purpose" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
                             Purpose
                         </label>
-                        <textarea id="purpose" name="purpose" rows="3"
+                        <textarea id="purpose" name="purpose" rows="2"
                                   placeholder="What is the impact? What happens if not purchased?"
-                                  class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('purpose', $prefill['purpose'] ?? '') }}</textarea>
+                                  class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('purpose', $prefill['purpose'] ?? '') }}</textarea>
                     </div>
                 </div>
 
-                {{-- REQUIRED SPEC: dropdown label + value, add row --}}
-                <div id="requiredSpecSection">
-                    <div class="flex items-center justify-between mb-1.5">
-                        <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
-                            Required Spec <span class="text-gray-400 font-normal">(optional)</span>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {{-- REQUIRED SPEC --}}
+                    <div id="requiredSpecSection">
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
+                                Required Spec <span class="text-gray-400 font-normal">(optional)</span>
+                            </label>
+                            <button type="button" onclick="addSpecRow()"
+                                    class="inline-flex items-center gap-1 text-[11px] font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400">
+                                <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                                Add Row
+                            </button>
+                        </div>
+
+                        <div id="specRows" class="space-y-1.5"></div>
+
+                        <textarea id="required_spec" name="required_spec" style="display:none">{{ old('required_spec', $prefill['required_spec'] ?? '') }}</textarea>
+                    </div>
+
+                    {{-- VENDOR SUGGESTION --}}
+                    <div>
+                        <label for="vendor_suggestion" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
+                            Vendor Suggestion / Reference Link (Optional)
                         </label>
-                        <button type="button" onclick="addSpecRow()"
-                                class="inline-flex items-center gap-1 text-xs font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400">
-                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                            Add Row
-                        </button>
+                        <textarea id="vendor_suggestion" name="vendor_suggestion" rows="2"
+                                  placeholder="Example: PT XYZ Indonesia, Monotaro, Shopee link, etc."
+                                  class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 py-2 resize-y focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('vendor_suggestion') }}</textarea>
+                        <p class="mt-0.5 text-[10px] text-gray-500">You can suggest a store name or paste a product link as a reference for the Admin.</p>
                     </div>
-
-                    <div id="specRows" class="space-y-2"></div>
-
-                    <p class="mt-1.5 text-[11px] text-gray-500">
-                        Select a label and enter its value. Used labels will automatically disappear from the options. Choose "Custom" to type your own label.
-                    </p>
-
-                    <textarea id="required_spec" name="required_spec" style="display:none">{{ old('required_spec', $prefill['required_spec'] ?? '') }}</textarea>
-                </div>
-
-                {{-- Vendor Suggestion --}}
-                <div>
-                    <label for="vendor_suggestion" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-                        Vendor Suggestion / Reference Link (Optional)
-                    </label>
-                    <textarea id="vendor_suggestion" name="vendor_suggestion" rows="3"
-                              placeholder="Example: PT XYZ Indonesia, Monotaro, Shopee link, etc."
-                              class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-y focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('vendor_suggestion') }}</textarea>
-                    <p class="mt-1 text-[11px] text-gray-500">You can suggest a store name or paste a product link you found as a reference for the Admin.</p>
                 </div>
             </div>
         </section>
@@ -408,44 +413,45 @@
              SECTION 3 — ITEM REQUEST
         ========================================================== --}}
         <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
-            <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-                <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Item Request</h2>
+            <div class="px-4 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
+                <h2 class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    Item Request <span class="text-red-500">*</span>
+                </h2>
                 @if(!empty($prefill['items']))
                     <span class="text-[11px] text-gray-500">{{ count($prefill['items']) }} item from Consumable Request</span>
                 @endif
             </div>
 
-            <div class="p-5 space-y-4">
-                {{-- Items from Consumable Request. Index starts at 1000 to avoid collision with manual items --}}
+            <div class="p-4 space-y-3">
                 @if(!empty($prefill['items']))
                     <div class="space-y-2">
                         @foreach($prefill['items'] as $item)
                             @php $n = 1000 + $loop->index; @endphp
-                            <div class="rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/30 p-3">
+                            <div class="rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/30 p-2.5">
                                 @foreach(['brand', 'type', 'model', 'capacity', 'specs', 'consumable_request_item_id', 'department_id'] as $field)
                                     <input type="hidden" name="items[{{ $n }}][{{ $field }}]" value="{{ $item[$field] ?? '' }}">
                                 @endforeach
 
                                 <div class="grid grid-cols-12 gap-2">
                                     <div class="col-span-12 sm:col-span-5">
-                                        <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-1">Item Name</label>
+                                        <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-0.5">Item Name <span class="text-red-500">*</span></label>
                                         <input type="text" name="items[{{ $n }}][item_name]" value="{{ $item['item_name'] }}" required
-                                               class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2.5">
+                                               class="w-full h-7 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2">
                                     </div>
                                     <div class="col-span-4 sm:col-span-1">
-                                        <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-1">Qty</label>
+                                        <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-0.5">Qty <span class="text-red-500">*</span></label>
                                         <input type="number" name="items[{{ $n }}][quantity]" value="{{ $item['quantity'] }}" min="0.01" step="any" required
-                                               class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2.5">
+                                               class="w-full h-7 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2">
                                     </div>
                                     <div class="col-span-4 sm:col-span-1">
-                                        <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-1">Unit</label>
+                                        <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-0.5">Unit</label>
                                         <input type="text" name="items[{{ $n }}][unit]" value="{{ $item['unit'] ?? 'Pcs' }}"
-                                               class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2.5">
+                                               class="w-full h-7 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2">
                                     </div>
                                     <div class="col-span-12 sm:col-span-5">
-                                        <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-1">Requirement / Reason</label>
+                                        <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-0.5">Requirement / Reason</label>
                                         <input type="text" name="items[{{ $n }}][item_requirement_note]" value="{{ $item['item_requirement_note'] ?? '' }}"
-                                               class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2.5">
+                                               class="w-full h-7 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2">
                                     </div>
                                 </div>
                             </div>
@@ -453,41 +459,41 @@
                     </div>
                 @endif
 
-                {{-- Manual item input --}}
-                <div id="manualItemContainer" class="space-y-3">
+                <div id="manualItemContainer" class="space-y-2">
                     @if(empty($prefill['items']))
-                        <div class="item-row grid grid-cols-12 gap-3 items-end p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30">
+                        <div class="item-row grid grid-cols-12 gap-2 items-end p-2.5 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30">
                             <div class="col-span-12 sm:col-span-5">
-                                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Requested Item <span class="text-red-500">*</span></label>
-                                <input type="text" name="items[0][item_name]" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3">
+                                <label class="block text-[10px] font-medium text-gray-600 dark:text-gray-400 mb-1">Requested Item <span class="text-red-500">*</span></label>
+                                <input type="text" name="items[0][item_name]" required class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2.5">
                             </div>
                             <div class="col-span-12 sm:col-span-4">
-                                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Match Requirement?</label>
-                                <input type="text" name="items[0][item_requirement_note]" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3">
+                                <label class="block text-[10px] font-medium text-gray-600 dark:text-gray-400 mb-1">Match Requirement?</label>
+                                <input type="text" name="items[0][item_requirement_note]" class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2.5">
                             </div>
                             <div class="col-span-4 sm:col-span-1">
-                                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Qty <span class="text-red-500">*</span></label>
-                                <input type="number" min="0.01" step="any" name="items[0][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2">
+                                <label class="block text-[10px] font-medium text-gray-600 dark:text-gray-400 mb-1">Qty <span class="text-red-500">*</span></label>
+                                <input type="number" min="0.01" step="any" name="items[0][quantity]" value="1" required class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2">
                             </div>
                             <div class="col-span-4 sm:col-span-1">
-                                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Unit</label>
-                                <input type="text" name="items[0][unit]" value="Pcs" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2">
+                                <label class="block text-[10px] font-medium text-gray-600 dark:text-gray-400 mb-1">Unit</label>
+                                <input type="text" name="items[0][unit]" value="Pcs" class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2">
                             </div>
                             <div class="col-span-4 sm:col-span-1"></div>
                         </div>
                     @endif
                 </div>
 
-                <div class="pt-2">
-                    <button type="button" onclick="addManualItem()" class="inline-flex items-center gap-1.5 text-sm font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400">
+                <div class="flex items-center justify-between pt-1">
+                    <button type="button" onclick="addManualItem()" class="inline-flex items-center gap-1.5 text-xs font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400">
                         + Add Another Item
                     </button>
-                </div>
 
-                <div class="pt-4 border-t border-gray-100 dark:border-gray-700">
-                    <label for="target_purchase" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Target to Purchase</label>
-                    <textarea id="target_purchase" name="target_purchase" rows="2" placeholder="Consider the installation schedule"
-                              class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 py-2 resize-none">{{ old('target_purchase') }}</textarea>
+                    <div class="flex items-center gap-2 flex-1 max-w-md ml-4">
+                        <label for="target_purchase" class="text-[11px] font-medium text-gray-600 dark:text-gray-400 whitespace-nowrap">Target to Purchase</label>
+                        <input type="text" id="target_purchase" name="target_purchase" value="{{ old('target_purchase') }}"
+                               placeholder="Consider the installation schedule"
+                               class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                    </div>
                 </div>
             </div>
         </section>
@@ -496,61 +502,57 @@
              SECTION 4 — CUSTOM SIGNERS
         ========================================================== --}}
         <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
-            <div class="px-5 py-3 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2">
+            <div class="px-4 py-2 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                    <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                        Signers / Signatures (Custom)
+                    <h2 class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                        Signers / Signatures (Custom) <span class="text-red-500">*</span>
                     </h2>
-                    <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-                        Check the roles required to sign this document (e.g., <strong>HRGA</strong> for Consumable consolidation).
+                    <p class="text-[11px] text-gray-500 dark:text-gray-400">
+                        Select the roles required to sign this document (e.g., <strong>HRGA</strong> for Consumable consolidation).
                     </p>
                 </div>
                 <div class="flex items-center gap-1.5">
                     <button type="button" onclick="applySignerPreset('consumable')"
-                            class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                            class="px-2 py-0.5 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                         Consumable Preset (HRGA)
                     </button>
                     <button type="button" onclick="applySignerPreset('standard')"
-                            class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                            class="px-2 py-0.5 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                         Standard Preset
                     </button>
                 </div>
             </div>
 
-            <div class="p-5 space-y-4">
-                {{-- Role chips --}}
+            <div class="p-4 space-y-3">
                 <div>
-                    <span class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-2">
+                    <span class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
                         Include Signers
                     </span>
-                    <div class="flex flex-wrap gap-2" id="signerRoleChips">
+                    <div class="flex flex-wrap gap-1.5" id="signerRoleChips">
                         @foreach ($availableSignatureRoles as $role)
                             <button type="button"
                                     data-role="{{ $role }}"
                                     onclick="toggleSignerRole('{{ $role }}')"
-                                    class="signer-chip inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium transition border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 hover:border-primary-400">
-                                <span class="chip-dot w-2 h-2 rounded-full bg-gray-300 dark:bg-gray-600"></span>
+                                    class="signer-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 hover:border-primary-400">
+                                <span class="chip-dot w-1.5 h-1.5 rounded-full bg-gray-300 dark:bg-gray-600"></span>
                                 <span>{{ $role }}</span>
                             </button>
                         @endforeach
                     </div>
                 </div>
 
-                {{-- Active signer rows --}}
-                <div id="customSignerRows" class="space-y-2.5"></div>
+                <div id="customSignerRows" class="space-y-1.5"></div>
 
-                {{-- Add custom role outside the list --}}
-                <div class="flex flex-wrap items-center gap-2 pt-1">
+                <div class="flex flex-wrap items-center gap-2 pt-0.5">
                     <input type="text" id="customRoleInput"
                            placeholder="Add another role (e.g., Dept Head, Legal, Warehouse)..."
-                           class="h-9 flex-1 min-w-[220px] rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                           class="h-8 flex-1 min-w-[200px] rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
                     <button type="button" onclick="addCustomRoleRow()"
-                            class="h-9 px-3.5 rounded-md border border-primary-500 text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 text-xs font-semibold transition">
+                            class="h-8 px-3 rounded-md border border-primary-500 text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 text-xs font-semibold transition">
                         + Add Role
                     </button>
                 </div>
 
-                {{-- Hidden payload for controller --}}
                 <input type="hidden" id="custom_signatures_json" name="custom_signatures_json" value="{{ $initialSignatureJson }}">
                 <input type="hidden" id="pic_name" name="pic_name" value="{{ old('pic_name', $prefill['pic_name'] ?? '') }}">
                 <input type="hidden" id="ops_manager_name" name="ops_manager_name" value="{{ old('ops_manager_name', $prefill['ops_manager_name'] ?? '') }}">
@@ -559,16 +561,14 @@
             </div>
         </section>
 
-        {{-- =========================================================
-             SUBMIT ACTIONS
-        ========================================================== --}}
-        <div class="flex items-center justify-end gap-3 pt-2">
+        {{-- SUBMIT ACTIONS --}}
+        <div class="flex items-center justify-end gap-2 pt-1">
             <a href="{{ route('procurement.index') }}"
-               class="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+               class="px-3.5 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                 Cancel
             </a>
             <button type="submit"
-                    class="px-5 py-2 text-sm font-semibold text-white bg-primary-600 hover:bg-primary-700 rounded-md shadow-sm transition">
+                    class="px-4 py-1.5 text-xs font-semibold text-white bg-primary-600 hover:bg-primary-700 rounded-md shadow-sm transition">
                 Submit Procurement Request
             </button>
         </div>
@@ -677,7 +677,7 @@
 
         if (signerRows.length === 0) {
             container.innerHTML = `
-                <div class="rounded-md border border-dashed border-gray-300 dark:border-gray-600 p-3 text-xs text-gray-500 dark:text-gray-400 text-center">
+                <div class="rounded-md border border-dashed border-gray-300 dark:border-gray-600 p-2 text-xs text-gray-500 dark:text-gray-400 text-center">
                     No signers selected yet. Click a role chip above or use a preset button.
                 </div>
             `;
@@ -694,17 +694,17 @@
             }).join('');
 
             return `
-                <div class="grid grid-cols-12 gap-2 items-center rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/30 p-2.5">
+                <div class="grid grid-cols-12 gap-2 items-center rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/30 p-2">
                     <div class="col-span-12 sm:col-span-3">
                         <input type="text"
                                value="${escapeHtml(row.role)}"
                                oninput="updateSignerRow(${idx}, 'role', this.value)"
                                placeholder="Role / Position"
-                               class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs font-semibold px-2.5">
+                               class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs font-semibold px-2">
                     </div>
                     <div class="col-span-12 sm:col-span-4">
                         <select onchange="if (this.value) updateSignerRow(${idx}, 'name', this.value)"
-                                class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5">
+                                class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2">
                             <option value="">— Select Master Signer —</option>
                             ${optionsHtml}
                         </select>
@@ -714,12 +714,12 @@
                                value="${escapeHtml(row.name)}"
                                oninput="updateSignerRow(${idx}, 'name', this.value)"
                                placeholder="Signer name"
-                               class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3">
+                               class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2">
                     </div>
                     <div class="col-span-2 sm:col-span-1 flex justify-center">
                         <button type="button" onclick="removeSignerRow(${idx})"
-                                class="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-md transition" title="Remove">
-                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                class="p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded transition" title="Remove">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
                             </svg>
                         </button>
@@ -911,28 +911,28 @@
         if (!container) return;
 
         const newRow = document.createElement('div');
-        newRow.className = 'item-row grid grid-cols-12 gap-3 items-end p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30 mt-3';
+        newRow.className = 'item-row grid grid-cols-12 gap-2 items-end p-2.5 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30 mt-2';
 
         newRow.innerHTML = `
             <div class="col-span-12 sm:col-span-5">
-                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Requested Item <span class="text-red-500">*</span></label>
-                <input type="text" name="items[${manualItemIndex}][item_name]" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                <label class="block text-[10px] font-medium text-gray-600 dark:text-gray-400 mb-1">Requested Item <span class="text-red-500">*</span></label>
+                <input type="text" name="items[${manualItemIndex}][item_name]" required class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2.5 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
             <div class="col-span-12 sm:col-span-4">
-                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Match Requirement?</label>
-                <input type="text" name="items[${manualItemIndex}][item_requirement_note]" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                <label class="block text-[10px] font-medium text-gray-600 dark:text-gray-400 mb-1">Match Requirement?</label>
+                <input type="text" name="items[${manualItemIndex}][item_requirement_note]" class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2.5 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
             <div class="col-span-4 sm:col-span-1">
-                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Qty <span class="text-red-500">*</span></label>
-                <input type="number" min="0.01" step="any" name="items[${manualItemIndex}][quantity]" value="1" required class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                <label class="block text-[10px] font-medium text-gray-600 dark:text-gray-400 mb-1">Qty <span class="text-red-500">*</span></label>
+                <input type="number" min="0.01" step="any" name="items[${manualItemIndex}][quantity]" value="1" required class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
             <div class="col-span-4 sm:col-span-1">
-                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">Unit</label>
-                <input type="text" name="items[${manualItemIndex}][unit]" value="Pcs" class="w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
+                <label class="block text-[10px] font-medium text-gray-600 dark:text-gray-400 mb-1">Unit</label>
+                <input type="text" name="items[${manualItemIndex}][unit]" value="Pcs" class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2 focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
             </div>
-            <div class="col-span-4 sm:col-span-1 flex justify-center pb-1">
-                <button type="button" onclick="this.closest('.item-row').remove(); toggleRequiredSpec();" class="p-2 text-rose-500 hover:bg-rose-50 rounded-md transition" title="Remove Row">
-                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+            <div class="col-span-4 sm:col-span-1 flex justify-center pb-0.5">
+                <button type="button" onclick="this.closest('.item-row').remove(); toggleRequiredSpec();" class="p-1.5 text-rose-500 hover:bg-rose-50 rounded transition" title="Remove Row">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                 </button>
             </div>
         `;
@@ -951,7 +951,7 @@
     const SPEC_CUSTOM = 'Custom (type manually)';
 
     function specInputClass() {
-        return 'w-full h-9 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-sm px-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none';
+        return 'w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none';
     }
 
     function getRowLabel(row) {
@@ -984,11 +984,11 @@
         const items = SPEC_LABELS.filter((l) => !used.includes(l) && l.toLowerCase().includes(q));
 
         let html = items.map((l) =>
-            '<li data-label="' + l.replace(/"/g, '&quot;') + '" class="spec-item px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-primary-50 dark:hover:bg-gray-700 cursor-pointer">' + l + '</li>'
+            '<li data-label="' + l.replace(/"/g, '&quot;') + '" class="spec-item px-2.5 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-primary-50 dark:hover:bg-gray-700 cursor-pointer">' + l + '</li>'
         ).join('');
 
         if (SPEC_CUSTOM.toLowerCase().includes(q) || q === '' || items.length === 0) {
-            html += '<li data-custom="1" class="spec-item px-3 py-2 text-sm font-medium text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-gray-700 cursor-pointer border-t border-gray-100 dark:border-gray-700">' + SPEC_CUSTOM + '</li>';
+            html += '<li data-custom="1" class="spec-item px-2.5 py-1.5 text-xs font-medium text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-gray-700 cursor-pointer border-t border-gray-100 dark:border-gray-700">' + SPEC_CUSTOM + '</li>';
         }
 
         list.innerHTML = html;
@@ -1026,30 +1026,30 @@
         if (!wrap) return;
 
         const row = document.createElement('div');
-        row.className = 'spec-row grid grid-cols-12 gap-2 items-start';
+        row.className = 'spec-row grid grid-cols-12 gap-1.5 items-start';
         row.dataset.label = '';
         row.dataset.custom = '0';
 
         row.innerHTML = `
-            <div class="col-span-12 sm:col-span-4 relative">
-                <button type="button" class="spec-label-btn w-full h-9 flex items-center justify-between gap-2 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-3 text-gray-900 dark:text-gray-100 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+            <div class="col-span-12 sm:col-span-5 relative">
+                <button type="button" class="spec-label-btn w-full h-8 flex items-center justify-between gap-1.5 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2.5 text-gray-900 dark:text-gray-100 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
                     <span class="spec-label-text truncate text-gray-400">-- Select Label --</span>
-                    <svg class="w-4 h-4 flex-shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                    <svg class="w-3.5 h-3.5 flex-shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
                 </button>
-                <input type="text" placeholder="Type label name..." class="spec-custom-label hidden mt-1.5 ${specInputClass()}">
-                <div class="spec-panel hidden absolute z-30 left-0 top-10 w-64 max-w-[85vw] rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 shadow-lg">
-                    <div class="p-2">
-                        <input type="text" placeholder="Search label..." class="spec-search w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm px-2.5 focus:outline-none focus:border-primary-500">
+                <input type="text" placeholder="Type label name..." class="spec-custom-label hidden mt-1 ${specInputClass()}">
+                <div class="spec-panel hidden absolute z-30 left-0 top-9 w-60 max-w-[85vw] rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 shadow-lg">
+                    <div class="p-1.5">
+                        <input type="text" placeholder="Search label..." class="spec-search w-full h-7 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2 focus:outline-none focus:border-primary-500">
                     </div>
-                    <ul class="spec-list max-h-52 overflow-y-auto pb-1"></ul>
+                    <ul class="spec-list max-h-48 overflow-y-auto pb-1"></ul>
                 </div>
             </div>
-            <div class="col-span-10 sm:col-span-7">
+            <div class="col-span-10 sm:col-span-6">
                 <input type="text" placeholder="Value (e.g., 220V)" class="spec-value ${specInputClass()}">
             </div>
-            <div class="col-span-2 sm:col-span-1 flex justify-center pt-1">
-                <button type="button" class="spec-remove p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-md transition" title="Remove row">
-                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+            <div class="col-span-2 sm:col-span-1 flex justify-center pt-0.5">
+                <button type="button" class="spec-remove p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded transition" title="Remove row">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
         `;
