@@ -16,25 +16,6 @@
     $th          = 'px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider';
     $overlay     = 'fixed inset-0 z-50 hidden overflow-y-auto';
     $card        = 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white rounded-xl w-full p-6 shadow-xl border border-gray-200 dark:border-gray-700';
-
-    // Total barang masuk per baris stok, mengikuti filter periode
-    $periodType  = request('period_type', 'all');
-    $periodValue = request('period_value');
-    $inQuery     = \Illuminate\Support\Facades\DB::table('inventory_stock_ins')
-                    ->whereIn('inventory_stock_id', $stocks->pluck('id'));
-
-    if ($periodType === 'daily') {
-        $inQuery->whereDate('received_date', $periodValue ?: now()->toDateString());
-    } elseif ($periodType === 'monthly') {
-        [$year, $month] = explode('-', $periodValue ?: now()->format('Y-m'));
-        $inQuery->whereYear('received_date', $year)->whereMonth('received_date', $month);
-    } elseif ($periodType === 'yearly') {
-        $inQuery->whereYear('received_date', $periodValue ?: now()->year);
-    }
-
-    $stockIns = $inQuery->selectRaw('inventory_stock_id, SUM(quantity) as total')
-                        ->groupBy('inventory_stock_id')
-                        ->pluck('total', 'inventory_stock_id');
 @endphp
 
 <div class="max-w-7xl mx-auto space-y-6 pb-12">
@@ -135,7 +116,7 @@
                     @forelse($stocks as $stock)
                         @php
                             $used     = (int) ($stock->used_stock ?? 0);
-                            $in       = (int) ($stockIns[$stock->id] ?? 0);
+                            $in       = (int) ($stock->in_stock ?? 0);
                             $current  = (int) $stock->stock;
                             $initial  = max(0, $current + $used - $in);
                             $isOffice = strtolower($stock->department->name ?? '') === 'office';

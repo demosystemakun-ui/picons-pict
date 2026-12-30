@@ -288,18 +288,28 @@ class InventoryStockController extends Controller
             ->selectRaw('COALESCE(SUM(quantity_used), 0)')
             ->whereColumn('stock_usages.department_stock_id', 'department_stocks.id');
 
+        // Total barang masuk per baris stok
+        $inTable = (new StockIn())->getTable();
+        $inSub   = StockIn::query()
+            ->selectRaw('COALESCE(SUM(quantity_in), 0)')
+            ->whereColumn("{$inTable}.department_stock_id", 'department_stocks.id');
+
         if ($periodType === 'monthly') {
             $d = Carbon::createFromFormat('!Y-m', $periodValue);
             $usedSub->whereYear('stock_usages.created_at', $d->year)
                     ->whereMonth('stock_usages.created_at', $d->month);
+            $inSub->whereYear("{$inTable}.created_at", $d->year)
+                  ->whereMonth("{$inTable}.created_at", $d->month);
         } elseif ($periodType === 'yearly') {
             $usedSub->whereYear('stock_usages.created_at', (int) $periodValue);
+            $inSub->whereYear("{$inTable}.created_at", (int) $periodValue);
         } elseif ($periodType === 'daily') {
             $usedSub->whereDate('stock_usages.created_at', $periodValue);
+            $inSub->whereDate("{$inTable}.created_at", $periodValue);
         }
 
         $query->select('department_stocks.*')
-              ->addSelect(['used_stock' => $usedSub]);
+              ->addSelect(['used_stock' => $usedSub, 'in_stock' => $inSub]);
 
         switch ($request->stock_status) {
             case 'out':
@@ -362,7 +372,7 @@ class InventoryStockController extends Controller
     }
 
     /* ═══════════════════════════════════════════════════════════════
-       ITEM, EDIT, HAPUS
+       ITEM, BARANG MASUK, EDIT, HAPUS
     ═══════════════════════════════════════════════════════════════ */
     public function quickStoreItem(Request $request)
     {
@@ -386,6 +396,36 @@ class InventoryStockController extends Controller
             'message' => 'New item added.',
             'item'    => $item,
         ]);
+    }
+
+    /** Barang masuk dari tombol "+ In" di tabel stok. */
+    public function storeIn(Request $request, $id)
+    {
+        abort_unless($this->isPrivileged(), 403);
+
+        $data = $request->validate([
+            'quantity'      => 'required|integer|min:1',
+            'received_date' => 'required|date|before_or_equal:today',
+            'note'          => 'nullable|string|max:255',
+        ]);
+
+        DB::transaction(function () use ($id, $data) {
+            $stock = DepartmentStock::lockForUpdate()->findOrFail($id);
+            $stock->increment('stock', $data['quantity']);
+
+            $date = Carbon::parse($data['received_date'])->setTimeFrom(now());
+
+            (new StockIn())->forceFill([
+                'department_stock_id' => $stock->id,
+                'user_id'             => auth()->id(),
+                'quantity_in'         => $data['quantity'],
+                'note'                => $data['note'] ?? null,
+                'created_at'          => $date,
+                'updated_at'          => $date,
+            ])->save();
+        });
+
+        return back()->with('success', 'Incoming stock added.');
     }
 
     public function updateAllocation(Request $request, $id)
@@ -476,33 +516,6 @@ class InventoryStockController extends Controller
         ]);
 
         return back()->with('success', "Stock '{$itemName}' deleted.");
-    }
-
-    class InventoryStockInController extends Controller
-{
-    public function store(Request $request, $id)
-    {
-        abort_unless($request->user()->hasAnyRole(['Super Admin', 'Admin']), 403);
-
-        $data = $request->validate([
-            'quantity'      => ['required', 'integer', 'min:1'],
-            'received_date' => ['required', 'date', 'before_or_equal:today'],
-            'note'          => ['nullable', 'string', 'max:255'],
-        ]);
-
-        DB::transaction(function () use ($request, $id, $data) {
-            $stock = InventoryStock::lockForUpdate()->findOrFail($id);
-            $stock->increment('stock', $data['quantity']);
-
-            DB::table('inventory_stock_ins')->insert($data + [
-                'inventory_stock_id' => $stock->id,
-                'user_id'            => $request->user()->id,
-                'created_at'         => now(),
-                'updated_at'         => now(),
-            ]);
-        });
-
-        return back()->with('success', 'Incoming stock added.');
     }
 
     public function getItemsByDepartment(Request $request)
