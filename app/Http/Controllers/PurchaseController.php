@@ -83,6 +83,79 @@ class PurchaseController extends Controller
         return null;
     }
 
+    /**
+     * Cocokkan nama/kode/group departemen asal ke salah satu departemen alokasi yang diizinkan.
+     */
+    private function matchAllowedAllocationDepartment(?string $deptName, $allowedDepartments): ?Department
+    {
+        if (!$deptName) {
+            return null;
+        }
+
+        $clean = strtoupper(trim($deptName));
+
+        foreach ($allowedDepartments as $dept) {
+            $code  = strtoupper(trim((string) $dept->code));
+            $group = strtoupper(trim((string) $dept->report_group));
+            $name  = strtoupper(trim((string) $dept->name));
+
+            if (
+                $clean === $code ||
+                $clean === $group ||
+                $clean === $name ||
+                ($name !== '' && (str_contains($clean, $name) || str_contains($name, $clean)))
+            ) {
+                return $dept;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Susun saran departemen asal per PurchaseItem dari item/request asal pada ProcurementRequest,
+     * dengan pengecualian untuk Office agar tidak dipaksa ke alokasi stok departemen operasional.
+     */
+    private function buildSuggestedItemAllocations(Purchase $purchase, $allowedDepartments): array
+    {
+        $suggestions = [];
+        $procurement = $purchase->procurementRequest;
+        $reqItems    = $procurement ? $procurement->items : collect();
+
+        foreach ($purchase->items as $index => $poItem) {
+            $matchedReqItem = $reqItems->first(function ($rItem) use ($poItem) {
+                $rName = strtolower(trim((string) ($rItem->item_name ?? $rItem->name ?? $rItem->product_name ?? '')));
+                $pName = strtolower(trim((string) ($poItem->product_name ?? '')));
+
+                return $rName !== '' && $pName !== '' && (
+                    $rName === $pName ||
+                    str_contains($pName, $rName) ||
+                    str_contains($rName, $pName)
+                );
+            }) ?? $reqItems->get($index);
+
+            $deptObj  = $matchedReqItem?->department;
+            $deptText = $deptObj?->name
+                ?? ($matchedReqItem->department_name ?? $matchedReqItem->department ?? $procurement?->department?->name ?? null);
+
+            $matchedDept = ($deptObj && $allowedDepartments->contains('id', $deptObj->id))
+                ? $allowedDepartments->firstWhere('id', $deptObj->id)
+                : $this->matchAllowedAllocationDepartment(is_string($deptText) ? $deptText : null, $allowedDepartments);
+
+            $invType  = $this->mapDepartmentToInventoryType($matchedDept);
+            $isOffice = $invType === 'office';
+
+            $suggestions[$poItem->id] = [
+                'is_office'       => $isOffice,
+                'inv_type'        => $invType,
+                'department_id'   => (!$isOffice && $matchedDept) ? $matchedDept->id : null,
+                'department_name' => $matchedDept?->name ?? (is_string($deptText) ? $deptText : null),
+            ];
+        }
+
+        return $suggestions;
+    }
+
     private function validateProcurementForPo(ProcurementRequest $procurement): ?string
     {
         $finalComparison = $this->resolveFinalComparison($procurement);
@@ -268,8 +341,13 @@ class PurchaseController extends Controller
 
         // Hanya 3 tujuan alokasi yang diizinkan: Office, Exim, Domestic
         $allocationDepartments = $this->getAllowedAllocationDepartments();
+        $suggestedAllocations  = $this->buildSuggestedItemAllocations($purchase, $allocationDepartments);
 
-        return view('procurement.purchase.show', compact('purchase', 'allocationDepartments'));
+        return view('procurement.purchase.show', compact(
+            'purchase',
+            'allocationDepartments',
+            'suggestedAllocations'
+        ));
     }
 
     public function receive(Request $request, Purchase $purchase)
@@ -288,16 +366,16 @@ class PurchaseController extends Controller
         }
 
         $validated = $request->validate([
-            'received_date'                         => 'nullable|date',
-            'items'                                 => 'required|array',
-            'items.*.id'                            => 'required|exists:purchase_items,id',
-            'items.*.qty_received'                  => 'required|integer|min:0',
-            'items.*.qty_damaged'                   => 'required|integer|min:0|lte:items.*.qty_received',
-            'items.*.stock_item_id'                 => 'nullable|exists:items,id',
-            'items.*.breakdowns'                    => 'nullable|array',
-            'items.*.breakdowns.*.department_id'    => 'required_with:items.*.breakdowns|exists:departments,id',
-            'items.*.breakdowns.*.qty_received'     => 'required_with:items.*.breakdowns|integer|min:0',
-            'items.*.breakdowns.*.notes'            => 'nullable|string|max:500',
+            'received_date'                      => 'nullable|date',
+            'items'                              => 'required|array',
+            'items.*.id'                         => 'required|exists:purchase_items,id',
+            'items.*.qty_received'               => 'required|integer|min:0',
+            'items.*.qty_damaged'                => 'required|integer|min:0|lte:items.*.qty_received',
+            'items.*.stock_item_id'              => 'nullable|exists:items,id',
+            'items.*.breakdowns'                 => 'nullable|array',
+            'items.*.breakdowns.*.department_id' => 'required_with:items.*.breakdowns|exists:departments,id',
+            'items.*.breakdowns.*.qty_received'  => 'required_with:items.*.breakdowns|integer|min:0',
+            'items.*.breakdowns.*.notes'         => 'nullable|string|max:500',
         ]);
 
         // Pre-load 3 departemen alokasi yang sah
