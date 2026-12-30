@@ -66,7 +66,6 @@ class InventoryStockController extends Controller
        HAK AKSES & GRUP DIVISI
     ═══════════════════════════════════════════════════════════════ */
 
-    /** Super Admin & Admin dapat mengakses seluruh divisi. */
     private function isPrivileged(): bool
     {
         $user = auth()->user();
@@ -74,7 +73,6 @@ class InventoryStockController extends Controller
         return $user && $user->hasAnyRole(['Super Admin', 'Admin']);
     }
 
-    /** Pengelompokan divisi aktif ke grup Exim, Domestic, dan Office. */
     private function resolveDivisionGroups(): array
     {
         $departments = Department::where('is_active', true)->get();
@@ -102,7 +100,6 @@ class InventoryStockController extends Controller
         return null;
     }
 
-    /** Department milik grup user sendiri (input/import). Null = Super Admin / Admin. */
     private function ownGroupDepartmentIds(): ?array
     {
         if ($this->isPrivileged()) {
@@ -123,7 +120,6 @@ class InventoryStockController extends Controller
         return $groups['exim'];
     }
 
-    /** Department yang boleh dilihat & dipakai: grup sendiri + Office. Null = semua. */
     private function usableDepartmentIds(): ?array
     {
         if ($this->isPrivileged()) {
@@ -181,8 +177,6 @@ class InventoryStockController extends Controller
     public function index(Request $request)
     {
         $isPrivileged = $this->isPrivileged();
-        // Daftar stok hanya milik departemen sendiri. Office tetap bisa DIPAKAI (lihat usableDepartmentIds),
-        // tapi tidak ikut tampil di inventory Admin Departemen.
         $usableIds    = $isPrivileged ? null : array_values(array_unique(array_merge(
             $this->ownGroupDepartmentIds() ?? [],
             array_filter([(int) auth()->user()->department_id])
@@ -254,7 +248,6 @@ class InventoryStockController extends Controller
             ) ?? '');
         }
 
-        /* Departemen untuk tombol "Cetak QR Lemari" */
         $qrDepartmentId = null;
         if ($selectedGroup !== '') {
             $codes = self::GROUP_CODES[$selectedGroup] ?? [];
@@ -268,13 +261,11 @@ class InventoryStockController extends Controller
             $qrDepartmentId = (int) $request->department_id;
         }
 
-        // Admin Departemen tidak punya filter departemen, jadi tombol QR selalu untuk departemennya sendiri
         if (! $isPrivileged) {
             $qrDepartmentId = (int) auth()->user()->department_id ?: null;
         }
 
         if ($request->filled('search')) {
-            // LOWER() di kedua sisi supaya kapital tidak berpengaruh
             $like = '%' . mb_strtolower(trim($request->search)) . '%';
             $query->where(function ($q) use ($like) {
                 $q->whereHas('item', function ($qi) use ($like) {
@@ -292,7 +283,6 @@ class InventoryStockController extends Controller
             ->selectRaw('COALESCE(SUM(quantity_used), 0)')
             ->whereColumn('stock_usages.department_stock_id', 'department_stocks.id');
 
-        // Total barang masuk per baris stok
         $inTable = (new StockIn())->getTable();
         $inSub   = StockIn::query()
             ->selectRaw('COALESCE(SUM(quantity_in), 0)')
@@ -380,13 +370,23 @@ class InventoryStockController extends Controller
     ═══════════════════════════════════════════════════════════════ */
     public function quickStoreItem(Request $request)
     {
+        $departmentId = (int) $request->input('department_id');
+        $usableIds    = $this->usableDepartmentIds();
+
+        if ($departmentId && $usableIds !== null && ! in_array($departmentId, $usableIds, true)) {
+            return response()->json([
+                'message' => 'Anda tidak memiliki akses untuk departemen ini.',
+            ], 403);
+        }
+
         $validated = $request->validate([
-            'item_code'   => 'required|string|max:50|unique:items,item_code',
-            'item_name'   => 'required|string|max:255',
-            'category_id' => 'required|exists:categories,id',
-            'unit_id'     => 'required|exists:units,id',
-            'image'       => 'nullable|image|mimes:jpg,jpeg,png,webp,gif|max:2048',
-            'image_url'   => 'nullable|string|max:500',
+            'item_code'     => 'required|string|max:50|unique:items,item_code',
+            'item_name'     => 'required|string|max:255',
+            'category_id'   => 'required|exists:categories,id',
+            'unit_id'       => 'required|exists:units,id',
+            'minimum_stock' => 'nullable|integer|min:0',
+            'image'         => 'nullable|image|mimes:jpg,jpeg,png,webp,gif|max:2048',
+            'image_url'     => 'nullable|string|max:500',
         ], [
             'item_code.unique'     => 'This item code is already in use.',
             'item_code.required'   => 'Item code is required.',
@@ -401,11 +401,13 @@ class InventoryStockController extends Controller
             'item_name'     => trim($validated['item_name']),
             'category_id'   => (int) $validated['category_id'],
             'unit_id'       => (int) $validated['unit_id'],
-            'minimum_stock' => 0,
+            'minimum_stock' => (int) ($validated['minimum_stock'] ?? 0),
             'current_stock' => 0,
             'image'         => $this->storeItemImageToR2($request->file('image'), $request->input('image_url')),
             'status'        => 'active',
         ])->save();
+
+        $item->loadMissing('unit');
 
         return response()->json([
             'success' => true,
@@ -516,12 +518,14 @@ class InventoryStockController extends Controller
         }
 
         $source = DepartmentStock::with('item')->findOrFail($id);
+        $item   = $source->item ?? Item::findOrFail($source->item_id);
 
         $data = $request->validate([
             'item_name'     => 'required|string|max:255',
-            'item_code'     => 'required|string|max:50|unique:items,item_code,' . $source->item_id,
+            'item_code'     => 'required|string|max:50|unique:items,item_code,' . $item->id,
             'category_id'   => 'required|exists:categories,id',
             'unit_id'       => 'required|exists:units,id',
+            'minimum_stock' => 'nullable|integer|min:0',
             'department_id' => 'required|exists:departments,id',
             'stock'         => 'required|integer|min:0',
             'image'         => 'nullable|image|mimes:jpg,jpeg,png,webp,gif|max:2048',
@@ -543,22 +547,26 @@ class InventoryStockController extends Controller
         $image = $this->storeItemImageToR2(
             $request->file('image'),
             $request->input('image_url'),
-            $source->item->image
+            $item->image
         );
 
-        DB::transaction(function () use ($source, $target, $moved, $data, $image) {
-            $source->item->forceFill([
-                'item_name'   => $data['item_name'],
-                'item_code'   => $data['item_code'],
-                'category_id' => $data['category_id'],
-                'unit_id'     => $data['unit_id'],
-                'image'       => $image,
-            ])->save();
+        $minStock = (int) ($data['minimum_stock'] ?? 0);
+
+        DB::transaction(function () use ($source, $item, $target, $moved, $data, $image, $minStock) {
+            // Pastikan minimum_stock tersimpan di Item (tidak kembali ke 0)
+            $item->update([
+                'item_name'     => $data['item_name'],
+                'item_code'     => $data['item_code'],
+                'category_id'   => $data['category_id'],
+                'unit_id'       => $data['unit_id'],
+                'minimum_stock' => $minStock,
+                'image'         => $image,
+            ]);
 
             $qty      = (int) $data['stock'];
             $existing = $moved
                 ? DepartmentStock::where('department_id', $target->id)
-                    ->where('item_id', $source->item_id)
+                    ->where('item_id', $item->id)
                     ->lockForUpdate()
                     ->first()
                 : null;
@@ -591,7 +599,6 @@ class InventoryStockController extends Controller
 
         $itemName = $stock->item->item_name ?? 'item';
 
-        // Riwayat pemakaian & stok masuk ikut dihapus permanen
         DB::transaction(function () use ($stock) {
             StockUsage::where('department_stock_id', $stock->id)->delete();
             StockIn::where('department_stock_id', $stock->id)->delete();
@@ -624,7 +631,7 @@ class InventoryStockController extends Controller
                 fn ($d) => $d->where('department_id', $departmentId)
             ))
             ->orderBy('item_name')
-            ->get(['id', 'item_code', 'item_name', 'image']);
+            ->get(['id', 'item_code', 'item_name', 'minimum_stock', 'image']);
 
         return response()->json($items);
     }
@@ -1197,7 +1204,6 @@ class InventoryStockController extends Controller
        PEMAKAIAN STOK
     ═══════════════════════════════════════════════════════════════ */
 
-    /** Kurangi stok dan catat riwayat. Mengembalikan pesan error, atau null jika berhasil. */
     private function takeStock($stockId, int $qty, int $userId, ?string $purpose = null, ?Carbon $usedAt = null, bool $checkAccess = true): ?string
     {
         return DB::transaction(function () use ($stockId, $qty, $userId, $purpose, $usedAt, $checkAccess) {
@@ -1293,7 +1299,6 @@ class InventoryStockController extends Controller
         return view('inventory.stock.print-qr', compact('department', 'scanUrl'));
     }
 
-    /** Department yang orangnya boleh mengambil dari lemari ini. Null = semua (lemari Office). */
     private function cabinetUserDepartmentIds(Department $department): ?array
     {
         $groups = $this->resolveDivisionGroups();
@@ -1357,7 +1362,6 @@ class InventoryStockController extends Controller
             'items.required' => 'Add at least one item to your request.',
         ]);
 
-        // Dicek juga di server, bukan cuma disembunyikan di dropdown
         $userDeptIds = $this->cabinetUserDepartmentIds($department);
 
         if ($userDeptIds !== null
@@ -1368,11 +1372,10 @@ class InventoryStockController extends Controller
         }
 
         $items = $validated['items'];
-        ksort($items); // urutan lock konsisten, mencegah deadlock
+        ksort($items);
 
         $usedAt = Carbon::parse($validated['used_date'])->setTimeFrom(now());
 
-        // Semua barang berhasil, atau tidak ada stok yang terpotong sama sekali
         DB::transaction(function () use ($items, $validated, $department, $usedAt) {
             foreach ($items as $stockId => $qty) {
                 $stock = DepartmentStock::with('item')
@@ -1391,7 +1394,7 @@ class InventoryStockController extends Controller
                     (int) $validated['user_id'],
                     $validated['notes'],
                     $usedAt,
-                    false // halaman ini memang terbuka tanpa login
+                    false
                 );
 
                 if ($error) {
@@ -1436,5 +1439,3 @@ class InventoryStockController extends Controller
         );
     }
 }
-
-// adbahdbhd

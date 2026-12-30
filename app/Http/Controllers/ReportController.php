@@ -20,13 +20,9 @@ class ReportController extends Controller
 {
     public function index(Request $request)
     {
-        // Default filter: Bulan ini
         $startDate = $request->input('start_date', now()->startOfMonth()->format('Y-m-d'));
         $endDate   = $request->input('end_date', now()->format('Y-m-d'));
 
-        /* ═══════════════════════════════════════════════════════
-           1. BARANG PALING SERING DIBELI (Berdasarkan PO)
-        ═══════════════════════════════════════════════════════ */
         $topItems = PurchaseItem::query()
             ->join('purchases', 'purchase_items.purchase_id', '=', 'purchases.id')
             ->whereDate('purchases.order_date', '>=', $startDate)
@@ -41,9 +37,6 @@ class ReportController extends Controller
             ->take(10)
             ->get();
 
-        /* ═══════════════════════════════════════════════════════
-           2. VENDOR PALING AKTIF (Berdasarkan PO)
-        ═══════════════════════════════════════════════════════ */
         $topVendors = Purchase::query()
             ->join('procurement_vendors', 'purchases.vendor_id', '=', 'procurement_vendors.id')
             ->join('purchase_items', 'purchases.id', '=', 'purchase_items.purchase_id')
@@ -62,10 +55,6 @@ class ReportController extends Controller
         return view('reports.index', compact('topItems', 'topVendors', 'startDate', 'endDate'));
     }
 
-    /**
-     * Scope ketat: hanya PR yang berasal dari form Consumable Request
-     * dan sudah lolos pemilihan vendor (winnerVendor).
-     */
     private function consumableProcurementBaseQuery(): Builder
     {
         return ProcurementRequest::query()
@@ -176,7 +165,6 @@ class ReportController extends Controller
             ];
         });
 
-        // Ambil & gabungkan data input manual
         $manualGroups = collect();
         if (Schema::hasTable('manual_consumable_summaries')) {
             $manuals = ManualConsumableSummary::with('items')
@@ -227,7 +215,6 @@ class ReportController extends Controller
             });
         }
 
-        // Gabung dan urutkan: tanggal terbaru di atas, lalu waktu input terbaru di atas
         $groups = $systemGroups->concat($manualGroups)
             ->sort(function ($a, $b) {
                 return [$b->sort_date, $b->sort_created] <=> [$a->sort_date, $a->sort_created];
@@ -283,7 +270,6 @@ class ReportController extends Controller
 
             $this->saveManualItems($summary, $validated['items']);
 
-            // Harus setelah SEMUA item tersimpan
             ManualStockSync::sync($summary);
         });
 
@@ -298,7 +284,6 @@ class ReportController extends Controller
         DB::transaction(function () use ($validated, $manual) {
             $manual->update($this->manualHeader($validated));
 
-            // Replace items dengan daftar terbaru dari form edit
             $manual->items()->delete();
             $this->saveManualItems($manual, $validated['items']);
 
@@ -363,9 +348,6 @@ class ReportController extends Controller
         }
     }
 
-    /**
-     * Pengelompokan divisi menjadi 3 grup utama: EXIM, DOMESTIC, dan OFFICE.
-     */
     private function resolveDivisionGroups(): array
     {
         $departments = Department::where('is_active', true)->get();
@@ -428,7 +410,6 @@ class ReportController extends Controller
 
         $departments = Department::where('is_active', true)->orderBy('name')->get();
 
-        // Kelompokkan berdasarkan Tanggal (Y-m-d) + Nama PIC (bersihkan spasi ganda & case-insensitive)
         $grouped = $usages->groupBy(function ($usage) {
             $dateKey = optional($usage->created_at)->format('Y-m-d') ?? 'unknown';
             $rawPic  = (string) ($usage->pic_name ?? $usage->user?->name ?? '-');
@@ -567,8 +548,19 @@ class ReportController extends Controller
                 $stockIn   = $stockInMonth > 0 ? $stockInMonth : ($remaining + $stockOut);
 
                 $unitLabel = $item->unit->name ?? ($item->unit->code ?? 'Pcs');
-                $minStock  = (float) ($item->minimum_stock ?? 1);
-                $remark    = ($remaining <= 0 || $remaining <= $minStock) ? 'Will be order' : '';
+
+                // ── Ambang batas "Will be order" ───────────────────────────
+                // 1. Habis            : remaining <= 0
+                // 2. Mencapai batas   : remaining <= minimum_stock
+                // 3. Mendekati batas  : remaining <= threshold + buffer
+                // Jika minimum_stock belum di-set (0/null), pakai default 5.
+                $minStock  = (float) ($item->minimum_stock ?? 0);
+                $threshold = $minStock > 0 ? $minStock : 5;
+
+                // Buffer 20% dari threshold, minimal 2 unit
+                $buffer = max(2, (int) ceil($threshold * 0.2));
+
+                $remark = ($remaining <= ($threshold + $buffer)) ? 'Will be order' : '';
 
                 $rows[] = [
                     'no'           => $no++,
@@ -577,6 +569,7 @@ class ReportController extends Controller
                     'stock_in'     => $stockIn,
                     'stock_out'    => $stockOut,
                     'remaining'    => $remaining,
+                    'min_stock'    => $minStock,
                     'unit'         => $unitLabel,
                     'remark'       => $remark,
                 ];
