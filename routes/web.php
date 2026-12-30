@@ -120,8 +120,9 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/inventory/stock/quick-store-item', [InventoryStockController::class, 'quickStoreItem'])
             ->name('inventory.stock.quick-store-item');
 
-            Route::post('/inventory/stock/{id}/in', [\App\Http\Controllers\InventoryStockInController::class, 'store'])
-    ->name('inventory.stock.in');
+        Route::post('/inventory/stock/{id}/in', [InventoryStockController::class, 'storeIn'])
+            ->name('inventory.stock.in')
+            ->middleware('role:Super Admin|Admin');
     });
 
     Route::middleware(['role:Super Admin|Admin'])->group(function () {
@@ -130,8 +131,6 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/inventory/stock/import-analyze', [InventoryStockController::class, 'importAnalyze'])->name('inventory.stock.import-analyze');
         Route::post('/inventory/stock/import-process', [InventoryStockController::class, 'importProcess'])->name('inventory.stock.import-process');
     });
-
-    
 
     /* ── SCAN PER BARANG (TETAP WAJIB LOGIN) ── */
     Route::get('/inventory/scan/{id}', [InventoryStockController::class, 'scanForm'])->name('inventory.scan.form');
