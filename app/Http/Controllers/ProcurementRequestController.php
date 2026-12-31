@@ -1114,23 +1114,33 @@ private function buildDailyRecap(ProcurementRequest $procurementRequest, string 
     }
 
     private function resolveAttachmentPublicUrl(array $att): ?string
-    {
-        $path = $att['file_path'] ?? $att['path'] ?? $att['image_path'] ?? $att['url'] ?? null;
-        if (!$path) return null;
-        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) return $path;
+{
+    $path = (string) ($att['file_path'] ?? '');
+    if ($path === '') return null;
+    if (preg_match('#^https?://#i', $path)) return $path;
 
-        $diskName = (string) ($att['disk'] ?? '') ?: 'r2';
-        try {
-            return Storage::disk($diskName)->url(ltrim($path, '/'));
-        } catch (Throwable $e) {
-            Log::warning("Gagal membuat URL lampiran (disk {$diskName}): " . $e->getMessage());
-            try {
-                return Storage::disk('r2')->url(ltrim($path, '/'));
-            } catch (Throwable $e2) {
-                return null;
+    $path     = ltrim($path, '/');
+    $diskName = (string) ($att['disk'] ?? '') ?: 'r2';
+
+    try {
+        if ($diskName === 'r2') {
+            $base = rtrim((string) config('filesystems.disks.r2.url'), '/');
+
+            // Pakai domain publik R2 kalau memang diisi
+            if (preg_match('#^https?://#i', $base) && !str_contains($base, 'cloudflarestorage.com')) {
+                return $base . '/' . $path;
             }
+
+            // Kalau kosong: URL bertanda tangan sementara (bucket boleh privat)
+            return Storage::disk('r2')->temporaryUrl($path, now()->addHours(2));
         }
+
+        return Storage::disk($diskName)->url($path);
+    } catch (Throwable $e) {
+        Log::warning("Gagal membuat URL lampiran (disk {$diskName}): " . $e->getMessage());
+        return null;
     }
+}
 
     private function resolveAttachmentDataUri(array $att): ?string
     {
