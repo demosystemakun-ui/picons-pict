@@ -356,17 +356,13 @@
                 <div id="manualItemContainer" class="space-y-2">
                     @foreach($manualRows as $i => $item)
                         <div class="item-row grid grid-cols-12 gap-2 items-end p-2.5 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30">
-                            @foreach(['brand', 'type', 'model', 'capacity', 'specs', 'consumable_request_item_id', 'department_id'] as $field)
+                            @foreach(['brand', 'type', 'model', 'capacity', 'specs', 'consumable_request_item_id', 'department_id', 'item_requirement_note'] as $field)
                                 <input type="hidden" name="items[{{ $i }}][{{ $field }}]" value="{{ $item[$field] ?? '' }}">
                             @endforeach
 
-                            <div class="col-span-12 sm:col-span-5">
+                            <div class="col-span-12 sm:col-span-9">
                                 <label class="{{ $label }}">Requested Item <span class="text-red-500">*</span></label>
                                 <input type="text" name="items[{{ $i }}][item_name]" value="{{ $item['item_name'] ?? '' }}" required class="{{ $input }}">
-                            </div>
-                            <div class="col-span-12 sm:col-span-4">
-                                <label class="{{ $label }}">Requirement / Reason</label>
-                                <input type="text" name="items[{{ $i }}][item_requirement_note]" value="{{ $item['item_requirement_note'] ?? '' }}" class="{{ $input }}">
                             </div>
                             <div class="col-span-4 sm:col-span-1">
                                 <label class="{{ $label }}">Qty <span class="text-red-500">*</span></label>
