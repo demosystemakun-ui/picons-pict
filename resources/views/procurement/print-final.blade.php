@@ -1,6 +1,6 @@
 {{-- resources/views/procurement/print-final.blade.php --}}
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -479,7 +479,7 @@
 <div class="toolbar no-print">
     <div class="toolbar-info">
         <strong>Procurement Request Form (Final)</strong> — {{ $p['no'] ?? '-' }}
-        <span style="margin-left:8px; background:#0284c7; color:#fff; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">FORM &amp; LAMPIRAN PORTRAIT &bull; TABEL LANDSCAPE</span>
+        <span style="margin-left:8px; background:#0284c7; color:#fff; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">FORM &amp; ATTACHMENTS PORTRAIT &bull; TABLES LANDSCAPE</span>
         @if(!empty($isDraft1))
             <span style="margin-left:6px; background:#f59e0b; color:#111827; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">PR 1 DRAFT</span>
         @endif
@@ -498,7 +498,7 @@
                         <input type="hidden" name="{{ $k }}" value="{{ $v }}">
                     @endif
                 @endforeach
-                <label for="daily_dept" style="font-size:11.5px; color:#d1d5db;">Departemen:</label>
+                <label for="daily_dept" style="font-size:11.5px; color:#d1d5db;">Department:</label>
                 <select id="daily_dept" name="daily_dept" onchange="this.form.submit()"
                         style="border-radius:6px; padding:6px 10px; font-size:12px; color:#111827; background:#fff;">
                     @foreach($availableDepts as $dept)
@@ -510,7 +510,7 @@
                 </select>
                 @if(request()->filled('daily_dept'))
                     <a href="{{ url()->current() }}?{{ http_build_query(request()->except('daily_dept')) }}"
-                       title="Reset ke departemen PR"
+                       title="Reset to PR department"
                        style="font-size:14px; color:#f87171; text-decoration:none; padding:2px 4px; border-radius:4px;">↺</a>
                 @endif
             </form>
@@ -522,18 +522,18 @@
                     <input type="hidden" name="{{ $k }}" value="{{ $v }}">
                 @endif
             @endforeach
-            <label for="daily_period" style="font-size:11.5px; color:#d1d5db;">Bulan Stock:</label>
+            <label for="daily_period" style="font-size:11.5px; color:#d1d5db;">Stock Month:</label>
             <select id="daily_period" name="daily_period" onchange="this.form.submit()"
                     style="border-radius:6px; padding:6px 10px; font-size:12px; color:#111827; background:#fff;">
                 @foreach($availableMonths as $ym)
                     <option value="{{ $ym }}" {{ $selectedPeriod === $ym ? 'selected' : '' }}>
-                        {{ \Carbon\Carbon::createFromFormat('Y-m', $ym)->translatedFormat('F Y') }}
+                        {{ \Carbon\Carbon::createFromFormat('Y-m', $ym)->format('F Y') }}
                     </option>
                 @endforeach
             </select>
         </form>
-        <button type="button" class="btn btn-print" onclick="window.print()">Print Sekarang</button>
-        <button type="button" class="btn btn-close" onclick="window.close()">Tutup</button>
+        <button type="button" class="btn btn-print" onclick="window.print()">Print Now</button>
+        <button type="button" class="btn btn-close" onclick="window.close()">Close</button>
     </div>
 </div>
 
@@ -576,13 +576,13 @@
             return 'Include Delivery & Admin Fee';
         }
         if (str_contains($hay, 'monotaro')) {
-            return 'Include Delivery and PPN';
+            return 'Include Delivery and VAT';
         }
 
         $note = trim((string) $get('tax_note'));
         if ($note !== '') return $note;
 
-        return ((float) $get('tax_ppn')) > 0 ? 'Include Delivery and PPN' : 'Exclude Tax';
+        return ((float) $get('tax_ppn')) > 0 ? 'Include Delivery and VAT' : 'Exclude Tax';
     };
 
     $vendorRowsCol = $vendors->chunk(3);
@@ -1022,9 +1022,9 @@
 
     $typeLabel = function ($att) use ($getAttType): string {
         $t = $getAttType($att);
-        if ($t === 'product') return 'Produk';
-        if (in_array($t, ['invoice', 'checkout', 'nota', 'receipt'], true)) return 'Nota';
-        return 'Bukti';
+        if ($t === 'product') return 'Product';
+        if (in_array($t, ['invoice', 'checkout', 'nota', 'receipt'], true)) return 'Invoice';
+        return 'Evidence';
     };
 
     $manualOrder = $allAttachments
@@ -1078,7 +1078,7 @@
 
     /* ── Periode Bulan Acuan untuk Stock & Daily Inventory ── */
     $refDate     = \Carbon\Carbon::createFromFormat('Y-m', $selectedPeriod);
-    $dailyMonth  = $p['daily_inventory_month'] ?? $refDate->translatedFormat('F Y');
+    $dailyMonth  = $p['daily_inventory_month'] ?? $refDate->format('F Y');
     $daysInMonth = (int) ($p['daily_inventory_days'] ?? $refDate->daysInMonth);
     $startM      = $refDate->copy()->startOfMonth();
     $endM        = $refDate->copy()->endOfMonth();
@@ -1497,14 +1497,14 @@
                     @endforeach
                 </tr>
                 <tr>
-                    <td class="pc-summary-label">Delivery Fee, Admin Fee,<br>Diskon Fee</td>
+                    <td class="pc-summary-label">Delivery Fee, Admin Fee,<br>Discount Fee</td>
                     @foreach($vendorSummariesList as $sum)
                         <td class="pc-price-rp pc-summary-val">{{ $sum['extra_fee'] < 0 ? '-Rp' : 'Rp' }}</td>
                         <td class="pc-price-val pc-summary-val">{{ $sum['extra_fee'] != 0 ? $money(abs($sum['extra_fee'])) : '-' }}</td>
                     @endforeach
                 </tr>
                 <tr>
-                    <td class="pc-summary-label">PPN</td>
+                    <td class="pc-summary-label">VAT</td>
                     @foreach($vendorSummariesList as $sum)
                         <td class="pc-price-rp pc-summary-val">{{ $sum['ppn'] > 0 ? 'Rp' : '' }}</td>
                         <td class="pc-price-val pc-summary-val">{{ $sum['ppn'] > 0 ? $money($sum['ppn']) : '-' }}</td>
@@ -1569,7 +1569,7 @@
                     <div class="att-img-wrap">
                         @if($imgSrc)
                             <img src="{{ $imgSrc }}" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
-                            <div style="display:none; padding: 40px 10px; color: #b91c1c; font-size: 11px; word-break: break-all;">Gambar gagal dimuat: {{ \Illuminate\Support\Str::limit($imgSrc, 150) }}</div>
+                            <div style="display:none; padding: 40px 10px; color: #b91c1c; font-size: 11px; word-break: break-all;">Failed to load image: {{ \Illuminate\Support\Str::limit($imgSrc, 150) }}</div>
                         @else
                             <div style="padding: 40px 10px; color: #6b7280; font-style: italic; font-size: 11px;">Image attachment not available</div>
                         @endif
@@ -1637,7 +1637,7 @@
             DAILY CONSUMABLE INVENTORY — {{ strtoupper($dailyInvDeptName) }} — {{ strtoupper($dailyMonth) }}
         </h2>
         <div class="csum-subtitle">
-            Departemen: {{ $dailyInvDeptName !== '' ? $dailyInvDeptName : '-' }}
+            Department: {{ $dailyInvDeptName !== '' ? $dailyInvDeptName : '-' }}
             @if($dailyInvExplicitOverride)
                 <span style="margin-left:6px; background:#fef3c7; color:#92400e; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:700;">CUSTOM</span>
             @endif
@@ -1718,7 +1718,7 @@
 
         @if($consumableSummary->isEmpty())
             <p style="text-align:center; color:#6b7280; font-style:italic; margin-top:40px;">
-                Belum ada pembelian consumable dengan delivery date terisi.
+                No consumable purchases with a delivery date have been recorded yet.
             </p>
         @else
         <table class="csum-table">
@@ -1726,7 +1726,7 @@
                 <tr>
                     <th style="width: 13%;">Number PR /<br>Request Date</th>
                     <th style="width: 27%;">Item</th>
-                    <th style="width: 11%;">Divisi</th>
+                    <th style="width: 11%;">Division</th>
                     <th style="width: 9%;">Qty</th>
                     <th style="width: 12%;">PIC</th>
                     <th style="width: 8%;">Procurement<br>Date</th>
