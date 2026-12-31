@@ -305,18 +305,7 @@
                     </div>
                 </div>
 
-                <div>
-                    {{-- VENDOR SUGGESTION --}}
-                    <div>
-                        <label for="vendor_suggestion" class="{{ $label }}">
-                            Vendor Suggestion / Reference Link <span class="text-gray-400 font-normal">(optional)</span>
-                        </label>
-                        <textarea id="vendor_suggestion" name="vendor_suggestion" rows="2"
-                                  placeholder="Example: PT XYZ Indonesia, Monotaro, Shopee link, etc."
-                                  class="{{ $area }}">{{ old('vendor_suggestion', $prefill['vendor_suggestion'] ?? '') }}</textarea>
-                        <p class="mt-0.5 text-[10px] text-gray-500">You can suggest a store name or paste a product link as a reference for the Admin.</p>
-                    </div>
-                </div>
+                
             </div>
         </section>
 
@@ -343,6 +332,18 @@
                                 <label class="{{ $label }}">Requested Item <span class="text-red-500">*</span></label>
                                 <input type="text" name="items[{{ $i }}][item_name]" value="{{ $item['item_name'] ?? '' }}" required class="{{ $input }}">
                             </div>
+                            <div>
+                    {{-- VENDOR SUGGESTION --}}
+                    <div>
+                        <label for="vendor_suggestion" class="{{ $label }}">
+                            Vendor Suggestion / Reference Link <span class="text-gray-400 font-normal">(optional)</span>
+                        </label>
+                        <textarea id="vendor_suggestion" name="vendor_suggestion" rows="2"
+                                  placeholder="Example: PT XYZ Indonesia, Monotaro, Shopee link, etc."
+                                  class="{{ $area }}">{{ old('vendor_suggestion', $prefill['vendor_suggestion'] ?? '') }}</textarea>
+                        <p class="mt-0.5 text-[10px] text-gray-500">You can suggest a store name or paste a product link as a reference for the Admin.</p>
+                    </div>
+                </div>
                             <div class="col-span-4 sm:col-span-1">
                                 <label class="{{ $label }}">Qty <span class="text-red-500">*</span></label>
                                 <input type="number" min="0.01" step="any" name="items[{{ $i }}][quantity]" value="{{ $item['quantity'] ?? 1 }}" required class="{{ $input }}">
