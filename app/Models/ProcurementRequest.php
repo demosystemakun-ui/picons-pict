@@ -108,6 +108,13 @@ class ProcurementRequest extends Model
         return $this->belongsTo(\App\Models\User::class, 'user_id');
     }
 
+    public function isOwnedBy($user): bool
+{
+    return (int) $user->id === (int) $this->user_id
+        || (filled($user->name)
+            && mb_strtolower(trim((string) $user->name)) === mb_strtolower(trim((string) $this->request_by)));
+}
+
     public function department()
     {
         return $this->belongsTo(Department::class);
