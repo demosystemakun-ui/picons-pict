@@ -366,11 +366,7 @@
                                           placeholder="Explain the reason or details for this specification/request..."
                                           class="item-note {{ $area }}">{{ $item['item_requirement_note'] ?? '' }}</textarea>
                             </div>
-                        </div>
-                    @endforeach
-                </div>
-
-                  {{-- VENDOR SUGGESTION --}}
+                              {{-- VENDOR SUGGESTION --}}
                     <div>
                         <label for="vendor_suggestion" class="{{ $label }}">
                             Vendor Suggestion / Reference Link <span class="text-gray-400 font-normal">(optional)</span>
@@ -380,6 +376,11 @@
                                   class="{{ $area }}">{{ old('vendor_suggestion', $prefill['vendor_suggestion'] ?? '') }}</textarea>
                         <p class="mt-0.5 text-[10px] text-gray-500">You can suggest a store name or paste a product link as a reference for the Admin.</p>
                     </div>
+                        </div>
+                    @endforeach
+                </div>
+
+                
 
                 <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
                     <button type="button" onclick="addManualItem()" class="text-xs font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400">
