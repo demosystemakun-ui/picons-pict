@@ -510,22 +510,20 @@ class VendorComparisonController extends Controller
             ]);
 
             $inputNumber = trim((string) ($validated['final_number'] ?? ''));
-            if ($isAdmin && $inputNumber !== '') {
-                $existsInFinal = ProcurementComparison::where('final_number', $inputNumber)
-                    ->where('procurement_request_id', '!=', $procurement->id)
-                    ->exists();
-                $existsInNo = ProcurementRequest::where('no', $inputNumber)->exists();
 
-                if ($existsInFinal || $existsInNo) {
+            if ($isAdmin && !$this->isDraftNumber($inputNumber) && $inputNumber !== $procurement->no) {
+                $used = ProcurementRequest::where('no', $inputNumber)->where('id', '!=', $procurement->id)->exists()
+                    || ProcurementComparison::where('final_number', $inputNumber)
+                        ->where('procurement_request_id', '!=', $procurement->id)->exists();
+
+                if ($used) {
                     DB::rollBack();
-                    return back()->withInput()->with('error', 'Nomor Final PR ini sudah digunakan.');
+                    return back()->withInput()->with('error', 'Nomor PR ini sudah digunakan.');
                 }
-                $resolvedNumber = $inputNumber;
-            } else {
-                $resolvedNumber = ($finalData->final_number && !$this->isDraftNumber($finalData->final_number))
-                    ? $finalData->final_number
-                    : $this->makeDraftFinalNumber($procurement);
+                $procurement->update(['no' => $inputNumber]);
             }
+
+            $resolvedNumber = $procurement->no;
 
             $fillData = [
                 'request_date'         => $validated['request_date'],
@@ -655,61 +653,14 @@ class VendorComparisonController extends Controller
 
     public function updateFinalNumber(Request $request, ProcurementRequest $procurement)
     {
-        if (!auth()->user()?->hasAnyRole(['Super Admin', 'Admin'])) {
-            abort(403, 'Only Admin can edit the Final PR Number.');
-        }
+        abort_unless(auth()->user()?->hasAnyRole(['Super Admin', 'Admin']), 403);
+        $request->validate(['no_prefix' => 'required|string']);
 
         $prefix = trim((string) $request->input('no_prefix'));
         $suffix = trim((string) $request->input('no_suffix'));
+        $number = $suffix === '' ? $this->buildFullNumber($prefix, $procurement) : $prefix . '/PR/' . $suffix;
 
-        $fullNumber = ($suffix === '' && $prefix !== '')
-            ? $this->buildFullNumber($prefix, $procurement)
-            : $prefix . '/PR/' . $suffix;
-
-        $request->validate([
-            'no_prefix' => [
-                'required',
-                'string',
-                function ($attribute, $value, $fail) use ($fullNumber, $procurement) {
-                    $existsInNo = ProcurementRequest::where('no', $fullNumber)
-                        ->where('id', '!=', $procurement->id)
-                        ->exists();
-                    $existsInFinal = ProcurementComparison::where('final_number', $fullNumber)
-                        ->where('procurement_request_id', '!=', $procurement->id)
-                        ->exists();
-
-                    if ($existsInNo || $existsInFinal) {
-                        $fail('Nomor PR ini sudah digunakan.');
-                    }
-                },
-            ],
-        ], [
-            'no_prefix.required' => 'Nomor urut PR wajib diisi.',
-        ]);
-
-        ProcurementComparison::where('procurement_request_id', $procurement->id)
-            ->update(['is_selected' => 0]);
-
-        $comparison = $this->findFinalComparison($procurement);
-
-        if ($comparison) {
-            $comparison->update([
-                'final_number' => $fullNumber,
-                'is_selected'  => 1,
-                'status'       => 'ready_to_print',
-            ]);
-        } else {
-            ProcurementComparison::create([
-                'procurement_request_id' => $procurement->id,
-                'vendor_name'            => $procurement->winnerVendor->vendor_name ?? '-',
-                'total_price'            => $procurement->winnerVendor->total_price ?? 0,
-                'final_number'           => $fullNumber,
-                'is_selected'            => 1,
-                'status'                 => 'ready_to_print',
-            ]);
-        }
-
-        return back()->with('success', 'Nomor Final PR berhasil diperbarui menjadi ' . $fullNumber);
+        return $this->applyNumber($procurement, $number);
     }
 
     public function approveFinalFormat(ProcurementRequest $procurement)
@@ -736,61 +687,33 @@ class VendorComparisonController extends Controller
 
     public function setFixNumbers(Request $request, ProcurementRequest $procurement)
     {
-        abort_unless(auth()->user()?->hasAnyRole(['Super Admin', 'Admin']), 403, 'Hanya Admin yang dapat mengisi nomor fix.');
+        abort_unless(auth()->user()?->hasAnyRole(['Super Admin', 'Admin']), 403);
 
-        $data = $request->validate([
-            'pr1_number'   => ['required', 'string', 'max:100', 'not_regex:/^\s*DRAFT-/i', 'different:final_number'],
-            'final_number' => ['required', 'string', 'max:100', 'not_regex:/^\s*DRAFT-/i'],
-        ], [
-            'pr1_number.not_regex'   => 'Nomor resmi PR 1 tidak boleh berawalan DRAFT-.',
-            'final_number.not_regex' => 'Nomor resmi PR 2 tidak boleh berawalan DRAFT-.',
-            'pr1_number.different'   => 'Nomor PR 1 dan PR 2 tidak boleh sama.',
-        ]);
-
-        $pr1 = $this->buildFullNumber($data['pr1_number'], $procurement);
-        $pr2 = $this->buildFullNumber($data['final_number'], $procurement);
-
-        try {
-            DB::transaction(function () use ($procurement, $pr1, $pr2) {
-                $p   = ProcurementRequest::whereKey($procurement->id)->lockForUpdate()->firstOrFail();
-                $cmp = $this->findFinalComparison($p);
-
-                if (!$cmp) {
-                    throw new \RuntimeException('Final PR (PR 2) belum dibuat. Simpan draft Final PR terlebih dahulu.');
-                }
-
-                $used = fn (string $no) =>
-                    ProcurementRequest::where('no', $no)->where('id', '!=', $p->id)->exists()
-                    || ProcurementComparison::where('final_number', $no)->where('id', '!=', $cmp->id)->exists();
-
-                $errors = [];
-                if ($used($pr1)) $errors['pr1_number']   = 'Nomor PR 1 sudah digunakan.';
-                if ($used($pr2)) $errors['final_number'] = 'Nomor PR 2 sudah digunakan.';
-                if ($errors) {
-                    throw ValidationException::withMessages($errors);
-                }
-
-                $p->update([
-                    'no'     => $pr1,
-                    'status' => $p->status === 'approved' ? 'ready_to_print' : $p->status,
-                ]);
-
-                ProcurementComparison::where('procurement_request_id', $p->id)
-                    ->where('id', '!=', $cmp->id)
-                    ->update(['is_selected' => 0]);
-
-                $cmp->update([
-                    'final_number' => $pr2,
-                    'is_selected'  => 1,
-                    'status'       => $cmp->status === 'draft' ? 'ready_to_print' : $cmp->status,
-                ]);
-            });
-        } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
+        $input = trim((string) ($request->input('pr1_number') ?: $request->input('final_number')));
+        if ($this->isDraftNumber($input)) {
+            return back()->with('error', 'Isi nomor resmi (bukan DRAFT-).');
         }
 
+        return $this->applyNumber($procurement, $this->buildFullNumber($input, $procurement));
+    }
+
+    private function applyNumber(ProcurementRequest $procurement, string $number)
+    {
+        $used = ProcurementRequest::where('no', $number)->where('id', '!=', $procurement->id)->exists()
+            || ProcurementComparison::where('final_number', $number)
+                ->where('procurement_request_id', '!=', $procurement->id)->exists();
+
+        if ($used) {
+            return back()->with('error', 'Nomor PR ini sudah digunakan.');
+        }
+
+        $procurement->update([
+            'no'     => $number,
+            'status' => $procurement->status === 'approved' ? 'ready_to_print' : $procurement->status,
+        ]);
+
         return back()
-            ->with('success', "Nomor fix tersimpan: PR 1 = {$pr1} · PR 2 = {$pr2}")
+            ->with('success', "Nomor PR 1 & PR 2: {$number}")
             ->with('highlight_procurement_id', $procurement->id);
     }
 

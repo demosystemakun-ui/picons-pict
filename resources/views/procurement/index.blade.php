@@ -150,10 +150,7 @@
                         <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
                             <td class="px-4 py-3">
                                 <div class="flex flex-col gap-1">
-                                    <div class="font-medium text-gray-900 dark:text-white font-mono">{{ $r->final_number ?? $r->no }}</div>
-                                    @if($r->final_number)
-                                        <div class="text-[10px] text-gray-500 dark:text-gray-400">Initial PR: {{ $r->no }}</div>
-                                    @endif
+                                    <div class="font-medium text-gray-900 dark:text-white font-mono">{{ $r->no }}</div>
                                     <div class="mt-1 flex items-center gap-1.5 flex-wrap">
                                         <span class="inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold {{ $r->source === 'consumable' ? 'border-blue-200 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800/50' : 'border-gray-200 bg-gray-50 text-gray-600 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-700' }}">
                                             {{ $r->source === 'consumable' ? 'CONSUMABLE' : 'MANUAL' }}

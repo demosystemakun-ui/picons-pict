@@ -796,7 +796,7 @@ private function buildDailyRecap(ProcurementRequest $procurementRequest, string 
                 'string',
                 function ($attribute, $value, $fail) use ($fullNumber, $procurementRequest) {
                     $existsInNo = ProcurementRequest::where('no', $fullNumber)->where('id', '!=', $procurementRequest->id)->exists();
-                    $existsInFinal = ProcurementComparison::where('final_number', $fullNumber)->exists();
+                    $existsInFinal = ProcurementComparison::where('final_number', $fullNumber)->where('procurement_request_id', '!=', $procurementRequest->id)->exists();
                     if ($existsInNo || $existsInFinal) {
                         $fail('Nomor PR ini sudah digunakan.');
                     }
@@ -897,7 +897,7 @@ private function buildDailyRecap(ProcurementRequest $procurementRequest, string 
                     $existsInNo = ProcurementRequest::where('no', $cleanValue)
                         ->where('id', '!=', $procurementRequest->id)
                         ->exists();
-                    $existsInFinal = ProcurementComparison::where('final_number', $cleanValue)->exists();
+                    $existsInFinal = ProcurementComparison::where('final_number', $cleanValue)->where('procurement_request_id', '!=', $procurementRequest->id)->exists();
                     if ($existsInNo || $existsInFinal) {
                         $fail('Nomor PR ini sudah digunakan.');
                     }

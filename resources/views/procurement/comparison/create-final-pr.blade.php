@@ -355,11 +355,9 @@
     $rawPrNo = trim((string) $procurement->no);
     $fallbackSuffix = preg_match('/^[0-9]+\/PR\/(.+)$/', $rawPrNo, $mPr)
         ? $mPr[1]
-        : ($rawPrNo ?: 'OPS/PICT');
+        : 'OPS/PICT-' . ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'][now()->month - 1] . '-' . now()->year;
 
-    $existingFinalNo = $existingFinal?->final_number ?? null;
-    $defaultFinalNumber = old('final_number')
-        ?? ($existingFinalNo ?: ($suggestedFinalNumber ?? ('01/PR/' . $fallbackSuffix)));
+    $defaultFinalNumber = old('final_number', $procurement->no);
 
     $defaultPrefix = preg_match('/^(\d{1,2})/', (string) $defaultFinalNumber, $mPref)
         ? str_pad($mPref[1], 2, '0', STR_PAD_LEFT)
@@ -785,7 +783,7 @@
         <div>
             <h1 class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">Create Final PR</h1>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                PR Awal: <span class="font-mono font-medium text-gray-700 dark:text-gray-300">{{ $procurement->no }}</span>
+                No. PR: <span class="font-mono font-medium text-gray-700 dark:text-gray-300">{{ $procurement->no }}</span>
                 — {{ $procurement->description }}
             </p>
         </div>
@@ -1058,7 +1056,7 @@
                 <div>
                     <div class="flex items-center justify-between gap-2 mb-1.5">
                         <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                            Final PR Number @if($isAdmin)<span class="text-rose-500">*</span>@endif
+                            PR Number @if($isAdmin)<span class="text-rose-500">*</span>@endif
                         </label>
                         <span id="draftStatusBadge"
                               class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold {{ $initialIsDraft ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' }}">
