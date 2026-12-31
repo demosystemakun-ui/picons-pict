@@ -14,6 +14,13 @@
     $prefillItems = array_values($prefill['items'] ?? []);
     $manualRows   = array_values(old('items', !empty($prefillItems) ? $prefillItems : [[]]));
 
+    if (empty($manualRows[0]['specs'])) {
+        $manualRows[0]['specs'] = $prefill['required_spec'] ?? '';
+    }
+    if (empty($manualRows[0]['item_requirement_note'])) {
+        $manualRows[0]['item_requirement_note'] = $prefill['detail_and_reason'] ?? '';
+    }
+
     $initialRequestBy = old('request_by', $prefill['request_by'] ?? auth()->user()->name);
     $initialRequesterUserId = old(
         'requester_user_id',
@@ -298,35 +305,7 @@
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {{-- REQUIRED SPEC + DETAIL AND REASON --}}
-                    <div id="requiredSpecSection" class="space-y-2">
-                        <div>
-                            <div class="flex items-center justify-between mb-1">
-                                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
-                                    Required Spec <span class="text-gray-400 font-normal">(optional)</span>
-                                </label>
-                                <button type="button" onclick="addSpecRow()"
-                                        class="text-[11px] font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400">
-                                    + Add Row
-                                </button>
-                            </div>
-
-                            <div id="specRows" class="space-y-1.5"></div>
-
-                            <textarea id="required_spec" name="required_spec" style="display:none">{{ old('required_spec', $prefill['required_spec'] ?? '') }}</textarea>
-                        </div>
-
-                        <div>
-                            <label for="detail_and_reason" class="{{ $label }}">
-                                Detail and Reason <span class="text-gray-400 font-normal">(optional)</span>
-                            </label>
-                            <textarea id="detail_and_reason" name="detail_and_reason" rows="2"
-                                      placeholder="Explain the reason or details for this specification/request..."
-                                      class="{{ $area }}">{{ old('detail_and_reason', $prefill['detail_and_reason'] ?? '') }}</textarea>
-                        </div>
-                    </div>
-
+                <div>
                     {{-- VENDOR SUGGESTION --}}
                     <div>
                         <label for="vendor_suggestion" class="{{ $label }}">
@@ -356,7 +335,7 @@
                 <div id="manualItemContainer" class="space-y-2">
                     @foreach($manualRows as $i => $item)
                         <div class="item-row grid grid-cols-12 gap-2 items-end p-2.5 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30">
-                            @foreach(['brand', 'type', 'model', 'capacity', 'specs', 'consumable_request_item_id', 'department_id', 'item_requirement_note'] as $field)
+                            @foreach(['brand', 'type', 'model', 'capacity', 'consumable_request_item_id', 'department_id'] as $field)
                                 <input type="hidden" name="items[{{ $i }}][{{ $field }}]" value="{{ $item[$field] ?? '' }}">
                             @endforeach
 
@@ -374,6 +353,27 @@
                             </div>
                             <div class="col-span-4 sm:col-span-1 flex justify-center pb-0.5">
                                 <button type="button" onclick="removeItemRow(this)" class="item-remove p-1.5 text-rose-500 hover:bg-rose-50 rounded transition" title="Remove Row">&times;</button>
+                            </div>
+
+                            <div class="col-span-12">
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
+                                        Required Spec <span class="text-gray-400 font-normal">(optional)</span>
+                                    </span>
+                                    <button type="button" onclick="addSpecRow(this.closest('.item-row'))"
+                                            class="text-[11px] font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400">
+                                        + Add Row
+                                    </button>
+                                </div>
+                                <div class="spec-rows space-y-1.5"></div>
+                                <textarea name="items[{{ $i }}][specs]" class="item-specs" style="display:none">{{ $item['specs'] ?? '' }}</textarea>
+                            </div>
+
+                            <div class="col-span-12">
+                                <label class="{{ $label }}">Detail and Reason <span class="text-gray-400 font-normal">(optional)</span></label>
+                                <textarea name="items[{{ $i }}][item_requirement_note]" rows="2"
+                                          placeholder="Explain the reason or details for this specification/request..."
+                                          class="item-note {{ $area }}">{{ $item['item_requirement_note'] ?? '' }}</textarea>
                             </div>
                         </div>
                     @endforeach
@@ -740,9 +740,8 @@
         return document.querySelectorAll('#manualItemContainer .item-row');
     }
 
-    function toggleRequiredSpec() {
+    function toggleRemoveButtons() {
         const rows = itemRowElements();
-        document.getElementById('requiredSpecSection').style.display = rows.length > 1 ? 'none' : 'block';
         rows.forEach((row) => {
             row.querySelector('.item-remove').style.visibility = rows.length > 1 ? 'visible' : 'hidden';
         });
@@ -750,19 +749,21 @@
 
     function addManualItem() {
         const newRow = itemRowElements()[0].cloneNode(true);
-        newRow.querySelectorAll('input').forEach((el) => {
+        newRow.querySelector('.spec-rows').innerHTML = '';
+        newRow.querySelectorAll('input, textarea').forEach((el) => {
             el.name = el.name.replace(/items\[\d+\]/, `items[${manualItemIndex}]`);
             el.value = el.name.endsWith('[quantity]') ? '1' : (el.name.endsWith('[unit]') ? 'Pcs' : '');
         });
         manualItemIndex++;
         document.getElementById('manualItemContainer').appendChild(newRow);
-        toggleRequiredSpec();
+        addSpecRow(newRow);
+        toggleRemoveButtons();
     }
 
     function removeItemRow(button) {
         if (itemRowElements().length === 1) return;
         button.closest('.item-row').remove();
-        toggleRequiredSpec();
+        toggleRemoveButtons();
     }
 
     // ====== REQUIRED SPEC ======
@@ -772,7 +773,6 @@
         'Height', 'Thickness', 'Warranty', 'Standard / Certification', 'Origin / Country'
     ];
     const SPEC_CUSTOM = 'Custom (type manually)';
-    const DETAIL_LABEL = 'Detail and Reason';
 
     function getRowLabel(row) {
         if (row.dataset.custom === '1') {
@@ -781,24 +781,24 @@
         return row.dataset.label || '';
     }
 
-    // Detail and Reason digabung ke required_spec agar ikut tersimpan
-    function syncRequiredSpec() {
-        const lines = [];
-        document.querySelectorAll('#specRows .spec-row').forEach((row) => {
-            const label = getRowLabel(row);
-            const value = row.querySelector('.spec-value').value.trim();
-            if (value) lines.push(label ? `${label} : ${value}` : value);
+    // Spec tiap item disimpan ke items[n][specs]
+    function syncItemSpecs() {
+        itemRowElements().forEach((item) => {
+            const lines = [];
+            item.querySelectorAll('.spec-row').forEach((row) => {
+                const label = getRowLabel(row);
+                const value = row.querySelector('.spec-value').value.trim();
+                if (value) lines.push(label ? `${label} : ${value}` : value);
+            });
+            item.querySelector('.item-specs').value = lines.join('\n');
         });
-        const detail = document.getElementById('detail_and_reason').value.replace(/\s*\n\s*/g, ' ').trim();
-        if (detail) lines.push(`${DETAIL_LABEL} : ${detail}`);
-        document.getElementById('required_spec').value = lines.join('\n');
     }
 
     function renderSpecList(row) {
         const list = row.querySelector('.spec-list');
         const q = row.querySelector('.spec-search').value.trim().toLowerCase();
 
-        const used = Array.from(document.querySelectorAll('#specRows .spec-row'))
+        const used = Array.from(row.parentElement.querySelectorAll('.spec-row'))
             .filter((r) => r !== row && r.dataset.custom !== '1' && r.dataset.label)
             .map((r) => r.dataset.label);
 
@@ -826,10 +826,10 @@
     }
 
     function closeAllSpecPanels() {
-        document.querySelectorAll('#specRows .spec-panel').forEach((p) => p.classList.add('hidden'));
+        document.querySelectorAll('.spec-panel').forEach((p) => p.classList.add('hidden'));
     }
 
-    function addSpecRow(label = '', value = '') {
+    function addSpecRow(item, label = '', value = '') {
         const row = document.createElement('div');
         row.className = 'spec-row grid grid-cols-12 gap-1.5 items-start';
         row.dataset.label = '';
@@ -857,7 +857,7 @@
             </div>
         `;
 
-        document.getElementById('specRows').appendChild(row);
+        item.querySelector('.spec-rows').appendChild(row);
 
         const panel  = row.querySelector('.spec-panel');
         const search = row.querySelector('.spec-search');
@@ -895,29 +895,22 @@
 
         row.querySelector('.spec-remove').addEventListener('click', function () {
             row.remove();
-            if (!document.querySelector('#specRows .spec-row')) addSpecRow();
+            if (!item.querySelector('.spec-row')) addSpecRow(item);
         });
 
         if (label) setRowLabel(row, label, !SPEC_LABELS.includes(label));
         if (value) valEl.value = value;
     }
 
-    function initRequiredSpec() {
-        const detailEl = document.getElementById('detail_and_reason');
-        const raw = document.getElementById('required_spec').value.split('\n').map((l) => l.trim()).filter(Boolean);
-
-        raw.forEach((line) => {
-            const m = line.match(/^([^:]{1,40}?)\s*:\s*(.+)$/);
-            if (m && m[1] === DETAIL_LABEL) {
-                if (!detailEl.value) detailEl.value = m[2];
-            } else if (m) {
-                addSpecRow(m[1].trim(), m[2].trim());
-            } else {
-                addSpecRow('', line);
-            }
+    function initItemSpecs() {
+        itemRowElements().forEach((item) => {
+            item.querySelector('.item-specs').value.split('\n').map((l) => l.trim()).filter(Boolean).forEach((line) => {
+                const m = line.match(/^([^:]{1,40}?)\s*:\s*(.+)$/);
+                if (m) addSpecRow(item, m[1].trim(), m[2].trim());
+                else addSpecRow(item, '', line);
+            });
+            if (!item.querySelector('.spec-row')) addSpecRow(item);
         });
-
-        if (!document.querySelector('#specRows .spec-row')) addSpecRow();
         document.addEventListener('click', closeAllSpecPanels);
     }
 
@@ -925,8 +918,8 @@
     document.addEventListener('DOMContentLoaded', function () {
         initRequesterSearchSelect();
         renderSignerRows();
-        initRequiredSpec();
-        toggleRequiredSpec();
+        initItemSpecs();
+        toggleRemoveButtons();
 
         document.getElementById('customRoleInput').addEventListener('keydown', function (e) {
             if (e.key === 'Enter') {
@@ -943,7 +936,7 @@
             }
             submitted = true;
             syncSignerStateToInputs();
-            syncRequiredSpec();
+            syncItemSpecs();
         });
         window.addEventListener('pageshow', () => { submitted = false; });
     });
