@@ -1009,7 +1009,7 @@ private function buildDailyRecap(ProcurementRequest $procurementRequest, string 
         }
     }
 
-   public function destroy(ProcurementRequest $procurementRequest)
+ public function destroy(ProcurementRequest $procurementRequest)
 {
     $user = auth()->user();
 
@@ -1022,39 +1022,31 @@ private function buildDailyRecap(ProcurementRequest $procurementRequest, string 
         || (filled($user->name)
             && mb_strtolower(trim((string) $user->name)) === mb_strtolower(trim((string) $procurementRequest->request_by)));
 
-    $locked = in_array($procurementRequest->status, [
-        'processed', 'pending_review_final', 'pending_final_sign',
-        'final_approved', 'received', 'completed',
-    ], true);
+    // Admin bisa hapus status apa pun (termasuk Processed & Ready to Print).
+    // Non-admin hanya bisa hapus miliknya sendiri saat masih draft/pending/revision/rejected.
+    if (!$isAdmin) {
+        $allowedOwnerDelete = $isOwner && $this->isDraftNumber($procurementRequest->no)
+            && in_array($procurementRequest->status, ['pending', 'revision', 'rejected'], true);
 
-    if ($locked && !$isAdmin) {
-        abort(403, 'This request is locked and cannot be deleted.');
-    }
-
-    $hasOfficialNumber = !$this->isDraftNumber($procurementRequest->no)
-        || ($procurementRequest->finalComparison && !$this->isDraftNumber($procurementRequest->finalComparison->final_number));
-
-    if (!$isAdmin && (!$isOwner || $hasOfficialNumber)) {
-        abort(403, 'You cannot delete this request.');
+        if (!$allowedOwnerDelete) {
+            abort(403, 'This request cannot be deleted.');
+        }
     }
 
     DB::beginTransaction();
     try {
-        // Hapus gambar item dari R2
         foreach ($procurementRequest->items as $item) {
             if ($item->picture && Storage::disk('r2')->exists($item->picture)) {
                 Storage::disk('r2')->delete($item->picture);
             }
         }
 
-        // Hapus item vendor terlebih dahulu jika ada
         foreach ($procurementRequest->vendors as $vendor) {
             if (method_exists($vendor, 'items')) {
                 $vendor->items()->delete();
             }
         }
 
-        // Hapus semua relasi
         $procurementRequest->items()->delete();
         $procurementRequest->vendors()->delete();
         $procurementRequest->attachments()->delete();
@@ -1072,14 +1064,13 @@ private function buildDailyRecap(ProcurementRequest $procurementRequest, string 
         DB::commit();
 
         return redirect()->route('procurement.index')
-            ->with('success', 'Procurement request deleted successfully.');
+            ->with('success', 'Procurement request deleted permanently.');
     } catch (Throwable $e) {
         DB::rollBack();
         Log::error('Delete PR Error #' . $procurementRequest->id . ': ' . $e->getMessage());
         return back()->with('error', 'Failed to delete PR: ' . $e->getMessage());
     }
 }
-
     public function print(ProcurementRequest $procurementRequest)
     {
         if (!$this->canAccessProcurement($procurementRequest, auth()->user())) {

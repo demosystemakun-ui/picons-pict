@@ -94,7 +94,7 @@
                             };
 
                             $isAdmin = auth()->user()->hasAnyRole(['Super Admin', 'Admin']);
-                            $isOwner = auth()->id() === $r->user_id
+                            $isOwner = (int) auth()->id() === (int) $r->user_id
                                 || (filled(auth()->user()->name) && mb_strtolower(trim((string) auth()->user()->name)) === mb_strtolower(trim((string) $r->request_by)));
                             $canAccessDoc = $isAdmin || ($currStatus === 'pending' && $isOwner);
 
@@ -148,31 +148,10 @@
                             $isFinalPR = $r->final_number && in_array($currStatus, ['processed', 'pending_review_final', 'pending_final_sign', 'final_approved', 'received', 'completed'], true);
 
                             /* ───────────── Permission flags for row actions ───────────── */
-                            $isLocked = in_array($currStatus, [
-                                'processed', 'pending_review_final', 'pending_final_sign',
-                                'final_approved', 'received', 'completed',
-                            ], true);
-
-                            // Approve only when still pending
-                            $canApprove = $isAdmin && $currStatus === 'pending';
-
-                            // Revision / Reject: pending, or approved without an official number
-                            $canReview = $isAdmin && (
-                                $currStatus === 'pending'
-                                || ($currStatus === 'approved' && !$hasOfficialNumber)
-                            );
-
-                            // Edit: admin can edit any draft (any non-locked status);
-                            // owner can edit own draft while pending / revision / rejected.
-                            $canEdit = $isDraftNumber && (
-                                ($isAdmin && in_array($currStatus, ['pending', 'approved', 'ready_to_print', 'revision', 'rejected'], true))
-                                || ($isOwner && in_array($currStatus, ['pending', 'revision', 'rejected'], true))
-                            );
-
-                            // Delete: admin can delete any non-locked request;
-                            // owner can delete own draft while pending / revision / rejected.
-                            $canDelete = ($isAdmin && !$isLocked)
-                                || ($isOwner && $isDraftNumber && in_array($currStatus, ['pending', 'revision', 'rejected'], true));
+                            $canApprove = $isAdmin && in_array($currStatus, ['pending', 'revision'], true);
+                            $canReview  = $isAdmin;
+                            $canEdit    = $isAdmin || ($isOwner && in_array($currStatus, ['pending', 'revision', 'rejected'], true));
+                            $canDelete  = $isAdmin || ($isOwner && $isDraftNumber && in_array($currStatus, ['pending', 'revision', 'rejected'], true));
                         @endphp
                         <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
                             <td class="px-4 py-3">
@@ -216,97 +195,89 @@
                                         <a href="{{ route('procurement.pdf.final', $r) }}" target="_blank" class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded border border-teal-600 bg-white text-teal-700 hover:bg-teal-50 transition">
                                             <i data-lucide="file-text" class="w-3.5 h-3.5"></i> View Document
                                         </a>
-                                        @if(in_array($currStatus, ['final_approved', 'received', 'completed'], true))
+                                        @if(in_array($currStatus, ['final_approved', 'received', 'completed', 'processed', 'ready_to_print'], true))
                                             <a href="{{ route('procurement.comparisons.index', $r) }}" class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded bg-slate-600 hover:bg-slate-700 text-white shadow-sm transition">
                                                 <i data-lucide="git-compare" class="w-3.5 h-3.5"></i> Detail
                                             </a>
                                         @endif
+                                    @endif
+
+                                    @if($currStatus === 'revision' && $isOwner && !$isAdmin)
+                                        <a href="{{ route('procurement.edit', $r) }}" class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-md bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition animate-pulse">
+                                            <i data-lucide="edit" class="w-3.5 h-3.5"></i> Fix Revision
+                                        </a>
                                     @else
-                                        {{-- View / Fix Revision / quick Edit --}}
-                                        @if($currStatus === 'revision' && $isOwner)
-                                            <a href="{{ route('procurement.edit', $r) }}" class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-md bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition animate-pulse">
-                                                <i data-lucide="edit" class="w-3.5 h-3.5"></i> Fix Revision
+                                        <a href="{{ route('procurement.show', $r) }}" class="p-1.5 text-gray-400 hover:text-slate-900 dark:hover:text-white rounded transition" title="View Details">
+                                            <i data-lucide="eye" class="w-4 h-4"></i>
+                                        </a>
+                                        @if($canEdit)
+                                            <a href="{{ route('procurement.edit', $r) }}" class="p-1.5 text-amber-500 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300 rounded transition" title="Edit Request">
+                                                <i data-lucide="pencil" class="w-4 h-4"></i>
                                             </a>
-                                        @else
-                                            <a href="{{ route('procurement.show', $r) }}" class="p-1.5 text-gray-400 hover:text-slate-900 dark:hover:text-white rounded transition" title="View Details">
-                                                <i data-lucide="eye" class="w-4 h-4"></i>
-                                            </a>
-                                            @if($canEdit)
-                                                <a href="{{ route('procurement.edit', $r) }}" class="p-1.5 text-amber-500 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300 rounded transition" title="Edit Request">
-                                                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                                        @endif
+                                    @endif
+
+                                    @if($canApprove)
+                                        <button type="button" data-action-url="{{ route('procurement.status', $r) }}" data-action-type="approved" data-doc-no="{{ $r->no }}" onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)" class="px-2 py-1 text-[11px] font-semibold rounded bg-emerald-50 text-emerald-600 hover:bg-emerald-100 border border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800/50 transition">
+                                            Approve Format
+                                        </button>
+                                    @elseif($currStatus === 'approved' && !$hasOfficialNumber && $isAdmin)
+                                        <a href="{{ route('procurement.show', $r) }}" class="px-2 py-1 text-[11px] font-semibold rounded bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200 dark:bg-sky-900/30 dark:text-sky-300 dark:border-sky-800/50 transition">
+                                            Set No.
+                                        </a>
+                                    @endif
+
+                                    <div class="inline-block">
+                                        <button type="button" onclick="toggleDropdown('dropdown-{{ $r->id }}', this)" class="p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded transition" title="More Actions">
+                                            <i data-lucide="more-vertical" class="w-4 h-4"></i>
+                                        </button>
+
+                                        <div id="dropdown-{{ $r->id }}" class="hidden fixed w-56 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl z-[100] py-1 text-left">
+                                            @if($canReview)
+                                                <button type="button" data-action-url="{{ route('procurement.status', $r) }}" data-action-type="revision" data-doc-no="{{ $r->no }}" onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition">
+                                                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Request Revision
+                                                </button>
+                                                <button type="button" data-action-url="{{ route('procurement.status', $r) }}" data-action-type="rejected" data-doc-no="{{ $r->no }}" onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition">
+                                                    <i data-lucide="x-circle" class="w-3.5 h-3.5"></i> Reject Request
+                                                </button>
+                                                <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
+                                            @endif
+
+                                            @if($canOpenComparison && $isAdmin)
+                                                <a href="{{ route('procurement.comparisons.index', $r) }}" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                                                    <i data-lucide="git-compare" class="w-3.5 h-3.5"></i> Vendor Comparison
                                                 </a>
                                             @endif
-                                        @endif
 
-                                        {{-- Direct Approve button --}}
-                                        @if($canApprove)
-                                            <button type="button" data-action-url="{{ route('procurement.status', $r) }}" data-action-type="approved" data-doc-no="{{ $r->no }}" onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)" class="px-2 py-1 text-[11px] font-semibold rounded bg-emerald-50 text-emerald-600 hover:bg-emerald-100 border border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800/50 transition">
-                                                Approve Format
-                                            </button>
-                                        @elseif($currStatus === 'approved' && !$hasOfficialNumber && $isAdmin)
-                                            <a href="{{ route('procurement.show', $r) }}" class="px-2 py-1 text-[11px] font-semibold rounded bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200 dark:bg-sky-900/30 dark:text-sky-300 dark:border-sky-800/50 transition">
-                                                Set No.
-                                            </a>
-                                        @endif
+                                            @if($canAccessDoc || ($isReadyToPrint && $isOwner) || $isAdmin)
+                                                @php
+                                                    $isDraftDoc = (!$isAdmin && $currStatus === 'pending') || !$hasOfficialNumber;
+                                                    $printRoute = $isFinalPR ? route('procurement.print.final', $r) : route('procurement.print', $r);
+                                                    $pdfRoute   = $isFinalPR ? route('procurement.pdf.final', $r) : route('procurement.pdf', $r);
+                                                @endphp
+                                                <button type="button" data-print-url="{{ $printRoute }}" onclick="printDirect(this.dataset.printUrl)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                                                    <i data-lucide="printer" class="w-3.5 h-3.5"></i> {{ $isDraftDoc ? 'Print Draft' : 'Print Form' }}
+                                                </button>
+                                                <a href="{{ $pdfRoute }}" target="_blank" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                                                    <i data-lucide="file-down" class="w-3.5 h-3.5"></i> {{ $isDraftDoc ? 'Download PDF Draft' : 'Download PDF' }}
+                                                </a>
+                                            @endif
 
-                                        {{-- Dropdown (More Actions) --}}
-                                        <div class="inline-block">
-                                            <button type="button" onclick="toggleDropdown('dropdown-{{ $r->id }}', this)" class="p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded transition" title="More Actions">
-                                                <i data-lucide="more-vertical" class="w-4 h-4"></i>
-                                            </button>
+                                            @if($canEdit)
+                                                <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
+                                                <a href="{{ route('procurement.edit', $r) }}" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition">
+                                                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit Data
+                                                </a>
+                                            @endif
 
-                                            <div id="dropdown-{{ $r->id }}" class="hidden fixed w-52 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl z-[100] py-1 text-left">
-                                                {{-- Review actions: Revision & Reject --}}
-                                                @if($canReview)
-                                                    <button type="button" data-action-url="{{ route('procurement.status', $r) }}" data-action-type="revision" data-doc-no="{{ $r->no }}" onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition">
-                                                        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Request Revision
-                                                    </button>
-                                                    <button type="button" data-action-url="{{ route('procurement.status', $r) }}" data-action-type="rejected" data-doc-no="{{ $r->no }}" onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition">
-                                                        <i data-lucide="x-circle" class="w-3.5 h-3.5"></i> Reject Request
-                                                    </button>
-                                                    <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
-                                                @endif
-
-                                                {{-- Vendor Comparison --}}
-                                                @if($canOpenComparison && $isAdmin)
-                                                    <a href="{{ route('procurement.comparisons.index', $r) }}" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                                                        <i data-lucide="git-compare" class="w-3.5 h-3.5"></i> Vendor Comparison
-                                                    </a>
-                                                @endif
-
-                                                {{-- Print / PDF --}}
-                                                @if($canAccessDoc || ($isReadyToPrint && $isOwner))
-                                                    @php
-                                                        $isDraftDoc = (!$isAdmin && $currStatus === 'pending') || !$hasOfficialNumber;
-                                                        $printRoute = $isFinalPR ? route('procurement.print.final', $r) : route('procurement.print', $r);
-                                                        $pdfRoute   = $isFinalPR ? route('procurement.pdf.final', $r) : route('procurement.pdf', $r);
-                                                    @endphp
-                                                    <button type="button" data-print-url="{{ $printRoute }}" onclick="printDirect(this.dataset.printUrl)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                                                        <i data-lucide="printer" class="w-3.5 h-3.5"></i> {{ $isDraftDoc ? 'Print Draft' : 'Print Form' }}
-                                                    </button>
-                                                    <a href="{{ $pdfRoute }}" target="_blank" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                                                        <i data-lucide="file-down" class="w-3.5 h-3.5"></i> {{ $isDraftDoc ? 'Download PDF Draft' : 'Download PDF' }}
-                                                    </a>
-                                                @endif
-
-                                                {{-- Edit Data --}}
-                                                @if($canEdit)
-                                                    <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
-                                                    <a href="{{ route('procurement.edit', $r) }}" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition">
-                                                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit Data
-                                                    </a>
-                                                @endif
-
-                                                {{-- Delete --}}
-                                                @if($canDelete)
-                                                    <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
-                                                    <button type="button" data-delete-url="{{ route('procurement.destroy', $r) }}" data-doc-no="{{ $r->no }}" onclick="openDeleteModal(this.dataset.deleteUrl, this.dataset.docNo)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition">
-                                                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete Request
-                                                    </button>
-                                                @endif
-                                            </div>
+                                            @if($canDelete)
+                                                <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
+                                                <button type="button" data-delete-url="{{ route('procurement.destroy', $r) }}" data-doc-no="{{ $r->no }}" onclick="openDeleteModal(this.dataset.deleteUrl, this.dataset.docNo)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition">
+                                                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete Request
+                                                </button>
+                                            @endif
                                         </div>
-                                    @endif
+                                    </div>
                                 </div>
                             </td>
                         </tr>
@@ -475,7 +446,6 @@ function printDirect(url) {
     };
 }
 
-/* ───────── Approval / Revision / Reject Modal ───────── */
 function openActionModal(actionUrl, actionType, docNo) {
     document.querySelectorAll('[id^="dropdown-"]').forEach(el => el.classList.add('hidden'));
 
@@ -532,7 +502,6 @@ function closeActionModal() {
     document.getElementById('review_notes').value = '';
 }
 
-/* ───────── Delete Confirmation Modal ───────── */
 function openDeleteModal(deleteUrl, docNo) {
     document.querySelectorAll('[id^="dropdown-"]').forEach(el => el.classList.add('hidden'));
 
