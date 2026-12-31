@@ -491,84 +491,69 @@
             </div>
         </section>
 
-
-        {{-- =========================================================
-             SECTION 4 — CUSTOM SIGNERS
-        ========================================================== --}}
-        <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
-            <div class="px-4 py-2 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                    <h2 class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                        Signers / Signatures (Custom) <span class="text-red-500">*</span>
-                    </h2>
-                    <p class="text-[11px] text-gray-500 dark:text-gray-400">
-                        Select the roles required to sign this document (e.g., <strong>HRGA</strong> for Consumable consolidation).
-                    </p>
-                </div>
-                <div class="flex items-center gap-1.5">
-                    <button type="button" onclick="applySignerPreset('consumable')"
-                            class="px-2 py-0.5 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                        Consumable Preset (HRGA)
-                    </button>
-                    <button type="button" onclick="applySignerPreset('standard')"
-                            class="px-2 py-0.5 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                        Standard Preset
-                    </button>
-                </div>
-            </div>
-
-            <div class="p-4 space-y-3">
-                <div>
-                    <span class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-                        Include Signers
-                    </span>
-                    <div class="flex flex-wrap gap-1.5" id="signerRoleChips">
-                        @foreach ($availableSignatureRoles as $role)
-                            <button type="button"
-                                    data-role="{{ $role }}"
-                                    onclick="toggleSignerRole('{{ $role }}')"
-                                    class="signer-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 hover:border-primary-400">
-                                <span class="chip-dot w-1.5 h-1.5 rounded-full bg-gray-300 dark:bg-gray-600"></span>
-                                <span>{{ $role }}</span>
-                            </button>
-                        @endforeach
-                    </div>
-                </div>
-
-                <div id="customSignerRows" class="space-y-1.5"></div>
-
-                <div class="flex flex-wrap items-center gap-2 pt-0.5">
-                    <input type="text" id="customRoleInput"
-                           placeholder="Add another role (e.g., Dept Head, Legal, Warehouse)..."
-                           class="h-8 flex-1 min-w-[200px] rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
-                    <button type="button" onclick="addCustomRoleRow()"
-                            class="h-8 px-3 rounded-md border border-primary-500 text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 text-xs font-semibold transition">
-                        + Add Role
-                    </button>
-                </div>
-
-                <input type="hidden" id="custom_signatures_json" name="custom_signatures_json" value="{{ $initialSignatureJson }}">
-                <input type="hidden" id="pic_name" name="pic_name" value="{{ old('pic_name', $prefill['pic_name'] ?? '') }}">
-                <input type="hidden" id="ops_manager_name" name="ops_manager_name" value="{{ old('ops_manager_name', $prefill['ops_manager_name'] ?? '') }}">
-                <input type="hidden" id="fem_manager_name" name="fem_manager_name" value="{{ old('fem_manager_name', $prefill['fem_manager_name'] ?? '') }}">
-                <input type="hidden" id="coo_name" name="coo_name" value="{{ old('coo_name', $prefill['coo_name'] ?? '') }}">
-            </div>
-        </section>
-
-        {{-- SUBMIT ACTIONS --}}
-        <div class="flex items-center justify-end gap-2 pt-1">
-            <a href="{{ route('procurement.index') }}"
-               class="px-3.5 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                Cancel
-            </a>
-            <button type="submit"
-                    class="px-4 py-1.5 text-xs font-semibold text-white bg-primary-600 hover:bg-primary-700 rounded-md shadow-sm transition">
-                Submit Procurement Request
+{{-- =========================================================
+     SECTION 4 — SIGNERS (DEFAULT AUTO-FILLED & TOGGLEABLE)
+========================================================== --}}
+<section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
+    <div class="px-4 py-2 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2">
+        <div>
+            <h2 class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                Signers <span class="text-red-500">*</span>
+            </h2>
+            <p class="text-[11px] text-gray-500 dark:text-gray-400">
+                Default signers are pre-filled automatically. Toggle a role chip (e.g. swap <strong>Ops Manager</strong> to <strong>FEM Manager</strong>) only when needed.
+            </p>
+        </div>
+        <div class="flex items-center gap-1.5">
+            <button type="button" onclick="applySignerPreset('manual')"
+                    class="px-2 py-0.5 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                Manual (PIC, Ops, COO)
+            </button>
+            <button type="button" onclick="applySignerPreset('consumable')"
+                    class="px-2 py-0.5 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                Consumable (+ HRGA)
             </button>
         </div>
-    </form>
-</div>
-@endsection
+    </div>
+
+    <div class="p-4 space-y-3">
+        <div>
+            <span class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+                Active Signer Roles
+            </span>
+            <div class="flex flex-wrap gap-1.5" id="signerRoleChips">
+                @foreach ($availableSignatureRoles as $role)
+                    <button type="button"
+                            data-role="{{ $role }}"
+                            onclick="toggleSignerRole('{{ $role }}')"
+                            class="signer-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 hover:border-primary-400">
+                        <span class="chip-dot w-1.5 h-1.5 rounded-full bg-gray-300 dark:bg-gray-600"></span>
+                        <span>{{ $role }}</span>
+                    </button>
+                @endforeach
+            </div>
+        </div>
+
+        <div id="customSignerRows" class="space-y-1.5"></div>
+
+        <div class="flex flex-wrap items-center gap-2 pt-0.5">
+            <input type="text" id="customRoleInput"
+                   placeholder="Add custom role if needed (e.g., Dept Head, Legal)..."
+                   class="h-8 flex-1 min-w-[200px] rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+            <button type="button" onclick="addCustomRoleRow()"
+                    class="h-8 px-3 rounded-md border border-primary-500 text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 text-xs font-semibold transition">
+                + Add Role
+            </button>
+        </div>
+
+        <input type="hidden" id="custom_signatures_json" name="custom_signatures_json" value="{{ $initialSignatureJson }}">
+        <input type="hidden" id="pic_name" name="pic_name" value="{{ old('pic_name', $prefill['pic_name'] ?? '') }}">
+        <input type="hidden" id="ops_manager_name" name="ops_manager_name" value="{{ old('ops_manager_name', $prefill['ops_manager_name'] ?? '') }}">
+        <input type="hidden" id="fem_manager_name" name="fem_manager_name" value="{{ old('fem_manager_name', $prefill['fem_manager_name'] ?? '') }}">
+        <input type="hidden" id="coo_name" name="coo_name" value="{{ old('coo_name', $prefill['coo_name'] ?? '') }}">
+    </div>
+</section>
+
 
 @push('scripts')
 <script>
