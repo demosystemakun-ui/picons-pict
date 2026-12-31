@@ -146,6 +146,33 @@
                             ];
                             $currMethod = $r->procurement_method ?? 'po';
                             $isFinalPR = $r->final_number && in_array($currStatus, ['processed', 'pending_review_final', 'pending_final_sign', 'final_approved', 'received', 'completed'], true);
+
+                            /* ───────────── Permission flags for row actions ───────────── */
+                            $isLocked = in_array($currStatus, [
+                                'processed', 'pending_review_final', 'pending_final_sign',
+                                'final_approved', 'received', 'completed',
+                            ], true);
+
+                            // Approve only when still pending
+                            $canApprove = $isAdmin && $currStatus === 'pending';
+
+                            // Revision / Reject: pending, or approved without an official number
+                            $canReview = $isAdmin && (
+                                $currStatus === 'pending'
+                                || ($currStatus === 'approved' && !$hasOfficialNumber)
+                            );
+
+                            // Edit: admin can edit any draft (any non-locked status);
+                            // owner can edit own draft while pending / revision / rejected.
+                            $canEdit = $isDraftNumber && (
+                                ($isAdmin && in_array($currStatus, ['pending', 'approved', 'ready_to_print', 'revision', 'rejected'], true))
+                                || ($isOwner && in_array($currStatus, ['pending', 'revision', 'rejected'], true))
+                            );
+
+                            // Delete: admin can delete any non-locked request;
+                            // owner can delete own draft while pending / revision / rejected.
+                            $canDelete = ($isAdmin && !$isLocked)
+                                || ($isOwner && $isDraftNumber && in_array($currStatus, ['pending', 'revision', 'rejected'], true));
                         @endphp
                         <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
                             <td class="px-4 py-3">
@@ -195,6 +222,7 @@
                                             </a>
                                         @endif
                                     @else
+                                        {{-- View / Fix Revision / quick Edit --}}
                                         @if($currStatus === 'revision' && $isOwner)
                                             <a href="{{ route('procurement.edit', $r) }}" class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-md bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition animate-pulse">
                                                 <i data-lucide="edit" class="w-3.5 h-3.5"></i> Fix Revision
@@ -203,9 +231,15 @@
                                             <a href="{{ route('procurement.show', $r) }}" class="p-1.5 text-gray-400 hover:text-slate-900 dark:hover:text-white rounded transition" title="View Details">
                                                 <i data-lucide="eye" class="w-4 h-4"></i>
                                             </a>
+                                            @if($canEdit)
+                                                <a href="{{ route('procurement.edit', $r) }}" class="p-1.5 text-amber-500 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300 rounded transition" title="Edit Request">
+                                                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                                                </a>
+                                            @endif
                                         @endif
 
-                                        @if($currStatus === 'pending' && $isAdmin)
+                                        {{-- Direct Approve button --}}
+                                        @if($canApprove)
                                             <button type="button" data-action-url="{{ route('procurement.status', $r) }}" data-action-type="approved" data-doc-no="{{ $r->no }}" onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)" class="px-2 py-1 text-[11px] font-semibold rounded bg-emerald-50 text-emerald-600 hover:bg-emerald-100 border border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800/50 transition">
                                                 Approve Format
                                             </button>
@@ -215,13 +249,15 @@
                                             </a>
                                         @endif
 
+                                        {{-- Dropdown (More Actions) --}}
                                         <div class="inline-block">
                                             <button type="button" onclick="toggleDropdown('dropdown-{{ $r->id }}', this)" class="p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded transition" title="More Actions">
                                                 <i data-lucide="more-vertical" class="w-4 h-4"></i>
                                             </button>
 
-                                            <div id="dropdown-{{ $r->id }}" class="hidden fixed w-48 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl z-[100] py-1 text-left">
-                                                @if($currStatus === 'pending' && $isAdmin)
+                                            <div id="dropdown-{{ $r->id }}" class="hidden fixed w-52 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl z-[100] py-1 text-left">
+                                                {{-- Review actions: Revision & Reject --}}
+                                                @if($canReview)
                                                     <button type="button" data-action-url="{{ route('procurement.status', $r) }}" data-action-type="revision" data-doc-no="{{ $r->no }}" onclick="openActionModal(this.dataset.actionUrl, this.dataset.actionType, this.dataset.docNo)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition">
                                                         <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Request Revision
                                                     </button>
@@ -231,12 +267,14 @@
                                                     <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
                                                 @endif
 
+                                                {{-- Vendor Comparison --}}
                                                 @if($canOpenComparison && $isAdmin)
                                                     <a href="{{ route('procurement.comparisons.index', $r) }}" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
                                                         <i data-lucide="git-compare" class="w-3.5 h-3.5"></i> Vendor Comparison
                                                     </a>
                                                 @endif
 
+                                                {{-- Print / PDF --}}
                                                 @if($canAccessDoc || ($isReadyToPrint && $isOwner))
                                                     @php
                                                         $isDraftDoc = (!$isAdmin && $currStatus === 'pending') || !$hasOfficialNumber;
@@ -251,11 +289,20 @@
                                                     </a>
                                                 @endif
 
-                                                @if(in_array($currStatus, ['pending', 'approved', 'ready_to_print', 'revision'], true) && $isDraftNumber && $isAdmin)
+                                                {{-- Edit Data --}}
+                                                @if($canEdit)
                                                     <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
                                                     <a href="{{ route('procurement.edit', $r) }}" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition">
                                                         <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit Data
                                                     </a>
+                                                @endif
+
+                                                {{-- Delete --}}
+                                                @if($canDelete)
+                                                    <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
+                                                    <button type="button" data-delete-url="{{ route('procurement.destroy', $r) }}" data-doc-no="{{ $r->no }}" onclick="openDeleteModal(this.dataset.deleteUrl, this.dataset.docNo)" class="w-full flex items-center gap-2 px-4 py-2 text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition">
+                                                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete Request
+                                                    </button>
                                                 @endif
                                             </div>
                                         </div>
@@ -318,6 +365,43 @@
                     </button>
                     <button type="submit" id="modalSubmitBtn" class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg text-white shadow-sm transition">
                         Confirm
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{{-- Delete Confirmation Modal --}}
+<div id="deleteModal" class="fixed inset-0 z-50 hidden overflow-y-auto" role="dialog" aria-modal="true">
+    <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:p-0">
+        <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity" onclick="closeDeleteModal()"></div>
+        <div class="relative inline-block align-bottom bg-white dark:bg-gray-800 rounded-xl text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-md sm:w-full border border-gray-200 dark:border-gray-700">
+            <form id="deleteModalForm" action="" method="POST" class="p-6">
+                @csrf
+                @method('DELETE')
+
+                <div class="flex items-start gap-4">
+                    <div class="flex-shrink-0 flex items-center justify-center h-10 w-10 rounded-full bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-400">
+                        <i data-lucide="trash-2" class="w-5 h-5"></i>
+                    </div>
+                    <div class="flex-1 mt-1">
+                        <h3 class="text-base font-semibold text-gray-900 dark:text-white leading-6">Delete Procurement Request</h3>
+                        <p id="deleteDocNumber" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5"></p>
+                    </div>
+                </div>
+
+                <p class="mt-4 text-sm text-gray-600 dark:text-gray-400">
+                    This action <span class="font-semibold text-rose-600 dark:text-rose-400">cannot be undone</span>.
+                    All related data — items, vendors, comparisons, and attachments — will be permanently deleted.
+                </p>
+
+                <div class="mt-6 flex items-center justify-end gap-3">
+                    <button type="button" onclick="closeDeleteModal()" class="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
+                        Cancel
+                    </button>
+                    <button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i> Delete Permanently
                     </button>
                 </div>
             </form>
@@ -391,6 +475,7 @@ function printDirect(url) {
     };
 }
 
+/* ───────── Approval / Revision / Reject Modal ───────── */
 function openActionModal(actionUrl, actionType, docNo) {
     document.querySelectorAll('[id^="dropdown-"]').forEach(el => el.classList.add('hidden'));
 
@@ -447,8 +532,26 @@ function closeActionModal() {
     document.getElementById('review_notes').value = '';
 }
 
+/* ───────── Delete Confirmation Modal ───────── */
+function openDeleteModal(deleteUrl, docNo) {
+    document.querySelectorAll('[id^="dropdown-"]').forEach(el => el.classList.add('hidden'));
+
+    document.getElementById('deleteModalForm').action = deleteUrl;
+    document.getElementById('deleteDocNumber').innerText = 'Document: ' + docNo;
+    document.getElementById('deleteModal').classList.remove('hidden');
+
+    if (window.lucide) lucide.createIcons();
+}
+
+function closeDeleteModal() {
+    document.getElementById('deleteModal').classList.add('hidden');
+}
+
 document.addEventListener('keydown', function(e) {
-    if (e.key === 'Escape') closeActionModal();
+    if (e.key === 'Escape') {
+        closeActionModal();
+        closeDeleteModal();
+    }
 });
 </script>
 @endpush

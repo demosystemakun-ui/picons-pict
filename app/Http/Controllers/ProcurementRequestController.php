@@ -63,6 +63,44 @@ class ProcurementRequestController extends Controller
         return !$this->isFromConsumableRequest($procurementRequest);
     }
 
+
+    public function destroy(ProcurementRequest $procurement)
+{
+    $user = auth()->user();
+    $isAdmin = $user->hasAnyRole(['Super Admin', 'Admin']);
+    $isOwner = $user->id === $procurement->user_id;
+
+    // Optional guard — mirror the view logic
+    $locked = in_array($procurement->status, [
+        'processed', 'pending_review_final', 'pending_final_sign',
+        'final_approved', 'received', 'completed',
+    ], true);
+
+    if ($locked && !$isAdmin) {
+        abort(403, 'This request is locked and cannot be deleted.');
+    }
+    if (!$isAdmin && !$isOwner) {
+        abort(403);
+    }
+
+    DB::transaction(function () use ($procurement) {
+        $procurement->items()->delete();
+        $procurement->vendors()->delete();
+        $procurement->attachments()->delete();
+        $procurement->documents()->delete(); // if DocumentArchive exists
+        $procurement->delete();
+    });
+
+    return redirect()->route('procurement.index')
+        ->with('success', 'Procurement request deleted permanently.');
+}
+
+public function isOwnedBy($user): bool
+{
+    return $user->id === $this->user_id
+        || (filled($user->name)
+            && mb_strtolower(trim($user->name)) === mb_strtolower(trim((string) $this->request_by)));
+}
     /* ═══════════════════════════════════════════════════════════════════════
      * DAILY INVENTORY RECAP (default ikut departemen pemohon, admin bisa override)
      * ═══════════════════════════════════════════════════════════════════════ */

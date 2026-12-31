@@ -194,6 +194,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/comparisons-list', [VendorComparisonController::class, 'globalIndex'])->name('comparisons.global');
         Route::get('/create', [ProcurementRequestController::class, 'create'])->name('create');
         Route::post('/', [ProcurementRequestController::class, 'store'])->name('store');
+        Route::delete('/procurement/{procurement}', [ProcurementController::class, 'destroy']) ->name('procurement.destroy');
+        
+
 
         Route::middleware('role:Super Admin|Admin')->group(function () {
             Route::patch('/{procurementRequest}/update-number', [ProcurementRequestController::class, 'updateNumber'])
