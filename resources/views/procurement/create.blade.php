@@ -3,12 +3,21 @@
 @section('title', 'Create Procurement Request')
 @section('page-title', 'New Procurement Request')
 
+@extends('layouts.app')
+
+@section('title', 'Create Procurement Request')
+@section('page-title', 'New Procurement Request')
+
 @php
-    $userList   = collect($users ?? []);
-    $signerList = collect($signers ?? []);
+    $userList    = collect($users ?? []);
+    $signerList  = collect($signers ?? []);
     $isAdminUser = auth()->user()->hasAnyRole(['Super Admin', 'Admin']);
 
-    $isConsumablePrefill = isset($prefill) && !empty($prefill['request_ids']);
+    // old() menjaga data tetap ada kalau validasi gagal
+    $requestIds          = old('consumable_request_ids', $prefill['request_ids'] ?? []);
+    $isConsumablePrefill = !empty($requestIds);
+
+    $itemRows = array_values(old('items', !empty($prefill['items']) ? $prefill['items'] : [[]]));
 
     $initialRequestBy = old('request_by', $prefill['request_by'] ?? auth()->user()->name);
     $initialRequesterUserId = old(
@@ -18,519 +27,512 @@
             ?? (!$isAdminUser ? auth()->id() : '')
     );
 
-    $findDefaultSigner = function (array $keywords) use ($signerList): string {
-        $matched = $signerList->first(function ($signer) use ($keywords) {
-            $pos = mb_strtolower(trim((string) ($signer->position ?? $signer->title ?? $signer->role ?? '')));
-            if ($pos === '') {
-                return false;
-            }
+    $masterSigners = $signerList
+        ->map(fn ($s) => [
+            'name'     => trim((string) ($s->name ?? '')),
+            'position' => trim((string) ($s->position ?? $s->title ?? $s->role ?? '')),
+        ])
+        ->filter(fn ($s) => $s['name'] !== '')
+        ->values();
+
+    $findDefaultSigner = function (array $keywords) use ($masterSigners): string {
+        $matched = $masterSigners->first(function ($s) use ($keywords) {
+            $pos = mb_strtolower($s['position']);
             foreach ($keywords as $kw) {
-                if (str_contains($pos, mb_strtolower($kw))) {
-                    return true;
-                }
+                // cocokkan per kata, supaya "ga" tidak cocok dengan "keuangan"
+                if (preg_match('/(?<![a-z])' . preg_quote($kw, '/') . '(?![a-z])/u', $pos)) return true;
             }
             return false;
         });
-
-        return $matched ? trim((string) ($matched->name ?? '')) : '';
+        return $matched['name'] ?? '';
     };
 
     $defaultRoleNames = [
-        'HRGA'         => $findDefaultSigner(['hrga', 'hr & ga', 'hrd', 'general affair', 'ga']),
-        'PIC'          => $initialRequestBy,
-        'Ops Manager'  => $findDefaultSigner(['manager operational', 'operational manager', 'ops manager', 'ops. mgr', 'ops mgr']),
-        'FEM Manager'  => $findDefaultSigner(['fem. mgr', 'fem mgr', 'fem manager', 'fem']),
-        'COO'          => $findDefaultSigner(['coo', 'chief operating officer']),
-        'Accounting'   => $findDefaultSigner(['accounting', 'finance', 'akuntansi']),
-        'CFO'          => $findDefaultSigner(['cfo', 'chief financial officer']),
-        'CEO'          => $findDefaultSigner(['ceo', 'director', 'direktur']),
+        'HRGA'        => $findDefaultSigner(['hrga', 'hr & ga', 'hrd', 'general affair', 'ga']),
+        'PIC'         => $initialRequestBy,
+        'Ops Manager' => $findDefaultSigner(['manager operational', 'operational manager', 'ops manager', 'ops. mgr', 'ops mgr']),
+        'FEM Manager' => $findDefaultSigner(['fem. mgr', 'fem mgr', 'fem manager', 'fem']),
+        'COO'         => $findDefaultSigner(['coo', 'chief operating officer']),
+        'Accounting'  => $findDefaultSigner(['accounting', 'finance', 'akuntansi']),
+        'CFO'         => $findDefaultSigner(['cfo', 'chief financial officer']),
+        'CEO'         => $findDefaultSigner(['ceo', 'director', 'direktur']),
     ];
 
-    $availableSignatureRoles = array_keys($defaultRoleNames);
+    $signerPresets = [
+        'manual'     => ['PIC', 'Ops Manager', 'FEM Manager', 'COO'],
+        'consumable' => ['HRGA', 'PIC', 'Ops Manager'],
+    ];
 
-    $initialSignatureRows = [];
     if (is_array(old('custom_signatures'))) {
-        foreach (old('custom_signatures') as $row) {
-            $role = trim((string) ($row['role'] ?? ''));
-            if ($role !== '') {
-                $initialSignatureRows[] = [
-                    'role'    => $role,
-                    'name'    => trim((string) ($row['name'] ?? '')),
-                    'enabled' => array_key_exists('enabled', $row) ? (bool) $row['enabled'] : true,
-                ];
-            }
-        }
+        $initialSignatureRows = array_values(old('custom_signatures'));
     } elseif (!empty($prefill['custom_signatures']) && is_array($prefill['custom_signatures'])) {
-        foreach ($prefill['custom_signatures'] as $row) {
-            $role = trim((string) ($row['role'] ?? ''));
-            if ($role !== '') {
-                $initialSignatureRows[] = [
-                    'role'    => $role,
-                    'name'    => trim((string) ($row['name'] ?? '')),
-                    'enabled' => true,
-                ];
-            }
-        }
+        $initialSignatureRows = array_values($prefill['custom_signatures']);
     } else {
-        $presetRoles = $isConsumablePrefill
-            ? ['HRGA', 'PIC', 'Ops Manager']
-            : ['PIC', 'Ops Manager', 'FEM Manager', 'COO'];
-
-        foreach ($presetRoles as $role) {
-            $prefillKey = match ($role) {
-                'PIC'         => 'pic_name',
-                'Ops Manager' => 'ops_manager_name',
-                'FEM Manager' => 'fem_manager_name',
-                'COO'         => 'coo_name',
-                default       => null,
-            };
-
-            $name = '';
-            if ($prefillKey && !empty($prefill[$prefillKey])) {
-                $name = (string) $prefill[$prefillKey];
-            } else {
-                $name = $defaultRoleNames[$role] ?? '';
-            }
-
+        $legacyKeys = ['PIC' => 'pic_name', 'Ops Manager' => 'ops_manager_name', 'FEM Manager' => 'fem_manager_name', 'COO' => 'coo_name'];
+        $initialSignatureRows = [];
+        foreach ($signerPresets[$isConsumablePrefill ? 'consumable' : 'manual'] as $role) {
+            $key = $legacyKeys[$role] ?? null;
             $initialSignatureRows[] = [
-                'role'    => $role,
-                'name'    => $name,
-                'enabled' => true,
+                'role' => $role,
+                'name' => ($key && !empty($prefill[$key])) ? $prefill[$key] : $defaultRoleNames[$role],
             ];
         }
     }
 
-    $initialSignatureJson = old('custom_signatures_json', json_encode($initialSignatureRows, JSON_UNESCAPED_UNICODE));
+    $input    = 'w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none';
+    $area     = str_replace('h-8 ', 'py-2 ', $input) . ' resize-y';
+    $label    = 'block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1';
+    $card     = 'bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg';
+    $cardHead = 'px-4 py-2 border-b border-gray-100 dark:border-gray-700';
+    $title    = 'text-xs font-semibold text-gray-700 dark:text-gray-300';
+    $req      = '<span class="text-red-500">*</span>';
 @endphp
 
 @section('content')
 <div class="w-full px-4 sm:px-6 pb-12">
 
-    {{-- PAGE HEADER --}}
     <div class="mb-4">
-        <div class="flex items-center gap-2 flex-wrap">
-            <h1 class="text-base font-semibold text-gray-900 dark:text-white">
-                Procurement Request
-            </h1>
-            <span class="text-[11px] font-medium px-2 py-0.5 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400">
-                {{ isset($prefill) ? 'Merged Draft' : 'New Draft' }}
-            </span>
-            <span class="text-[11px] text-gray-400 dark:text-gray-500">
-                Fields marked <span class="text-red-500 font-bold">*</span> are required
-            </span>
-        </div>
+        <h1 class="text-base font-semibold text-gray-900 dark:text-white">
+            Procurement Request
+            <span class="ml-1 text-[11px] font-medium text-gray-500">{{ $isConsumablePrefill ? 'Merged draft' : 'New draft' }}</span>
+        </h1>
         <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-            Submit a procurement request for goods or services with complete and structured details.
+            Submit a procurement request for goods or services. Fields marked {!! $req !!} are required.
         </p>
     </div>
 
-    {{-- PREFILL NOTICE --}}
-    @if(isset($prefill))
-        <div class="mb-3 flex items-start gap-2 rounded-md border border-blue-200 dark:border-blue-800/60 bg-blue-50 dark:bg-blue-900/20 px-3 py-2">
-            <svg class="h-4 w-4 text-blue-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-            </svg>
-            <div class="text-xs">
-                <p class="font-semibold text-blue-800 dark:text-blue-300">Data loaded automatically</p>
-                <p class="text-blue-700 dark:text-blue-400">
-                    This form was prefilled from a <strong>Consolidated Consumable Request</strong>. Review the items, custom signers (including HRGA), and details before saving.
-                </p>
-            </div>
+    @if($isConsumablePrefill)
+        <div class="mb-3 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20 px-3 py-2 text-xs text-blue-700 dark:text-blue-400">
+            Prefilled from a <strong>Consolidated Consumable Request</strong>. Review the items and signers before saving.
         </div>
     @endif
 
-    {{-- ERROR ALERT --}}
-    @if ($errors->any())
-        <div class="mb-3 rounded-md border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-900/20 px-3 py-2">
-            <div class="flex items-start gap-2">
-                <svg class="h-4 w-4 flex-shrink-0 text-red-500 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
-                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.28 7.22a.75.75 0 00-1.06 1.06L8.94 10l-1.72 1.72a.75.75 0 101.06 1.06L10 11.06l1.72 1.72a.75.75 0 101.06-1.06L11.06 10l1.72-1.72a.75.75 0 00-1.06-1.06L10 8.94 8.28 7.22z" clip-rule="evenodd"/>
-                </svg>
-                <div class="text-xs">
-                    <p class="font-semibold text-red-800 dark:text-red-300">{{ $errors->count() }} validation {{ $errors->count() === 1 ? 'error' : 'errors' }}</p>
-                    <ul class="mt-0.5 list-disc list-inside space-y-0.5 text-red-700 dark:text-red-300/90">
-                        @foreach ($errors->all() as $error)
-                            <li>{{ $error }}</li>
-                        @endforeach
-                    </ul>
-                </div>
-            </div>
+    @if(session('error'))
+        <div class="mb-3 rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+            {{ session('error') }}
+        </div>
+    @endif
+
+    @if($errors->any())
+        <div class="mb-3 rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+            <ul class="list-disc list-inside">
+                @foreach($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
         </div>
     @endif
 
     <form id="prCreateForm" method="POST" action="{{ route('procurement.store') }}" class="space-y-4">
         @csrf
 
-        @if(isset($prefill['request_ids']))
-            @foreach($prefill['request_ids'] as $id)
-                <input type="hidden" name="consumable_request_ids[]" value="{{ $id }}">
-            @endforeach
-        @endif
+        @foreach($requestIds as $id)
+            <input type="hidden" name="consumable_request_ids[]" value="{{ $id }}">
+        @endforeach
 
-        {{-- =========================================================
-             SECTION 1 — GENERAL INFORMATION
-        ========================================================== --}}
-        <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
-            <div class="px-4 py-2 border-b border-gray-100 dark:border-gray-700">
-                <h2 class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                    General Information
-                </h2>
-            </div>
+        {{-- GENERAL INFORMATION --}}
+        <section class="{{ $card }}">
+            <div class="{{ $cardHead }}"><h2 class="{{ $title }}">General information</h2></div>
 
             <div class="p-4 space-y-3">
                 <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
                     <div class="sm:col-span-4">
-                        <label for="no" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
-                            Reference No.
-                            @if($isAdminUser)<span class="text-red-500">*</span>@endif
-                        </label>
-                        @if($isAdminUser)
-                            <input type="text" id="no" name="no"
-                                   value="{{ old('no', $prefill['no'] ?? $suggestedNo) }}" required
-                                   class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
-                        @else
-                            <input type="text" value="AUTO-GENERATED" disabled
-                                   class="w-full h-8 rounded-md border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 text-xs px-2.5 cursor-not-allowed">
-                            <p class="mt-0.5 text-[10px] text-gray-500">PR number will be assigned by Admin during review.</p>
-                        @endif
+                        <label class="{{ $label }}">Reference No.</label>
+                        <input type="text" value="DRAFT (auto-generated)" disabled class="{{ $input }} cursor-not-allowed opacity-70">
+                        <p class="mt-0.5 text-[10px] text-gray-500">The official number is assigned by Admin during review.</p>
                     </div>
-
                     <div class="sm:col-span-2">
-                        <label for="date" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
-                            Date <span class="text-red-500">*</span>
-                        </label>
-                        <input type="date" id="date" name="date"
-                               value="{{ old('date', date('Y-m-d')) }}" required
-                               class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                        <label for="date" class="{{ $label }}">Date {!! $req !!}</label>
+                        <input type="date" id="date" name="date" value="{{ old('date', date('Y-m-d')) }}" required class="{{ $input }}">
                     </div>
-
                     <div class="sm:col-span-3">
-                        <label for="department_id" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
-                            Division / Department <span class="text-red-500">*</span>
-                        </label>
-                        <select name="department_id" id="department_id" required
-                                class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none @error('department_id') border-red-500 @enderror">
-                            <option value="" disabled {{ old('department_id', auth()->user()->department_id ?? '') ? '' : 'selected' }}>— Select Department —</option>
+                        <label for="department_id" class="{{ $label }}">Division / Department {!! $req !!}</label>
+                        @php $selectedDept = old('department_id', auth()->user()->department_id ?? ''); @endphp
+                        <select name="department_id" id="department_id" required class="{{ $input }}">
+                            <option value="" disabled @selected(!$selectedDept)>— Select Department —</option>
                             @foreach($departments as $dept)
-                                <option value="{{ $dept->id }}" {{ old('department_id', auth()->user()->department_id ?? '') == $dept->id ? 'selected' : '' }}>
-                                    {{ $dept->name }} ({{ $dept->code ?? '-' }})
-                                </option>
+                                <option value="{{ $dept->id }}" @selected($selectedDept == $dept->id)>{{ $dept->name }} ({{ $dept->code ?? '-' }})</option>
                             @endforeach
                         </select>
-                        @error('department_id')
-                            <p class="mt-0.5 text-[10px] text-red-500">{{ $message }}</p>
-                        @enderror
                     </div>
-
                     <div class="sm:col-span-3">
-                        <label for="prepared_by" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
-                            Prepared By <span class="text-red-500">*</span>
-                        </label>
-                        <input type="text" id="prepared_by" name="prepared_by"
-                               value="{{ old('prepared_by', auth()->user()->name) }}" required
-                               class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                        <label for="prepared_by" class="{{ $label }}">Prepared By {!! $req !!}</label>
+                        <input type="text" id="prepared_by" name="prepared_by" value="{{ old('prepared_by', auth()->user()->name) }}" required class="{{ $input }}">
                     </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                    <div class="sm:col-span-4 relative" id="requesterSearchWrapper">
-                        <label for="request_by_search" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
-                            Request By <span class="text-red-500">*</span>
-                        </label>
+                    <div class="sm:col-span-4 relative" id="requesterWrapper">
+                        <label for="request_by_search" class="{{ $label }}">Request By {!! $req !!}</label>
                         <input type="hidden" id="requester_user_id" name="requester_user_id" value="{{ $initialRequesterUserId }}">
                         <input type="hidden" id="request_by" name="request_by" value="{{ $initialRequestBy }}">
-
-                        <div class="relative">
-                            <input type="text" id="request_by_search"
-                                   value="{{ $initialRequestBy }}"
-                                   placeholder="Search user name..."
-                                   autocomplete="off" required
-                                   class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 pr-6 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
-                            <button type="button" id="request_by_clear" title="Clear"
-                                    class="hidden absolute inset-y-0 right-1.5 flex items-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-xs">
-                                &times;
-                            </button>
-                        </div>
-
-                        <div id="request_by_dropdown"
-                             class="hidden absolute z-30 mt-1 max-h-52 w-full overflow-y-auto rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 shadow-lg">
+                        <input type="text" id="request_by_search" value="{{ $initialRequestBy }}" placeholder="Search user name..." autocomplete="off" required class="{{ $input }}">
+                        <div id="request_by_dropdown" class="hidden absolute z-30 mt-1 max-h-52 w-full overflow-y-auto rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 shadow-lg">
                             @foreach($userList as $u)
-                                <button type="button"
-                                        class="requester-option w-full px-2.5 py-1.5 text-left text-xs hover:bg-primary-50 dark:hover:bg-gray-700 flex items-center justify-between gap-2 border-b border-gray-100 dark:border-gray-700/60 last:border-b-0"
-                                        data-id="{{ $u->id }}"
-                                        data-name="{{ $u->name }}"
-                                        data-dept-id="{{ $u->department_id ?? '' }}"
+                                <button type="button" class="requester-option w-full px-2.5 py-1.5 text-left text-xs flex justify-between gap-2 text-gray-900 dark:text-gray-100 hover:bg-primary-50 dark:hover:bg-gray-700"
+                                        data-id="{{ $u->id }}" data-name="{{ $u->name }}" data-dept-id="{{ $u->department_id ?? '' }}"
                                         data-search="{{ mb_strtolower($u->name . ' ' . ($u->department->name ?? '') . ' ' . ($u->email ?? '')) }}">
-                                    <span class="font-medium text-gray-900 dark:text-gray-100 truncate">{{ $u->name }}</span>
-                                    @if(!empty($u->department?->name))
-                                        <span class="text-[10px] text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 rounded flex-shrink-0">
-                                            {{ $u->department->name }}
-                                        </span>
-                                    @endif
+                                    <span class="truncate">{{ $u->name }}</span>
+                                    <span class="text-[10px] text-gray-500">{{ $u->department->name ?? '' }}</span>
                                 </button>
                             @endforeach
-                            <div id="request_by_empty" class="hidden px-2.5 py-1.5 text-[11px] text-gray-500 dark:text-gray-400">
-                                User not found. The typed name will still be used.
-                            </div>
                         </div>
                     </div>
-
                     <div class="sm:col-span-8">
-                        <label for="description" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
-                            Description <span class="text-red-500">*</span>
-                        </label>
-                        <input type="text" id="description" name="description"
-                               value="{{ old('description', isset($prefill) ? 'Consolidation of Consumable Requests' : '') }}" required
-                               placeholder="A short summary of this procurement request"
-                               class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                        <label for="description" class="{{ $label }}">Description {!! $req !!}</label>
+                        <input type="text" id="description" name="description" required maxlength="255"
+                               value="{{ old('description', $isConsumablePrefill ? 'Consolidation of Consumable Requests' : '') }}"
+                               placeholder="A short summary of this procurement request" class="{{ $input }}">
                     </div>
                 </div>
 
-                {{-- Order Type + Procurement Method --}}
-                <div class="grid grid-cols-1 md:grid-cols-12 gap-3 pt-1 border-t border-gray-100 dark:border-gray-700/60">
-                    <div class="md:col-span-5">
-                        <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-                            Order Type <span class="text-red-500">*</span>
-                        </label>
-                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                            @foreach ([
-                                'new_order'    => 'New Order',
-                                'repeat_order' => 'Repeat Order',
-                                'goods'        => 'Goods',
-                                'services'     => 'Services',
-                            ] as $value => $text)
-                                <label class="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 cursor-pointer">
-                                    <input type="radio" name="order_type" value="{{ $value }}"
-                                           {{ old('order_type', 'goods') === $value ? 'checked' : '' }}
-                                           class="h-3.5 w-3.5 text-primary-600 border-gray-300 focus:ring-primary-500">
-                                    <span>{{ $text }}</span>
-                                </label>
-                            @endforeach
-                        </div>
-                    </div>
-
-                    <div class="md:col-span-7">
-                        <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-                            Procurement Method <span class="text-red-500">*</span>
-                        </label>
-                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                            @foreach ([
-                                'po'            => 'Purchase Order (PO)',
-                                'cash_advance'  => 'Cash Advance',
-                                'reimbursement' => 'Reimbursement',
-                            ] as $value => $text)
-                                <label class="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 cursor-pointer">
-                                    <input type="radio" name="procurement_method" value="{{ $value }}"
-                                           {{ old('procurement_method', 'po') === $value ? 'checked' : '' }}
-                                           class="h-3.5 w-3.5 text-primary-600 border-gray-300 focus:ring-primary-500">
-                                    <span>{{ $text }}</span>
-                                </label>
-                            @endforeach
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        {{-- =========================================================
-             SECTION 2 — JUSTIFICATION
-        ========================================================== --}}
-        <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
-            <div class="px-4 py-2 border-b border-gray-100 dark:border-gray-700">
-                <h2 class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                    Justification
-                </h2>
-            </div>
-
-            <div class="p-4 space-y-3">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div>
-                        <label for="background" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
-                            Background <span class="text-red-500">*</span>
-                        </label>
-                        <textarea id="background" name="background" rows="2" required
-                                  placeholder="Why do you want to purchase this?"
-                                  class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('background', $prefill['background'] ?? '') }}</textarea>
-                    </div>
-                    <div>
-                        <label for="purpose" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
-                            Purpose <span class="text-red-500">*</span>
-                        </label>
-                        <textarea id="purpose" name="purpose" rows="2" required
-                                  placeholder="What is the impact? What happens if not purchased?"
-                                  class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 py-2 resize-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('purpose', $prefill['purpose'] ?? '') }}</textarea>
-                    </div>
-                </div>
-
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {{-- REQUIRED SPEC + DETAIL AND REASON DI BAWAHNYA --}}
-                    <div id="requiredSpecSection" class="space-y-2">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1 border-t border-gray-100 dark:border-gray-700">
+                    @foreach([
+                        'order_type'         => ['Order Type', 'goods', ['new_order' => 'New Order', 'repeat_order' => 'Repeat Order', 'goods' => 'Goods', 'services' => 'Services']],
+                        'procurement_method' => ['Procurement Method', 'po', ['po' => 'Purchase Order (PO)', 'cash_advance' => 'Cash Advance', 'reimbursement' => 'Reimbursement']],
+                    ] as $field => [$heading, $default, $choices])
                         <div>
-                            <div class="flex items-center justify-between mb-1">
-                                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
-                                    Required Spec <span class="text-gray-400 font-normal">(optional)</span>
-                                </label>
-                                <button type="button" onclick="addSpecRow()"
-                                        class="inline-flex items-center gap-1 text-[11px] font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400">
-                                    <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                                    Add Row
-                                </button>
-                            </div>
-
-                            <div id="specRows" class="space-y-1.5"></div>
-
-                            <textarea id="required_spec" name="required_spec" style="display:none">{{ old('required_spec', $prefill['required_spec'] ?? '') }}</textarea>
-                        </div>
-
-                        <div>
-                            <label for="detail_and_reason" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
-                                Detail and Reason <span class="text-gray-400 font-normal">(optional)</span>
-                            </label>
-                            <textarea id="detail_and_reason" name="detail_and_reason" rows="2"
-                                      placeholder="Explain the reason or details for this specification/request..."
-                                      class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 py-1.5 resize-y focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('detail_and_reason', $prefill['detail_and_reason'] ?? '') }}</textarea>
-                        </div>
-                    </div>
-
-                    {{-- VENDOR SUGGESTION --}}
-                    <div>
-                        <label for="vendor_suggestion" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
-                            Vendor Suggestion / Reference Link <span class="text-gray-400 font-normal">(optional)</span>
-                        </label>
-                        <textarea id="vendor_suggestion" name="vendor_suggestion" rows="2"
-                                  placeholder="Example: PT XYZ Indonesia, Monotaro, Shopee link, etc."
-                                  class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 py-2 resize-y focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('vendor_suggestion') }}</textarea>
-                        <p class="mt-0.5 text-[10px] text-gray-500">You can suggest a store name or paste a product link as a reference for the Admin.</p>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        {{-- =========================================================
-             SECTION 3 — ITEM REQUEST
-        ========================================================== --}}
-        <section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
-            <div class="px-4 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-                <h2 class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                    Item Request <span class="text-red-500">*</span>
-                </h2>
-                @if(!empty($prefill['items']))
-                    <span class="text-[11px] text-gray-500">{{ count($prefill['items']) }} item from Consumable Request</span>
-                @endif
-            </div>
-
-            <div class="p-4 space-y-3">
-                @if(!empty($prefill['items']))
-                    <div class="space-y-2">
-                        @foreach($prefill['items'] as $item)
-                            @php $n = 1000 + $loop->index; @endphp
-                            <div class="rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/30 p-2.5">
-                                @foreach(['brand', 'type', 'model', 'capacity', 'specs', 'consumable_request_item_id', 'department_id'] as $field)
-                                    <input type="hidden" name="items[{{ $n }}][{{ $field }}]" value="{{ $item[$field] ?? '' }}">
+                            <span class="{{ $label }}">{{ $heading }} {!! $req !!}</span>
+                            <div class="flex flex-wrap gap-x-4 gap-y-1.5">
+                                @foreach($choices as $value => $text)
+                                    <label class="inline-flex items-center gap-1.5 text-xs text-gray-700 dark:text-gray-300 cursor-pointer">
+                                        <input type="radio" name="{{ $field }}" value="{{ $value }}" @checked(old($field, $default) === $value)>
+                                        {{ $text }}
+                                    </label>
                                 @endforeach
-
-                                <div class="grid grid-cols-12 gap-2">
-                                    <div class="col-span-12 sm:col-span-5">
-                                        <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-0.5">Item Name <span class="text-red-500">*</span></label>
-                                        <input type="text" name="items[{{ $n }}][item_name]" value="{{ $item['item_name'] }}" required
-                                               class="w-full h-7 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2">
-                                    </div>
-                                    <div class="col-span-4 sm:col-span-1">
-                                        <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-0.5">Qty <span class="text-red-500">*</span></label>
-                                        <input type="number" name="items[{{ $n }}][quantity]" value="{{ $item['quantity'] }}" min="0.01" step="any" required
-                                               class="w-full h-7 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2">
-                                    </div>
-                                    <div class="col-span-4 sm:col-span-1">
-                                        <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-0.5">Unit</label>
-                                        <input type="text" name="items[{{ $n }}][unit]" value="{{ $item['unit'] ?? 'Pcs' }}"
-                                               class="w-full h-7 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2">
-                                    </div>
-                                    <div class="col-span-12 sm:col-span-5">
-                                        <label class="block text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-0.5">Requirement / Reason</label>
-                                        <input type="text" name="items[{{ $n }}][item_requirement_note]" value="{{ $item['item_requirement_note'] ?? '' }}"
-                                               class="w-full h-7 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2">
-                                    </div>
-                                </div>
                             </div>
-                        @endforeach
-                    </div>
-                @endif
-
-                <div id="manualItemContainer" class="space-y-2">
-                    @if(empty($prefill['items']))
-                        <div class="item-row grid grid-cols-12 gap-2 items-end p-2.5 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30">
-                            <div class="col-span-12 sm:col-span-8">
-                                <label class="block text-[10px] font-medium text-gray-600 dark:text-gray-400 mb-1">Requested Item <span class="text-red-500">*</span></label>
-                                <input type="text" name="items[0][item_name]" required class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2.5">
-                            </div>
-                            <div class="col-span-4 sm:col-span-2">
-                                <label class="block text-[10px] font-medium text-gray-600 dark:text-gray-400 mb-1">Qty <span class="text-red-500">*</span></label>
-                                <input type="number" min="0.01" step="any" name="items[0][quantity]" value="1" required class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2">
-                            </div>
-                            <div class="col-span-4 sm:col-span-1">
-                                <label class="block text-[10px] font-medium text-gray-600 dark:text-gray-400 mb-1">Unit</label>
-                                <input type="text" name="items[0][unit]" value="Pcs" class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2">
-                            </div>
-                            <div class="col-span-4 sm:col-span-1"></div>
                         </div>
-                    @endif
+                    @endforeach
+                </div>
+            </div>
+        </section>
+
+        {{-- JUSTIFICATION --}}
+        <section class="{{ $card }}">
+            <div class="{{ $cardHead }}"><h2 class="{{ $title }}">Justification</h2></div>
+
+            <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                    <label for="background" class="{{ $label }}">Background {!! $req !!}</label>
+                    <textarea id="background" name="background" rows="2" required placeholder="Why do you want to purchase this?" class="{{ $area }}">{{ old('background', $prefill['background'] ?? '') }}</textarea>
+                </div>
+                <div>
+                    <label for="purpose" class="{{ $label }}">Purpose {!! $req !!}</label>
+                    <textarea id="purpose" name="purpose" rows="2" required placeholder="What is the impact? What happens if not purchased?" class="{{ $area }}">{{ old('purpose', $prefill['purpose'] ?? '') }}</textarea>
                 </div>
 
-                <div class="flex items-center justify-between pt-1">
-                    <button type="button" onclick="addManualItem()" class="inline-flex items-center gap-1.5 text-xs font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400">
-                        + Add Another Item
-                    </button>
+                <div id="requiredSpecSection" class="space-y-2">
+                    <div>
+                        <div class="flex justify-between">
+                            <span class="{{ $label }}">Required Spec (optional)</span>
+                            <button type="button" id="addSpecBtn" class="text-[11px] font-semibold text-primary-600">+ Add Row</button>
+                        </div>
+                        <div id="specRows" class="space-y-1.5"></div>
+                        <textarea id="required_spec" name="required_spec" class="hidden">{{ old('required_spec', $prefill['required_spec'] ?? '') }}</textarea>
+                        <datalist id="specLabels">
+                            @foreach(['Brand', 'Type', 'Model', 'Capacity', 'Frequency', 'Material', 'Dimension', 'Color', 'Power', 'Voltage', 'Current', 'Weight', 'Size', 'Length', 'Width', 'Height', 'Thickness', 'Warranty', 'Standard / Certification', 'Origin / Country'] as $specLabel)
+                                <option value="{{ $specLabel }}"></option>
+                            @endforeach
+                        </datalist>
+                    </div>
+                    <div>
+                        <label for="detail_and_reason" class="{{ $label }}">Detail and Reason (optional)</label>
+                        <textarea id="detail_and_reason" rows="2" placeholder="Explain the reason or details for this specification..." class="{{ $area }}">{{ old('detail_and_reason', $prefill['detail_and_reason'] ?? '') }}</textarea>
+                    </div>
+                </div>
 
-                    <div class="flex items-center gap-2 flex-1 max-w-md ml-4">
-                        <label for="target_purchase" class="text-[11px] font-medium text-gray-600 dark:text-gray-400 whitespace-nowrap">Target to Purchase</label>
-                        <input type="text" id="target_purchase" name="target_purchase" value="{{ old('target_purchase') }}"
-                               placeholder="Consider the installation schedule"
-                               class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">
+                <div>
+                    <label for="vendor_suggestion" class="{{ $label }}">Vendor Suggestion / Reference Link (optional)</label>
+                    <textarea id="vendor_suggestion" name="vendor_suggestion" rows="3" placeholder="PT XYZ Indonesia, Monotaro, Shopee link, etc." class="{{ $area }}">{{ old('vendor_suggestion', $prefill['vendor_suggestion'] ?? '') }}</textarea>
+                </div>
+            </div>
+        </section>
+
+        {{-- ITEM REQUEST --}}
+        <section class="{{ $card }}">
+            <div class="{{ $cardHead }}"><h2 class="{{ $title }}">Item request {!! $req !!}</h2></div>
+
+            <div class="p-4 space-y-3">
+                <div id="itemContainer" class="space-y-2">
+                    @foreach($itemRows as $i => $item)
+                        <div class="item-row grid grid-cols-12 gap-2 items-end p-2.5 rounded-md border border-gray-200 dark:border-gray-700">
+                            @foreach(['brand', 'type', 'model', 'capacity', 'specs', 'consumable_request_item_id', 'department_id'] as $field)
+                                <input type="hidden" name="items[{{ $i }}][{{ $field }}]" value="{{ $item[$field] ?? '' }}">
+                            @endforeach
+                            <div class="col-span-12 sm:col-span-5">
+                                <label class="{{ $label }}">Item Name {!! $req !!}</label>
+                                <input type="text" name="items[{{ $i }}][item_name]" value="{{ $item['item_name'] ?? '' }}" required maxlength="255" class="{{ $input }}">
+                            </div>
+                            <div class="col-span-12 sm:col-span-4">
+                                <label class="{{ $label }}">Requirement / Reason</label>
+                                <input type="text" name="items[{{ $i }}][item_requirement_note]" value="{{ $item['item_requirement_note'] ?? '' }}" class="{{ $input }}">
+                            </div>
+                            <div class="col-span-5 sm:col-span-1">
+                                <label class="{{ $label }}">Qty {!! $req !!}</label>
+                                <input type="number" name="items[{{ $i }}][quantity]" value="{{ $item['quantity'] ?? 1 }}" min="0.01" step="any" required class="{{ $input }}">
+                            </div>
+                            <div class="col-span-5 sm:col-span-1">
+                                <label class="{{ $label }}">Unit</label>
+                                <input type="text" name="items[{{ $i }}][unit]" value="{{ $item['unit'] ?? 'Pcs' }}" class="{{ $input }}">
+                            </div>
+                            <div class="col-span-2 sm:col-span-1 text-center">
+                                <button type="button" class="item-remove h-8 text-rose-500 text-lg" title="Remove row">&times;</button>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <button type="button" id="addItemBtn" class="text-xs font-medium text-primary-600">+ Add Another Item</button>
+                    <div class="flex items-center gap-2 flex-1 max-w-md">
+                        <label for="target_purchase" class="text-[11px] text-gray-600 dark:text-gray-400 whitespace-nowrap">Target to Purchase</label>
+                        <input type="text" id="target_purchase" name="target_purchase" value="{{ old('target_purchase', $prefill['target_purchase'] ?? '') }}" placeholder="Consider the installation schedule" class="{{ $input }}">
                     </div>
                 </div>
             </div>
         </section>
 
-{{-- =========================================================
-     SECTION 4 — SIGNERS (DEFAULT AUTO-FILLED & TOGGLEABLE)
-========================================================== --}}
-<section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
-    <div class="px-4 py-2 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2">
-        <div>
-            <h2 class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                Signers <span class="text-red-500">*</span>
-            </h2>
-            <p class="text-[11px] text-gray-500 dark:text-gray-400">
-                Default signers are pre-filled automatically. Toggle a role chip (e.g. swap <strong>Ops Manager</strong> to <strong>FEM Manager</strong>) only when needed.
-            </p>
-        </div>
-        <div class="flex items-center gap-1.5">
-            <button type="button" onclick="applySignerPreset('manual')"
-                    class="px-2 py-0.5 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                Manual (PIC, Ops, COO)
-            </button>
-            <button type="button" onclick="applySignerPreset('consumable')"
-                    class="px-2 py-0.5 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                Consumable (+ HRGA)
-            </button>
-        </div>
-    </div>
+        {{-- SIGNERS --}}
+        <section class="{{ $card }}">
+            <div class="{{ $cardHead }} flex flex-wrap items-center justify-between gap-2">
+                <h2 class="{{ $title }}">Signers {!! $req !!}</h2>
+                <div class="flex gap-1.5">
+                    <button type="button" data-preset="manual" class="px-2 py-0.5 text-[11px] rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200">Manual (PIC, Ops, FEM, COO)</button>
+                    <button type="button" data-preset="consumable" class="px-2 py-0.5 text-[11px] rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200">Consumable (HRGA, PIC, Ops)</button>
+                </div>
+            </div>
 
-    <div class="p-4 space-y-3">
-        <div>
-            <span class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-                Active Signer Roles
-            </span>
-            <div class="flex flex-wrap gap-1.5" id="signerRoleChips">
-                @foreach ($availableSignatureRoles as $role)
-                    <button type="button"
-                            data-role="{{ $role }}"
-                            onclick="toggleSignerRole('{{ $role }}')"
-                            class="signer-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 hover:border-primary-400">
-                        <span class="chip-dot w-1.5 h-1.5 rounded-full bg-gray-300 dark:bg-gray-600"></span>
-                        <span>{{ $role }}</span>
-                    </button>
-                @endforeach
+            <div class="p-4 space-y-3">
+                <div class="flex flex-wrap gap-1.5">
+                    @foreach(array_keys($defaultRoleNames) as $role)
+                        <button type="button" data-role="{{ $role }}" class="signer-chip px-2.5 py-1 rounded-md border text-[11px] font-medium border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300">{{ $role }}</button>
+                    @endforeach
+                </div>
+                <div id="signerRows" class="space-y-1.5"></div>
+                <div class="flex gap-2">
+                    <input type="text" id="customRoleInput" placeholder="Add custom role (e.g. Dept Head, Legal)..." class="{{ $input }}">
+                    <button type="button" id="addRoleBtn" class="h-8 px-3 whitespace-nowrap rounded-md border border-primary-500 text-primary-600 text-xs font-semibold">+ Add Role</button>
+                </div>
+                <div id="signerFields"></div>
+            </div>
+        </section>
+
+        {{-- ACTIONS --}}
+        <div class="flex flex-wrap justify-end gap-2">
+            <a href="{{ route('procurement.index') }}" class="h-9 px-4 inline-flex items-center rounded-md border border-gray-300 dark:border-gray-600 text-xs font-medium text-gray-700 dark:text-gray-200">Cancel</a>
+            <button type="submit" name="create_mode" value="single" class="h-9 px-4 rounded-md bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold">Save PR 1</button>
+            <button type="submit" name="create_mode" value="bundle" class="h-9 px-4 rounded-md border border-primary-600 text-primary-600 dark:text-primary-400 text-xs font-semibold">Save PR 1 + Draft PR 2</button>
+        </div>
+    </form>
+</div>
+@endsection
+
+@push('scripts')
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const MASTER_SIGNERS = @json($masterSigners);
+    const DEFAULT_NAMES  = @json($defaultRoleNames);
+    const PRESETS        = @json($signerPresets);
+    const INPUT          = @json($input);
+
+    const $ = (id) => document.getElementById(id);
+    const form = $('prCreateForm');
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+    const requester = () => $('request_by').value;
+
+    /* ── Signers ── */
+    let signers = (@json($initialSignatureRows) || [])
+        .map((r) => ({ role: String(r.role || '').trim(), name: String(r.name || '').trim() }))
+        .filter((r) => r.role !== '');
+
+    function syncSigners() {
+        $('signerFields').innerHTML = signers.map((r, i) => {
+            if (same(r.role, 'PIC')) r.name = requester();
+            return `<input type="hidden" name="custom_signatures[${i}][role]" value="${esc(r.role)}">
+                    <input type="hidden" name="custom_signatures[${i}][name]" value="${esc(r.name)}">`;
+        }).join('') + [['PIC', 'pic_name'], ['Ops Manager', 'ops_manager_name'], ['FEM Manager', 'fem_manager_name'], ['COO', 'coo_name']]
+            .map(([role, field]) => `<input type="hidden" name="${field}" value="${esc(signers.find((r) => same(r.role, role))?.name)}">`)
+            .join('');
+
+        document.querySelectorAll('.signer-chip').forEach((chip) => {
+            const active = signers.some((r) => same(r.role, chip.dataset.role));
+            ['border-primary-500', 'bg-primary-50', 'dark:bg-primary-900/30'].forEach((c) => chip.classList.toggle(c, active));
+        });
+    }
+
+    function renderSigners() {
+        syncSigners();
+        $('signerRows').innerHTML = signers.map((r, i) => {
+            const isPic = same(r.role, 'PIC');
+            const options = MASTER_SIGNERS.map((s) =>
+                `<option value="${esc(s.name)}" ${same(s.name, r.name) ? 'selected' : ''}>${esc(s.position ? s.name + ' — ' + s.position : s.name)}</option>`
+            ).join('');
+
+            return `<div class="grid grid-cols-12 gap-2 items-center" data-index="${i}">
+                <div class="col-span-12 sm:col-span-3"><input type="text" data-field="role" value="${esc(r.role)}" ${isPic ? 'readonly' : ''} class="${INPUT}"></div>
+                <div class="col-span-12 sm:col-span-4">${isPic
+                    ? '<span class="text-[11px] text-gray-500">Follows Request By</span>'
+                    : `<select class="${INPUT}"><option value="">— Select Master Signer —</option>${options}</select>`}</div>
+                <div class="col-span-10 sm:col-span-4"><input type="text" data-field="name" value="${esc(r.name)}" ${isPic ? 'readonly' : ''} placeholder="Signer name" class="${INPUT}"></div>
+                <div class="col-span-2 sm:col-span-1 text-center"><button type="button" class="signer-remove text-rose-500 text-lg" title="Remove">&times;</button></div>
+            </div>`;
+        }).join('') || '<p class="text-xs text-gray-500">No signers selected.</p>';
+    }
+
+    const rowIndex = (el) => Number(el.closest('[data-index]').dataset.index);
+
+    $('signerRows').addEventListener('input', (e) => {
+        if (!e.target.dataset.field) return;
+        signers[rowIndex(e.target)][e.target.dataset.field] = e.target.value;
+        syncSigners();
+    });
+    $('signerRows').addEventListener('change', (e) => {
+        if (e.target.tagName === 'SELECT' && e.target.value) signers[rowIndex(e.target)].name = e.target.value;
+        renderSigners();
+    });
+    $('signerRows').addEventListener('click', (e) => {
+        if (!e.target.classList.contains('signer-remove')) return;
+        signers.splice(rowIndex(e.target), 1);
+        renderSigners();
+    });
+
+    document.querySelectorAll('.signer-chip').forEach((chip) => chip.addEventListener('click', () => {
+        const role = chip.dataset.role;
+        const i = signers.findIndex((r) => same(r.role, role));
+        if (i >= 0) signers.splice(i, 1);
+        else signers.push({ role, name: DEFAULT_NAMES[role] || '' });
+        renderSigners();
+    }));
+
+    document.querySelectorAll('[data-preset]').forEach((btn) => btn.addEventListener('click', () => {
+        signers = PRESETS[btn.dataset.preset].map((role) => ({ role, name: DEFAULT_NAMES[role] || '' }));
+        renderSigners();
+    }));
+
+    function addRole() {
+        const role = $('customRoleInput').value.trim();
+        if (role && !signers.some((r) => same(r.role, role))) signers.push({ role, name: '' });
+        $('customRoleInput').value = '';
+        renderSigners();
+    }
+    $('addRoleBtn').addEventListener('click', addRole);
+    $('customRoleInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); addRole(); }
+    });
+
+    /* ── Request By ── */
+    const search = $('request_by_search');
+    const dropdown = $('request_by_dropdown');
+    const options = Array.from(dropdown.querySelectorAll('.requester-option'));
+
+    function filterUsers() {
+        const q = search.value.trim().toLowerCase();
+        options.forEach((o) => o.classList.toggle('hidden', !o.dataset.search.includes(q)));
+        dropdown.classList.remove('hidden');
+    }
+    search.addEventListener('focus', () => { search.select(); options.forEach((o) => o.classList.remove('hidden')); dropdown.classList.remove('hidden'); });
+    search.addEventListener('input', () => {
+        $('request_by').value = search.value;
+        $('requester_user_id').value = options.find((o) => same(o.dataset.name, search.value))?.dataset.id || '';
+        filterUsers();
+        renderSigners();
+    });
+    options.forEach((o) => o.addEventListener('click', () => {
+        search.value = $('request_by').value = o.dataset.name;
+        $('requester_user_id').value = o.dataset.id;
+        if (o.dataset.deptId) $('department_id').value = o.dataset.deptId;
+        dropdown.classList.add('hidden');
+        renderSigners();
+    }));
+    document.addEventListener('click', (e) => {
+        if (!$('requesterWrapper').contains(e.target)) dropdown.classList.add('hidden');
+    });
+
+    /* ── Items ── */
+    const items = $('itemContainer');
+    let nextIndex = items.querySelectorAll('.item-row').length;
+
+    function refreshItems() {
+        const rows = items.querySelectorAll('.item-row');
+        rows.forEach((row) => row.querySelector('.item-remove').classList.toggle('invisible', rows.length === 1));
+        $('requiredSpecSection').classList.toggle('hidden', rows.length > 1);
+    }
+    $('addItemBtn').addEventListener('click', () => {
+        const row = items.querySelector('.item-row').cloneNode(true);
+        row.querySelectorAll('input').forEach((el) => {
+            el.name = el.name.replace(/items\[\d+\]/, `items[${nextIndex}]`);
+            el.value = el.name.endsWith('[quantity]') ? 1 : el.name.endsWith('[unit]') ? 'Pcs' : '';
+        });
+        nextIndex++;
+        items.appendChild(row);
+        refreshItems();
+    });
+    items.addEventListener('click', (e) => {
+        if (!e.target.classList.contains('item-remove') || items.querySelectorAll('.item-row').length === 1) return;
+        e.target.closest('.item-row').remove();
+        refreshItems();
+    });
+
+    /* ── Required Spec ── */
+    const DETAIL = 'Detail and Reason';
+
+    function addSpec(label = '', value = '') {
+        const row = document.createElement('div');
+        row.className = 'spec-row grid grid-cols-12 gap-1.5';
+        row.innerHTML = `
+            <div class="col-span-5"><input type="text" list="specLabels" placeholder="Label" value="${esc(label)}" class="spec-label ${INPUT}"></div>
+            <div class="col-span-6"><input type="text" placeholder="Value (e.g. 220V)" value="${esc(value)}" class="spec-value ${INPUT}"></div>
+            <div class="col-span-1 text-center"><button type="button" class="spec-remove text-rose-500 text-lg" title="Remove row">&times;</button></div>`;
+        $('specRows').appendChild(row);
+    }
+    $('addSpecBtn').addEventListener('click', () => addSpec());
+    $('specRows').addEventListener('click', (e) => {
+        if (!e.target.classList.contains('spec-remove')) return;
+        e.target.closest('.spec-row').remove();
+        if (!$('specRows').children.length) addSpec();
+    });
+
+    $('required_spec').value.split('\n').map((l) => l.trim()).filter(Boolean).forEach((line) => {
+        const m = line.match(/^([^:]{1,40}?)\s*:\s*(.+)$/);
+        if (m && m[1] === DETAIL) {
+            if (!$('detail_and_reason').value) $('detail_and_reason').value = m[2];
+        } else if (m) {
+            addSpec(m[1], m[2]);
+        } else {
+            addSpec('', line);
+        }
+    });
+    if (!$('specRows').children.length) addSpec();
+
+    // Detail and Reason digabung ke required_spec agar ikut tersimpan
+    function syncSpec() {
+        const lines = [];
+        $('specRows').querySelectorAll('.spec-row').forEach((row) => {
+            const label = row.querySelector('.spec-label').value.trim();
+            const value = row.querySelector('.spec-value').value.trim();
+            if (value) lines.push(label ? `${label} : ${value}` : value);
+        });
+        const detail = $('detail_and_reason').value.replace(/\s*\n\s*/g, ' ').trim();
+        if (detail) lines.push(`${DETAIL} : ${detail}`);
+        $('required_spec').value = lines.join('\n');
+    }
+
+    /* ── Submit ── */
+    let submitted = false;
+    form.addEventListener('submit', (e) => {
+        if (submitted) { e.preventDefault(); return; } // cegah PR dobel
+        submitted = true;
+        syncSigners();
+        syncSpec();
+    });
+    window.addEventListener('pageshow', () => { submitted = false; });
+
+    renderSigners();
+    refreshItems();
+});
+</script>
+@endpush
             </div>
         </div>
 
