@@ -363,22 +363,33 @@
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {{-- REQUIRED SPEC --}}
-                    <div id="requiredSpecSection">
-                        <div class="flex items-center justify-between mb-1">
-                            <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
-                                Required Spec <span class="text-gray-400 font-normal">(optional)</span>
-                            </label>
-                            <button type="button" onclick="addSpecRow()"
-                                    class="inline-flex items-center gap-1 text-[11px] font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400">
-                                <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                                Add Row
-                            </button>
+                    {{-- REQUIRED SPEC + DETAIL AND REASON DI BAWAHNYA --}}
+                    <div id="requiredSpecSection" class="space-y-2">
+                        <div>
+                            <div class="flex items-center justify-between mb-1">
+                                <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400">
+                                    Required Spec <span class="text-gray-400 font-normal">(optional)</span>
+                                </label>
+                                <button type="button" onclick="addSpecRow()"
+                                        class="inline-flex items-center gap-1 text-[11px] font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400">
+                                    <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                                    Add Row
+                                </button>
+                            </div>
+
+                            <div id="specRows" class="space-y-1.5"></div>
+
+                            <textarea id="required_spec" name="required_spec" style="display:none">{{ old('required_spec', $prefill['required_spec'] ?? '') }}</textarea>
                         </div>
 
-                        <div id="specRows" class="space-y-1.5"></div>
-
-                        <textarea id="required_spec" name="required_spec" style="display:none">{{ old('required_spec', $prefill['required_spec'] ?? '') }}</textarea>
+                        <div>
+                            <label for="detail_and_reason" class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">
+                                Detail and Reason <span class="text-gray-400 font-normal">(optional)</span>
+                            </label>
+                            <textarea id="detail_and_reason" name="detail_and_reason" rows="2"
+                                      placeholder="Explain the reason or details for this specification/request..."
+                                      class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs px-2.5 py-1.5 resize-y focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus:outline-none">{{ old('detail_and_reason', $prefill['detail_and_reason'] ?? '') }}</textarea>
+                        </div>
                     </div>
 
                     {{-- VENDOR SUGGESTION --}}
@@ -448,15 +459,11 @@
                 <div id="manualItemContainer" class="space-y-2">
                     @if(empty($prefill['items']))
                         <div class="item-row grid grid-cols-12 gap-2 items-end p-2.5 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900/30">
-                            <div class="col-span-12 sm:col-span-5">
+                            <div class="col-span-12 sm:col-span-8">
                                 <label class="block text-[10px] font-medium text-gray-600 dark:text-gray-400 mb-1">Requested Item <span class="text-red-500">*</span></label>
                                 <input type="text" name="items[0][item_name]" required class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2.5">
                             </div>
-                            <div class="col-span-12 sm:col-span-4">
-                                <label class="block text-[10px] font-medium text-gray-600 dark:text-gray-400 mb-1">Match Requirement?</label>
-                                <input type="text" name="items[0][item_requirement_note]" class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2.5">
-                            </div>
-                            <div class="col-span-4 sm:col-span-1">
+                            <div class="col-span-4 sm:col-span-2">
                                 <label class="block text-[10px] font-medium text-gray-600 dark:text-gray-400 mb-1">Qty <span class="text-red-500">*</span></label>
                                 <input type="number" min="0.01" step="any" name="items[0][quantity]" value="1" required class="w-full h-8 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs px-2">
                             </div>
@@ -483,6 +490,7 @@
                 </div>
             </div>
         </section>
+
 
         {{-- =========================================================
              SECTION 4 — CUSTOM SIGNERS
