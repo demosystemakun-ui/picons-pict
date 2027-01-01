@@ -13,7 +13,6 @@ use App\Models\ProcurementRequestItem;
 use App\Models\Purchase;
 use App\Models\Reimbursement;
 use App\Models\StockUsage;
-use App\Models\Vendor;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -289,7 +288,6 @@ class DashboardController extends Controller
             return $item;
         })->filter();
 
-        $lowStockCount = $lowStockDeptStocks->count();
         $totalVendor   = Vendor::where('is_active', true)->count();
 
         /* ── PENDING REQUEST & APPROVAL ── */
