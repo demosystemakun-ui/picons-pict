@@ -2,8 +2,13 @@
 
 namespace App\Providers;
 
+use App\Models\CashAdvance;
+use App\Models\ConsumableRequest;
+use App\Models\Liquidation;
 use App\Models\ProcurementComparison;
 use App\Models\ProcurementRequest;
+use App\Models\Reimbursement;
+use App\Observers\SubmissionObserver;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 
@@ -25,15 +30,34 @@ class AppServiceProvider extends ServiceProvider
         }
 
         $this->syncPrNumbers();
+        $this->registerSubmissionNotifications();
     }
 
-    /** Nomor PR 2 selalu sama dengan nomor PR 1. */
+    /** Send a notification when a submission is created or its status changes. */
+    private function registerSubmissionNotifications(): void
+    {
+        $models = [
+            ConsumableRequest::class,
+            ProcurementRequest::class,
+            CashAdvance::class,
+            Liquidation::class,
+            Reimbursement::class,
+        ];
+
+        foreach ($models as $model) {
+            if (class_exists($model)) {
+                $model::observe(SubmissionObserver::class);
+            }
+        }
+    }
+
+    /** The PR 2 number is always the same as the PR 1 number. */
     private function syncPrNumbers(): void
     {
         $isDraft = fn ($no) => trim((string) $no) === ''
             || str_starts_with(strtoupper(trim((string) $no)), 'DRAFT-');
 
-        // Nomor PR 1 berubah -> PR 2 ikut
+        // PR 1 number changes -> PR 2 follows
         ProcurementRequest::saved(function ($pr) use ($isDraft) {
             if (!$pr->wasChanged('no')) {
                 return;
@@ -47,7 +71,7 @@ class AppServiceProvider extends ServiceProvider
             }
         });
 
-        // PR 2 disimpan -> nomornya selalu diambil dari PR 1
+        // PR 2 is saved -> its number is always taken from PR 1
         ProcurementComparison::saving(function ($comparison) use ($isDraft) {
             $no = ProcurementRequest::whereKey($comparison->procurement_request_id)->value('no');
             if (!$no) {

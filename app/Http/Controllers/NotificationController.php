@@ -1,5 +1,5 @@
 <?php
-// Simpan di: app/Http/Controllers/NotificationController.php
+// Save to: app/Http/Controllers/NotificationController.php
 
 namespace App\Http\Controllers;
 
@@ -13,11 +13,11 @@ class NotificationController extends Controller
 
         $items = $user->notifications()->latest()->limit(15)->get()->map(fn ($n) => [
             'id'       => $n->id,
-            'judul'    => $n->data['judul'] ?? 'Notifikasi',
-            'pesan'    => $n->data['pesan'] ?? '',
-            'waktu'    => $n->created_at->diffForHumans(),
+            'title'    => $n->data['title'] ?? 'Notification',
+            'message'  => $n->data['message'] ?? '',
+            'time'     => $n->created_at->locale('en')->diffForHumans(),
             'read'     => $n->read_at !== null,
-            'open_url' => route('notifikasi.open', $n->id, false),
+            'open_url' => route('notifications.open', $n->id, false),
         ]);
 
         return response()->json([
