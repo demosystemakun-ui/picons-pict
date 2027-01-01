@@ -288,7 +288,6 @@ class DashboardController extends Controller
             return $item;
         })->filter();
 
-        $totalVendor   = Vendor::where('is_active', true)->count();
 
         /* ── PENDING REQUEST & APPROVAL ── */
         $pendingProcurement   = (clone $procurementQuery)->where('status', 'pending')->count();
