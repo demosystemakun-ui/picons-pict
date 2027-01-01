@@ -82,8 +82,7 @@
         {{-- ═══ RIGHT: ACTIONS ═══ --}}
         <div class="flex items-center gap-2 sm:gap-3 shrink-0">
 
-        @include('partials.notification-bell')
-
+@include('layouts.partials.notification-bell')
             {{-- User dropdown --}}
             @auth
                 <div x-data="{ open: false }" class="relative">
