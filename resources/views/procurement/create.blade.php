@@ -376,6 +376,7 @@
                                   class="{{ $area }}">{{ old('vendor_suggestion', $prefill['vendor_suggestion'] ?? '') }}</textarea>
                         <p class="mt-0.5 text-[10px] text-gray-500">You can suggest a store name or paste a product link as a reference for the Admin.</p>
                     </div>
+                    
                         </div>
                     @endforeach
                 </div>

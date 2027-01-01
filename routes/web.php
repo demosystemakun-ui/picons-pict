@@ -19,6 +19,7 @@ use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\ReimbursementController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SignerController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\TrackingController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\UserController;
@@ -64,6 +65,11 @@ Route::get('/item-image/{item}', function (\App\Models\Item $item) {
 Route::middleware(['auth'])->group(function () {
 
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+
+    /* ── NOTIFIKASI ── */
+    Route::get('/notifikasi', [NotificationController::class, 'index'])->name('notifikasi.index');
+    Route::get('/notifikasi/{id}/buka', [NotificationController::class, 'open'])->name('notifikasi.open');
+    Route::post('/notifikasi/baca-semua', [NotificationController::class, 'readAll'])->name('notifikasi.readAll');
 
     /* ── MASTER DATA ── */
     Route::resource('items', ItemController::class);
@@ -194,9 +200,6 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/comparisons-list', [VendorComparisonController::class, 'globalIndex'])->name('comparisons.global');
         Route::get('/create', [ProcurementRequestController::class, 'create'])->name('create');
         Route::post('/', [ProcurementRequestController::class, 'store'])->name('store');
-        Route::delete('/procurement/{procurement}', [ProcurementController::class, 'destroy']) ->name('procurement.destroy');
-        
-
 
         Route::middleware('role:Super Admin|Admin')->group(function () {
             Route::patch('/{procurementRequest}/update-number', [ProcurementRequestController::class, 'updateNumber'])
