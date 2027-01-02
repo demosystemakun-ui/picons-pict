@@ -1,4 +1,4 @@
-{{-- Save to: resources/views/partials/notification-bell.blade.php --}}
+{{-- Save to: resources/views/layouts/partials/notification-bell.blade.php --}}
 @auth
 <div x-data="notifBell()" class="sm:relative">
     <button type="button" @click="open = !open" :aria-expanded="open.toString()"
@@ -26,7 +26,7 @@
                     <p class="text-[11px] text-gray-400 mt-1" x-text="n.time"></p>
                 </a>
             </template>
-            <p x-show="items.length === 0" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada notifications.</p>
+            <p x-show="items.length === 0" class="px-4 py-6 text-center text-sm text-gray-500">No notifications yet.</p>
         </div>
     </div>
 </div>

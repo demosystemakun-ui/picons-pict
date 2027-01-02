@@ -40,4 +40,26 @@ class NotificationController extends Controller
 
         return response()->json(['ok' => true]);
     }
+
+    // Temporary diagnostic page: delete after debugging
+    public function test(Request $request)
+    {
+        $result = [
+            'notifications_table' => \Illuminate\Support\Facades\Schema::hasTable('notifications'),
+            'notification_class'  => class_exists(\App\Notifications\AppNotification::class),
+            'observer_class'      => class_exists(\App\Observers\SubmissionObserver::class),
+            'observer_registered' => \Illuminate\Support\Facades\Event::hasListeners('eloquent.created: App\\Models\\ConsumableRequest'),
+        ];
+
+        try {
+            $result['admins_found'] = \App\Models\User::role(['Super Admin', 'Admin'])->count();
+            $request->user()->notify(new \App\Notifications\AppNotification('Test', 'Notifications are working.'));
+            $result['test_sent'] = true;
+            $result['my_total'] = $request->user()->notifications()->count();
+        } catch (\Throwable $e) {
+            $result['error'] = $e->getMessage();
+        }
+
+        return response()->json($result, 200, [], JSON_PRETTY_PRINT);
+    }
 }

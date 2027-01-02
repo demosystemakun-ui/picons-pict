@@ -71,6 +71,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/notifications/{id}/open', [NotificationController::class, 'open'])->name('notifications.open');
     Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.readAll');
 
+    Route::get('/notifications/test', [NotificationController::class, 'test'])->middleware('role:Super Admin'); // temporary
+
     /* ── MASTER DATA ── */
     Route::resource('items', ItemController::class);
     Route::resource('categories', CategoryController::class)->only(['index', 'store', 'update', 'destroy']);
