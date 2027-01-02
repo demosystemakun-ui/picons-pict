@@ -58,31 +58,24 @@ class AppServiceProvider extends ServiceProvider
             || str_starts_with(strtoupper(trim((string) $no)), 'DRAFT-');
 
         // PR 1 number changes -> PR 2 follows
-        ProcurementRequest::saved(function ($pr) use ($isDraft) {
-            if (!$pr->wasChanged('no')) {
-                return;
-            }
+       ProcurementRequest::saved(function ($pr) use ($isDraft) {
+    if (!$pr->wasChanged('no')) return;
 
-            $query = ProcurementComparison::where('procurement_request_id', $pr->id);
-            (clone $query)->update(['final_number' => $pr->no]);
+    $query = ProcurementComparison::where('procurement_request_id', $pr->id);
+    (clone $query)->update(['final_number' => $pr->no]);
 
-            if (!$isDraft($pr->no)) {
-                (clone $query)->where('status', 'draft')->update(['status' => 'ready_to_print']);
-            }
-        });
+    [$from, $to] = $isDraft($pr->no) ? ['ready_to_print', 'draft'] : ['draft', 'ready_to_print'];
+    (clone $query)->where('status', $from)->update(['status' => $to]);
+});
 
         // PR 2 is saved -> its number is always taken from PR 1
-        ProcurementComparison::saving(function ($comparison) use ($isDraft) {
-            $no = ProcurementRequest::whereKey($comparison->procurement_request_id)->value('no');
-            if (!$no) {
-                return;
-            }
+    ProcurementComparison::saving(function ($c) use ($isDraft) {
+    $pr = ProcurementRequest::find($c->procurement_request_id);
+    if (!$pr) return;
 
-            $comparison->final_number = $no;
-
-            if ($comparison->status === 'draft' && !$isDraft($no)) {
-                $comparison->status = 'ready_to_print';
-            }
-        });
+    $c->final_number = $pr->no;
+    if ($isDraft($pr->no) && $c->status === 'ready_to_print') $c->status = 'draft';
+    if (!$isDraft($pr->no) && $c->status === 'draft') $c->status = 'ready_to_print';
+});
     }
 }

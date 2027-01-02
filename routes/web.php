@@ -71,7 +71,6 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/notifications/{id}/open', [NotificationController::class, 'open'])->name('notifications.open');
     Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.readAll');
 
-    Route::get('/notifications/test', [NotificationController::class, 'test'])->middleware('role:Super Admin'); // temporary
 
     /* ── MASTER DATA ── */
     Route::resource('items', ItemController::class);
@@ -214,7 +213,7 @@ Route::middleware(['auth'])->group(function () {
                 ->name('validate-final-signature');
         });
 
-        Route::prefix('/{procurement}/comparisons')->name('comparisons.')->group(function () {
+        Route::prefix('/{procurement}/comparisons')->name('comparisons.')->middleware(\App\Http\Middleware\ComparisonAccess::class)->group(function () {
             Route::get('/',  [VendorComparisonController::class, 'index'])->name('index');
             Route::get('/print-evidence', [VendorComparisonController::class, 'printEvidence'])->name('print-evidence');
             Route::post('/evidence-order', [VendorComparisonController::class, 'reorderEvidence'])->name('evidence-order');
