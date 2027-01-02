@@ -37,8 +37,8 @@ function notifBell() {
         open: false, unread: 0, items: [],
         init() {
             this.load();
-            // check every 30s, paused while the tab is hidden (saves hosting quota)
-            setInterval(() => { if (!document.hidden) this.load(); }, 30000);
+            // check every 30s, also in background tabs so the tab badge stays current
+            setInterval(() => this.load(), 30000);
             document.addEventListener('visibilitychange', () => { if (!document.hidden) this.load(); });
         },
         async load() {
@@ -48,7 +48,50 @@ function notifBell() {
                 const d = await r.json();
                 this.unread = d.unread;
                 this.items = d.items;
+                this.updateBadge();
             } catch (e) { /* retry on the next tick */ }
+        },
+        // WhatsApp-style counter on the tab title, favicon and installed app icon
+        updateBadge() {
+            const count = this.unread;
+            const label = count > 99 ? '99+' : String(count);
+
+            const title = document.title.replace(/^\(\d+\+?\)\s*/, '');
+            document.title = count ? `(${label}) ${title}` : title;
+
+            if ('setAppBadge' in navigator) {
+                (count ? navigator.setAppBadge(count) : navigator.clearAppBadge()).catch(() => {});
+            }
+
+            let link = document.querySelector('link[rel~="icon"]');
+            if (!link) {
+                link = Object.assign(document.createElement('link'), { rel: 'icon' });
+                document.head.appendChild(link);
+            }
+            this.originalIcon ??= link.getAttribute('href') || '/favicon.ico';
+
+            if (!count) { link.href = this.originalIcon; return; }
+
+            const img = new Image();
+            img.onload = () => {
+                const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 });
+                const g = c.getContext('2d');
+                g.drawImage(img, 0, 0, 64, 64);
+                g.fillStyle = '#dc2626';
+                g.beginPath();
+                g.arc(43, 21, 21, 0, Math.PI * 2);
+                g.fill();
+                g.fillStyle = '#fff';
+                g.font = `bold ${label.length > 2 ? 20 : 30}px sans-serif`;
+                g.textAlign = 'center';
+                g.textBaseline = 'middle';
+                g.fillText(label, 43, 23);
+                // skip if the count changed while the image was loading
+                if (count === this.unread) {
+                    try { link.href = c.toDataURL('image/png'); } catch (e) { /* cross-origin icon */ }
+                }
+            };
+            img.src = this.originalIcon;
         },
         async readAll() {
             await fetch(@js(route('notifications.readAll', [], false)), {
