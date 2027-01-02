@@ -569,10 +569,10 @@ private function buildDailyRecap(ProcurementRequest $procurementRequest, string 
         return view('procurement.create', compact('suggestedNo', 'departments', 'signers', 'users', 'prefill'));
     }
 
-    public function store(Request $request)
+     public function store(Request $request)
     {
         $validated = $request->validate([
-            'create_mode' => 'nullable|in:single,bundle',
+            'purchase_channel' => 'required|in:online,offline',
             'date' => 'required|date',
             'department_id' => 'required|exists:departments,id',
             'requester_user_id' => 'nullable|exists:users,id',
@@ -617,7 +617,8 @@ private function buildDailyRecap(ProcurementRequest $procurementRequest, string 
             'consumable_request_ids.*' => 'exists:consumable_requests,id',
         ]);
 
-        $isBundle = ($request->input('create_mode') === 'bundle') || $request->boolean('with_final_pr');
+        // Offline: PR 1 + draft PR 2 are created together, review happens at the end
+        $isOffline = $validated['purchase_channel'] === 'offline';
 
         DB::beginTransaction();
         try {
@@ -651,12 +652,13 @@ private function buildDailyRecap(ProcurementRequest $procurementRequest, string 
                 ];
             }
 
-            $validated['item_name'] = count($itemsData) > 1 ? '(Multiple Items - View Details)' : ($itemsData[0]['item_name'] ?? '-');
-            $validated['item_requirement_note'] = count($itemsData) > 1 ? '(Multiple Items - View Details)' : ($itemsData[0]['item_requirement_note'] ?? null);
+            $multiple = count($itemsData) > 1;
+            $validated['item_name'] = $multiple ? '(Multiple Items - View Details)' : ($itemsData[0]['item_name'] ?? '-');
+            $validated['item_requirement_note'] = $multiple ? '(Multiple Items - View Details)' : ($itemsData[0]['item_requirement_note'] ?? null);
             $validated['quantity'] = collect($itemsData)->sum('quantity');
 
             unset(
-                $validated['create_mode'],
+                $validated['purchase_channel'],
                 $validated['requester_user_id'],
                 $validated['order_type'],
                 $validated['items'],
@@ -666,6 +668,7 @@ private function buildDailyRecap(ProcurementRequest $procurementRequest, string 
             );
 
             $procurementRequest = ProcurementRequest::create($validated);
+            $procurementRequest->forceFill(['purchase_channel' => $isOffline ? 'offline' : 'online'])->save();
             $procurementRequest->update(['no' => $this->makeDraftNumber('PR1', $procurementRequest->id)]);
 
             foreach ($itemsData as $item) {
@@ -689,10 +692,7 @@ private function buildDailyRecap(ProcurementRequest $procurementRequest, string 
                     ->update(['status' => 'converted', 'pr_generated_at' => now()]);
             }
 
-            if ($isBundle) {
-                // Default daily_type: ikut departemen pemohon (admin bisa override di form Final PR)
-                $defaultDailyType = $this->resolveDefaultDailyType($procurementRequest);
-
+            if ($isOffline) {
                 $finalData = [
                     'procurement_request_id' => $procurementRequest->id,
                     'vendor_name'            => $procurementRequest->vendor_suggestion ?: '-',
@@ -703,13 +703,13 @@ private function buildDailyRecap(ProcurementRequest $procurementRequest, string 
                     'final_description'      => $procurementRequest->description,
                     'budget_type'            => $procurementRequest->budget_type ?: 'Budgeted',
                     'total_price'            => 0,
-                    'final_number'           => $this->makeDraftNumber('PR2', $procurementRequest->id),
+                    'final_number'           => $procurementRequest->no,
                     'status'                 => 'draft',
                     'is_selected'            => 1,
                 ];
 
                 if (Schema::hasColumn('procurement_comparisons', 'daily_type')) {
-                    $finalData['daily_type'] = $defaultDailyType;
+                    $finalData['daily_type'] = $this->resolveDefaultDailyType($procurementRequest);
                 }
 
                 if (Schema::hasColumn('procurement_comparisons', 'custom_signatures')) {
@@ -729,14 +729,15 @@ private function buildDailyRecap(ProcurementRequest $procurementRequest, string 
                         'department'             => $department->name,
                         'cost_department'        => $department->name,
                         'status'                 => 'pending',
-                        'notes'                  => 'Draft bundle dari ' . $procurementRequest->no . ' / ' . $finalComparison->final_number,
+                        'notes'                  => 'Draft bundle from ' . $finalComparison->final_number,
                     ]);
 
                     foreach ($itemsData as $item) {
                         $ca->items()->create([
                             'item_description' => $item['item_name'],
                             'qty'              => $item['quantity'],
-                            'unit'             => $item['unit'] ?? 'Pcs',                             'price'            => 0,
+                            'unit'             => $item['unit'] ?? 'Pcs',
+                            'price'            => 0,
                             'purpose'          => $item['item_requirement_note'] ?? $procurementRequest->description,
                         ]);
                     }
@@ -746,15 +747,15 @@ private function buildDailyRecap(ProcurementRequest $procurementRequest, string 
             $this->notifyAdminsNewPr($procurementRequest);
             DB::commit();
 
-            if ($isBundle) {
+            if ($isOffline) {
                 return redirect()
                     ->route('procurement.comparisons.index', ['procurement' => $procurementRequest->id])
-                    ->with('success', 'PR 1 & Draft PR 2 berhasil dibuat dalam 1 langkah (nomor draft aktif).');
+                    ->with('success', 'PR created. Please fill in the vendor data, then send PR 2 to Admin.');
             }
 
             return redirect()
                 ->route('procurement.show', $procurementRequest)
-                ->with('success', 'PR berhasil dibuat dengan nomor draft: ' . $procurementRequest->no);
+                ->with('success', 'PR created with draft number: ' . $procurementRequest->no);
         } catch (Throwable $e) {
             DB::rollBack();
             Log::error('Store PR Error: ' . $e->getMessage());
