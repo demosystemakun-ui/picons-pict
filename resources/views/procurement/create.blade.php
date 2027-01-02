@@ -76,8 +76,8 @@
 
     if (empty($initialSignatureRows)) {
         $presetRoles = $isConsumablePrefill
-            ? ['HRGA', 'PIC', 'Ops Manager']
-            : ['PIC', 'Ops Manager', 'FEM Manager', 'COO'];
+            ? ['PIC', 'Ops Manager', 'COO', 'HRGA']
+            : ['PIC', 'Ops Manager', 'COO'];
         $legacyKeys = ['PIC' => 'pic_name', 'Ops Manager' => 'ops_manager_name', 'FEM Manager' => 'fem_manager_name', 'COO' => 'coo_name'];
 
         foreach ($presetRoles as $role) {
@@ -239,6 +239,15 @@
                     </div>
                 </div>
 
+                <div>
+                    <span class="{{ $label }}">Purchase Source <span class="text-red-500">*</span></span>
+                    @foreach(['online' => 'Online Marketplace', 'offline' => 'Offline Store / Company'] as $v => $t)
+                        <label class="inline-flex items-center gap-1.5 mr-4 text-xs text-gray-700 dark:text-gray-300">
+                            <input type="radio" name="purchase_channel" value="{{ $v }}" @checked(old('purchase_channel', 'online') === $v)> {{ $t }}
+                        </label>
+                    @endforeach
+                </div>
+
                 {{-- Order Type + Procurement Method --}}
                 <div class="grid grid-cols-1 md:grid-cols-12 gap-3 pt-1 border-t border-gray-100 dark:border-gray-700/60">
                     <div class="md:col-span-5">
@@ -332,8 +341,6 @@
                                 <label class="{{ $label }}">Requested Item <span class="text-red-500">*</span></label>
                                 <input type="text" name="items[{{ $i }}][item_name]" value="{{ $item['item_name'] ?? '' }}" required class="{{ $input }}">
                             </div>
-                            <div>
-                </div>
                             <div class="col-span-4 sm:col-span-1">
                                 <label class="{{ $label }}">Qty <span class="text-red-500">*</span></label>
                                 <input type="number" min="0.01" step="any" name="items[{{ $i }}][quantity]" value="{{ $item['quantity'] ?? 1 }}" required class="{{ $input }}">
@@ -366,6 +373,10 @@
                                           placeholder="Explain the reason or details for this specification/request..."
                                           class="item-note {{ $area }}">{{ $item['item_requirement_note'] ?? '' }}</textarea>
                             </div>
+                    
+                        </div>
+                    @endforeach
+                </div>
                               {{-- VENDOR SUGGESTION --}}
                     <div>
                         <label for="vendor_suggestion" class="{{ $label }}">
@@ -376,10 +387,6 @@
                                   class="{{ $area }}">{{ old('vendor_suggestion', $prefill['vendor_suggestion'] ?? '') }}</textarea>
                         <p class="mt-0.5 text-[10px] text-gray-500">You can suggest a store name or paste a product link as a reference for the Admin.</p>
                     </div>
-                    
-                        </div>
-                    @endforeach
-                </div>
 
                 
 
@@ -411,7 +418,7 @@
                 <div class="flex items-center gap-1.5">
                     <button type="button" onclick="applySignerPreset('manual')"
                             class="px-2 py-0.5 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
-                        Manual (PIC, Ops, FEM, COO)
+                        Manual (PIC, Ops, COO)
                     </button>
                     <button type="button" onclick="applySignerPreset('consumable')"
                             class="px-2 py-0.5 text-[11px] font-medium rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition">
@@ -459,8 +466,7 @@
         ========================================================== --}}
         <div class="flex flex-wrap justify-end gap-2">
             <a href="{{ route('procurement.index') }}" class="h-9 px-4 inline-flex items-center rounded-md border border-gray-300 dark:border-gray-600 text-xs font-medium text-gray-700 dark:text-gray-200">Cancel</a>
-            <button type="submit" name="create_mode" value="single" class="h-9 px-4 rounded-md bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold">Save PR 1</button>
-            <button type="submit" name="create_mode" value="bundle" class="h-9 px-4 rounded-md border border-primary-600 text-primary-600 dark:text-primary-400 text-xs font-semibold">Save PR 1 + Draft PR 2</button>
+            <button type="submit" class="h-9 px-4 rounded-md bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold">Submit PR</button>
         </div>
     </form>
 </div>
@@ -661,8 +667,8 @@
 
     function applySignerPreset(preset) {
         const roles = preset === 'consumable'
-            ? ['HRGA', 'PIC', 'Ops Manager']
-            : ['PIC', 'Ops Manager', 'FEM Manager', 'COO'];
+            ? ['PIC', 'Ops Manager', 'COO', 'HRGA']
+            : ['PIC', 'Ops Manager', 'COO'];
 
         signerRows = roles.map((role) => ({ role, name: DEFAULT_ROLE_NAMES[role] || '' }));
         renderSignerRows();

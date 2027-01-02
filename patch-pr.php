@@ -5,6 +5,8 @@ $files = [
     'app/Http/Controllers/ProcurementRequestController.php' => [
         'validation' => ["#('create_mode' => 'nullable\|in:single,bundle',)#",
             fn ($m) => $m[1] . "\n            'purchase_channel' => 'required|in:online,offline',"],
+        'save channel' => ['#\$procurementRequest = ProcurementRequest::create\(\$validated\);#',
+            fn ($m) => $m[0] . "\n            \$procurementRequest->forceFill(['purchase_channel' => \$validated['purchase_channel']])->save();"],
         'bundle rule' => ['#\$isBundle = \(\$request->input.*?;#',
             fn () => "\$isBundle = \$validated['purchase_channel'] === 'offline';"],
         'print number' => ["#\\\$procurement\['no'\]\s*=\s*ltrim\(\(string\) \(\\\$final\?->final_number.*?;\s*\\\$procurement\['pr_awal_no'\]\s*=.*?;#",
