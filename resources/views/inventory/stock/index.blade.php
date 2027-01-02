@@ -361,7 +361,7 @@
                     <div><label class="{{ $label }}">From</label><input type="date" name="start_date" value="{{ now()->startOfMonth()->format('Y-m-d') }}" required class="w-full {{ $field }}"></div>
                     <div><label class="{{ $label }}">To</label><input type="date" name="end_date" value="{{ now()->format('Y-m-d') }}" required class="w-full {{ $field }}"></div>
                 </div>
-                @if($isSuper)
+                @if($isSuper || $isAdmin)
                     <div>
                         <label class="{{ $label }}">Department</label>
                         <select name="department_id" class="w-full {{ $field }}">
