@@ -504,11 +504,11 @@ class VendorComparisonController extends Controller
             ProcurementComparison::where('procurement_request_id', $procurement->id)
                 ->update(['is_selected' => 0]);
 
+                        // One PR 2 row per PR: final_number is unique, so reuse the existing draft
             $finalData = ProcurementComparison::firstOrNew([
                 'procurement_request_id' => $procurement->id,
-                'vendor_name'            => $procurement->winnerVendor->vendor_name,
             ]);
-
+            $finalData->vendor_name = $procurement->winnerVendor->vendor_name;
             $inputNumber = trim((string) ($validated['final_number'] ?? ''));
 
             if ($isAdmin && !$this->isDraftNumber($inputNumber) && $inputNumber !== $procurement->no) {
