@@ -82,7 +82,7 @@
             @endforeach
         </select>
 
-        @if($isSuper)
+        @if($isSuper || $isAdmin)
             <select name="group" onchange="this.form.submit()" class="w-full sm:w-60 {{ $field }}">
                 <option value="">All Departments</option>
                 @foreach($groupOptions as $opt)

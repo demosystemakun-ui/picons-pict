@@ -617,58 +617,56 @@
 </div>
 @endif
 
-{{-- MODAL INPUT NOMOR FIX PR 1 & PR 2 --}}
+{{-- MODAL INPUT FIX PR NUMBER (SINGLE INPUT) --}}
 @if($isAdmin)
 <div id="fixPrNumberModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
     <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm" onclick="closeFixPrNumberModal()"></div>
     <div class="relative z-10 flex items-center justify-center min-h-full p-4">
         <form id="fixPrNumberForm" method="POST"
+              onsubmit="syncFixPrNumbers(document.getElementById('fixPrNumberInput')?.value || '')"
               class="bg-white dark:bg-gray-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-200 dark:border-gray-700 space-y-4">
             @csrf
             @method('PATCH')
 
             <div class="flex items-start justify-between gap-3">
                 <div>
-                    <h3 class="text-base font-bold text-gray-900 dark:text-white">Masukkan Nomor Fix PR 1 &amp; PR 2</h3>
+                    <h3 class="text-base font-bold text-gray-900 dark:text-white">Enter Fix PR Number</h3>
                     <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                        Draft saat ini: <span id="fixPrCurrentDraftInfo" class="font-mono font-semibold text-gray-700 dark:text-gray-300">-</span>
+                        Current draft: <span id="fixPrCurrentDraftInfo" class="font-mono font-semibold text-gray-700 dark:text-gray-300">-</span>
                     </p>
                 </div>
                 <button type="button" onclick="closeFixPrNumberModal()" class="text-gray-400 hover:text-gray-600 text-lg font-bold leading-none">×</button>
             </div>
 
             <div>
-                <label for="fixPr1NumberInput" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
-                    Nomor Fix PR 1 (PR Awal) <span class="text-rose-500">*</span>
+                <label for="fixPrNumberInput" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                    Fix PR Number (PR 1 &amp; PR 2) <span class="text-rose-500">*</span>
                 </label>
-                <input type="text" name="pr1_number" id="fixPr1NumberInput" maxlength="100" required
-                       placeholder="Contoh: 04/PR/OPS/PICT-XII-2026"
+                <input type="text" name="pr1_number" id="fixPrNumberInput" maxlength="100" required
+                       oninput="syncFixPrNumbers(this.value)"
+                       placeholder="e.g. 04/PR/OPS/PICT-XII-2026"
                        class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm font-mono px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
-            </div>
-
-            <div>
-                <label for="fixPr2NumberInput" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
-                    Nomor Fix PR 2 (Final PR) <span class="text-rose-500">*</span>
-                </label>
-                <input type="text" name="final_number" id="fixPr2NumberInput" maxlength="100" required
-                       placeholder="Contoh: 05/PR/OPS/PICT-XII-2026"
-                       class="w-full rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm font-mono px-3 py-2 focus:border-teal-500 focus:ring-teal-500">
+                {{-- Hidden field so final_number is still submitted with the same value --}}
+                <input type="hidden" name="final_number" id="fixPr2NumberInput">
+                <p class="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">
+                    A single input is used for both Fix PR 1 (Initial PR) and PR 2 (Final PR).
+                </p>
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100 dark:border-gray-700">
                 <a id="fixPrModalPrintBtn" href="#" target="_blank" rel="noopener"
                    class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition">
-                    Print Dokumen
+                    Print Document
                 </a>
 
                 <div class="flex items-center gap-2">
                     <button type="button" onclick="closeFixPrNumberModal()"
                             class="rounded-lg border border-gray-300 dark:border-gray-600 px-3.5 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700">
-                        Batal
+                        Cancel
                     </button>
                     <button type="submit"
                             class="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-4 py-2 text-xs font-semibold text-white shadow-sm">
-                        Simpan Nomor Fix
+                        Save Fix Number
                     </button>
                 </div>
             </div>
@@ -730,20 +728,39 @@
     }
 
     /* ============ MODAL FIX PR ============ */
+    function syncFixPrNumbers(value) {
+        const input = document.getElementById('fixPrNumberInput');
+        const hiddenFinal = document.getElementById('fixPr2NumberInput');
+
+        if (input && typeof value !== 'undefined') {
+            input.value = value;
+        }
+        if (hiddenFinal) {
+            hiddenFinal.value = input ? input.value : (value || '');
+        }
+    }
+
     function openFixPrNumberModal(actionUrl, draftPr1, draftPr2, prefillPr1, prefillPr2, printUrl) {
         const form = document.getElementById('fixPrNumberForm');
         if (!form) return;
 
         const useOld = FIX_PR_OLD_VALUES && form.action === actionUrl;
+        const initialValue = useOld
+            ? (FIX_PR_OLD_VALUES.pr1_number || FIX_PR_OLD_VALUES.final_number || prefillPr1 || prefillPr2 || '')
+            : (prefillPr1 || prefillPr2 || '');
+
         form.action = actionUrl;
         document.getElementById('fixPrCurrentDraftInfo').textContent = `${draftPr1} → ${draftPr2}`;
-        document.getElementById('fixPr1NumberInput').value = useOld ? (FIX_PR_OLD_VALUES.pr1_number || prefillPr1 || '') : (prefillPr1 || '');
-        document.getElementById('fixPr2NumberInput').value = useOld ? (FIX_PR_OLD_VALUES.final_number || prefillPr2 || '') : (prefillPr2 || '');
+
+        const input = document.getElementById('fixPrNumberInput');
+        if (input) input.value = initialValue;
+        syncFixPrNumbers(initialValue);
+
         document.getElementById('fixPrModalPrintBtn').href = printUrl || '#';
 
         document.getElementById('fixPrNumberModal')?.classList.remove('hidden');
         document.body.style.overflow = 'hidden';
-        setTimeout(() => document.getElementById('fixPr1NumberInput')?.focus(), 50);
+        setTimeout(() => input?.focus(), 50);
     }
 
     function closeFixPrNumberModal() {
@@ -765,8 +782,8 @@
                 {{ \Illuminate\Support\Js::from(route('procurement.comparisons.fix-numbers', $highlightedProcurement)) }},
                 {{ \Illuminate\Support\Js::from($highlightedProcurement->no) }},
                 {{ \Illuminate\Support\Js::from($highlightedProcurement->finalComparison?->final_number ?? '-') }},
-                {{ \Illuminate\Support\Js::from(old('pr1_number', '')) }},
-                {{ \Illuminate\Support\Js::from(old('final_number', '')) }},
+                {{ \Illuminate\Support\Js::from(old('pr1_number', old('final_number', ''))) }},
+                {{ \Illuminate\Support\Js::from(old('final_number', old('pr1_number', ''))) }},
                 {{ \Illuminate\Support\Js::from(route('procurement.print.final', $highlightedProcurement)) }}
             );
         });
@@ -787,7 +804,7 @@
             const counter = document.getElementById('filterResultCount');
             const totalEl = document.getElementById('filterResultTotal');
 
-            // Kalau tidak ada filter, jangan lakukan apa-apa
+            // If there is no filter, do nothing
             const hasAny = search || status || division || winner;
             if (!hasAny) {
                 rows.forEach(r => r.style.display = '');
@@ -798,8 +815,7 @@
                 return;
             }
 
-            // Kalau ada data di server-side sudah terfilter (total < all),
-            // kita tetap lakukan filter client-side sebagai safety net.
+            // Even if the server-side already filtered, keep client-side filtering as a safety net.
             let visible = 0;
             rows.forEach(row => {
                 const text = (row.dataset.searchText || '').toLowerCase();
@@ -827,8 +843,8 @@
                 emptyRow.style.display = (visible === 0 && rows.length > 0) ? '' : 'none';
             }
 
-            // Badge: tampil jika client-side filter menyembunyikan baris
-            // (indikasi controller belum support query param secara penuh)
+            // Badge: shown when client-side filtering hides rows
+            // (indicates the controller does not yet fully support query params)
             if (badge) {
                 if (visible > 0 && visible < rows.length && !document.querySelector('a[aria-current="page"]')) {
                     badge.classList.remove('hidden');
@@ -840,11 +856,10 @@
             }
         }
 
-        // Apply saat halaman selesai load
+        // Apply on page load
         document.addEventListener('DOMContentLoaded', applyClientFilters);
 
-        // Optional: submit form saat Enter di input search (default behavior OK)
-        // Debounced live filter (client-side) saat user mengetik di search/division
+        // Debounced live filter (client-side) while typing in search/division
         let debounceTimer;
         function setupLiveFilter() {
             const searchInput = document.getElementById('filterSearch');
@@ -855,7 +870,7 @@
                 inp.addEventListener('input', () => {
                     clearTimeout(debounceTimer);
                     debounceTimer = setTimeout(() => {
-                        // Update URL query tanpa reload untuk client-side filter
+                        // Update URL query without reload for client-side filter
                         const url = new URL(window.location.href);
                         if (searchInput?.value.trim()) url.searchParams.set('search', searchInput.value.trim());
                         else url.searchParams.delete('search');
