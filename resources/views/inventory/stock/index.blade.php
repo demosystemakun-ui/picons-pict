@@ -39,7 +39,7 @@
             </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-            @if($isAdmin)
+            @if($isAdmin || $isSuper ||$isAdminDepartment)
                 <button type="button" onclick="openImportModal()" class="{{ $btn }}"><i data-lucide="upload" class="w-4 h-4"></i> Import</button>
             @endif
             <button type="button" onclick="toggleModal('exportModal', true)" class="{{ $btn }}"><i data-lucide="file-down" class="w-4 h-4"></i> Export</button>
