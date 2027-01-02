@@ -39,14 +39,14 @@
             </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-            @if($isAdmin || $isSuper ||$isAdminDepartment)
+            @if($isAdmin || $user->hasAnyRole(['Department Admin', 'Admin Department', 'Admin Departemen']))
                 <button type="button" onclick="openImportModal()" class="{{ $btn }}"><i data-lucide="upload" class="w-4 h-4"></i> Import</button>
             @endif
             <button type="button" onclick="toggleModal('exportModal', true)" class="{{ $btn }}"><i data-lucide="file-down" class="w-4 h-4"></i> Export</button>
             @if(!empty($qrDepartmentId))
                 <a href="{{ route('inventory.department.print-qr', $qrDepartmentId) }}" target="_blank" class="{{ $btn }}"><i data-lucide="qr-code" class="w-4 h-4"></i> Print Cabinet QR</a>
             @endif
-            @if($isSuper)
+            @if($isSuper || $isAdmin || $user->hasAnyRole(['Department Admin', 'Admin Department', 'Admin Departemen']))
                 <a href="{{ route('inventory.stock.create') }}" class="{{ $primary }}"><i data-lucide="plus" class="w-4 h-4"></i> Add Stock</a>
             @endif
         </div>
