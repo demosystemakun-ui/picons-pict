@@ -1,15 +1,15 @@
 <?php
-// Simpan di: app/Notifications/PengajuanNotification.php
+// Save to: app/Notifications/AppNotification.php
 
 namespace App\Notifications;
 
 use Illuminate\Notifications\Notification;
 
-class PengajuanNotification extends Notification
+class AppNotification extends Notification
 {
     public function __construct(
-        public string $judul,
-        public string $pesan,
+        public string $title,
+        public string $message,
         public string $url = '/'
     ) {}
 
@@ -20,6 +20,6 @@ class PengajuanNotification extends Notification
 
     public function toArray(object $notifiable): array
     {
-        return ['judul' => $this->judul, 'pesan' => $this->pesan, 'url' => $this->url];
+        return ['title' => $this->title, 'message' => $this->message, 'url' => $this->url];
     }
 }
