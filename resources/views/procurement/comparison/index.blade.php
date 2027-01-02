@@ -440,11 +440,10 @@
 
         @endif
     {{-- ═══ AI SCAN & MANUAL INPUT SECTION ═══ --}}
-    @if($isAdmin && $isOnline)
+
     @if($canShowInputForms)
     <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
-        @if($isAdmin)
-            <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gradient-to-r from-teal-50 to-emerald-50/50 dark:from-teal-900/20 dark:to-emerald-900/10 flex flex-wrap items-center justify-between gap-3">
+     @if($isAdmin && $isOnline)       <header class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-gradient-to-r from-teal-50 to-emerald-50/50 dark:from-teal-900/20 dark:to-emerald-900/10 flex flex-wrap items-center justify-between gap-3">
                 <div class="flex items-center gap-3">
                     <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-100 dark:bg-teal-900/50 text-teal-600 dark:text-teal-400">
                         <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
@@ -463,7 +462,7 @@
         @endif
 
         <div class="p-6 space-y-5">
-            @if($isAdmin)
+            @if($isAdmin && $isOnline)
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
                     <div class="md:col-span-2">
                         <label for="multiScreenshotInput"
