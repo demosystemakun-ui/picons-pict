@@ -24,10 +24,10 @@
         && (bool) $procurement->is_cfo_approved
         && (bool) $procurement->is_ceo_approved;
 
-    $canShowInputForms = in_array($statusPR1, [
-        'approved', 'ready_to_print', 'ready_for_vendor',
-        'revision', 'processed',
-    ], true) && !$isFinalApproved && !$isRejected;
+       $isOnline = $procurement->purchase_channel !== 'offline';
+
+    $canShowInputForms = \App\Http\Middleware\ComparisonAccess::canEdit(auth()->user(), $procurement)
+        && !$isFinalApproved && !$isRejected;
 
     $isAdmin = auth()->user()?->hasAnyRole(['Super Admin', 'Admin']) ?? false;
 
@@ -246,6 +246,7 @@
         </div>
     @endif
 
+        @if($isOnline)
     {{-- ═══ CHECKLIST TARGET BARANG PER VENDOR (PR AWAL) ═══ --}}
     <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden"
              x-data="prChecklistManager({{ \Illuminate\Support\Js::from([
@@ -437,7 +438,9 @@
         </div>
     </section>
 
+        @endif
     {{-- ═══ AI SCAN & MANUAL INPUT SECTION ═══ --}}
+    @if($isAdmin && $isOnline)
     @if($canShowInputForms)
     <section class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
         @if($isAdmin)
