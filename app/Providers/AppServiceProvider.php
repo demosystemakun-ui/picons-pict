@@ -51,31 +51,43 @@ class AppServiceProvider extends ServiceProvider
         }
     }
 
-    /** The PR 2 number is always the same as the PR 1 number. */
+    /** PR 1 and PR 2 always share one number. */
     private function syncPrNumbers(): void
     {
         $isDraft = fn ($no) => trim((string) $no) === ''
             || str_starts_with(strtoupper(trim((string) $no)), 'DRAFT-');
 
-        // PR 1 number changes -> PR 2 follows
-       ProcurementRequest::saved(function ($pr) use ($isDraft) {
-    if (!$pr->wasChanged('no')) return;
+        ProcurementRequest::saved(function ($pr) use ($isDraft) {
+            if (!$pr->wasChanged('no')) {
+                return;
+            }
 
-    $query = ProcurementComparison::where('procurement_request_id', $pr->id);
-    (clone $query)->update(['final_number' => $pr->no]);
+            $query = ProcurementComparison::where('procurement_request_id', $pr->id);
+            (clone $query)->update(['final_number' => $pr->no]);
 
-    [$from, $to] = $isDraft($pr->no) ? ['ready_to_print', 'draft'] : ['draft', 'ready_to_print'];
-    (clone $query)->where('status', $from)->update(['status' => $to]);
-});
+            [$from, $to] = $isDraft($pr->no) ? ['ready_to_print', 'draft'] : ['draft', 'ready_to_print'];
+            (clone $query)->where('status', $from)->update(['status' => $to]);
 
-        // PR 2 is saved -> its number is always taken from PR 1
-    ProcurementComparison::saving(function ($c) use ($isDraft) {
-    $pr = ProcurementRequest::find($c->procurement_request_id);
-    if (!$pr) return;
+            // Offline purchases are reviewed once: assigning the number completes the review
+            if (!$isDraft($pr->no) && $pr->purchase_channel === 'offline' && $pr->status === 'pending') {
+                $pr->update(['status' => 'ready_to_print']);
+            }
+        });
 
-    $c->final_number = $pr->no;
-    if ($isDraft($pr->no) && $c->status === 'ready_to_print') $c->status = 'draft';
-    if (!$isDraft($pr->no) && $c->status === 'draft') $c->status = 'ready_to_print';
-});
+        ProcurementComparison::saving(function ($comparison) use ($isDraft) {
+            $pr = ProcurementRequest::find($comparison->procurement_request_id);
+            if (!$pr) {
+                return;
+            }
+
+            $comparison->final_number = $pr->no;
+
+            if ($isDraft($pr->no) && $comparison->status === 'ready_to_print') {
+                $comparison->status = 'draft';
+            }
+            if (!$isDraft($pr->no) && $comparison->status === 'draft') {
+                $comparison->status = 'ready_to_print';
+            }
+        });
     }
 }
